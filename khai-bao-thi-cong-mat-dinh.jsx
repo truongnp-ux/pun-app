@@ -257,6 +257,19 @@ const App = () => {
     );
 
     const [
+        projectIdsLoaded,
+        setProjectIdsLoaded
+    ] = useState(false);
+
+    const [
+        projectIds,
+        setProjectIds,
+    ] = useState([]);
+
+    const currentUser = ctx.auth.user;
+    const currentRoleName = ctx.auth.roleName;
+
+    const [
         loading,
         setLoading,
     ] =
@@ -472,6 +485,50 @@ const App = () => {
     // =======================================================
 
     useEffect(() => {
+        const loadProjectAllowed = async () => {
+            try {
+                const response = await ctx.request({
+                    url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 10000,
+                        fields: [
+                            'idProject',
+                            'idEmployee'
+                        ],
+                        appends: [
+                            'employee',
+                            'project'
+                        ],
+                        filter: JSON.stringify({
+                            $and: [
+                                {
+                                    $and: {
+                                        'employee.phoneNumber': {
+                                            $eq: currentUser.phone,
+                                        }
+                                    }
+                                },
+                            ]
+                        })
+                    }
+                })
+                const data = response?.data?.data || [];
+
+                setProjectIds(data.map(item => item.idProject));
+                setProjectIdsLoaded(true);
+            } catch (error) {
+                setProjectIdsLoaded(true);
+            }
+        }
+        if (currentRoleName === 'pundtdp') {
+            loadProjectAllowed();
+        }
+    }, [currentRoleName]);
+
+
+    useEffect(() => {
 
         if (
             dayjs &&
@@ -501,7 +558,7 @@ const App = () => {
     // LOAD PROJECTS
     // =======================================================
 
-    const loadProjects = async (
+    const loadProjects = useCallback(async (
         keyword = ''
     ) => {
 
@@ -532,19 +589,51 @@ const App = () => {
 
                     'Name',
 
-                ],
+                ]
 
             };
 
+            console.log('projectIds', projectIds.length)
 
-            if (
-                keyword &&
-                keyword.trim() !== ''
-            ) {
+            if (projectIds.length) {
+                params.filter = JSON.stringify({
+                    $and: [{
+                        'id': {
+                            $in: projectIds
+                        },
+                    },
+                    {
+                        $or: [
 
+                            {
+
+                                Project_definition: {
+
+                                    $includes:
+                                        keyword.trim(),
+
+                                },
+
+                            },
+
+                            {
+
+                                Name: {
+
+                                    $includes:
+                                        keyword.trim(),
+
+                                },
+
+                            },
+
+                        ],
+                    }]
+
+                })
+            } else {
                 params.filter =
                     JSON.stringify({
-
                         $or: [
 
                             {
@@ -619,21 +708,23 @@ const App = () => {
 
         }
 
-    };
+    }, [projectIds]);
 
     // Ref lưu trữ timer của debounce dự án
     const projectSearchTimerRef = useRef(null);
 
     // Hàm trigger search có delay 500ms
     const handleProjectSearch = useCallback((keyword) => {
+
         if (projectSearchTimerRef.current) {
             clearTimeout(projectSearchTimerRef.current);
         }
 
         projectSearchTimerRef.current = setTimeout(() => {
             loadProjects(keyword);
-        }, 500); // Khoảng thời gian delay (500ms)
-    }, []);
+        }, 500);
+
+    }, [loadProjects]);
 
 
     // =======================================================
@@ -1232,7 +1323,8 @@ const App = () => {
                             'totalAmount',
 
                             'declarationType',
-                            'status'
+                            'status',
+                            'note',
 
                         ],
 
@@ -2145,9 +2237,24 @@ const App = () => {
 
     useEffect(() => {
 
+        if (currentRoleName === 'pundtdp') {
+
+            if (!projectIdsLoaded) {
+                return;
+            }
+
+            loadProjects();
+
+            return;
+        }
+
         loadProjects();
 
-    }, []);
+    }, [
+        currentRoleName,
+        projectIdsLoaded,
+        loadProjects
+    ]);
 
 
     // =======================================================
@@ -2325,6 +2432,7 @@ const App = () => {
                             item.processType,
                         employeeIds: [],
                         employeeWorks,
+                        note: existingDeclaration?.note || '',
                         existingDeclaration:
                             existingDeclaration ||
                             null,
@@ -3340,6 +3448,7 @@ const App = () => {
                                         childTotalAmount,
 
                                     declarationDate,
+                                    note: row.note || '',
 
                                 });
 
@@ -3920,7 +4029,7 @@ const App = () => {
     // PROCESS COLUMNS
     // =======================================================
 
-    const processColumns = [
+    const processColumns = useMemo(() => [
 
         {
 
@@ -4200,6 +4309,32 @@ const App = () => {
 
         },
 
+        {
+            title: 'Ghi chú',
+            dataIndex: 'note',
+            key: 'note',
+            width: 150,
+            render: (value, record) => {
+                // Nếu công đoạn đã khai báo, chỉ hiển thị văn bản thường
+                if (record.disabled) {
+                    return (
+                        <Typography.Text type="secondary">
+                            {value || '-'}
+                        </Typography.Text>
+                    );
+                }
+                // Nếu công đoạn chưa khai báo, cho phép nhập text
+                return (
+                    <Input
+                        placeholder="Nhập ghi chú (nếu có)"
+                        value={value || ''}
+                        onChange={(e) => updateProcessRow(record.id, 'note', e.target.value)}
+                        allowClear
+                    />
+                );
+            },
+        },
+
 
 
 
@@ -4382,7 +4517,7 @@ const App = () => {
 
         },
 
-    ];
+    ], [copy, selectedEmployeeIds, updateProcessRow, deleteProcessRow]);
 
 
     // =======================================================
