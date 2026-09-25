@@ -1,0 +1,2080 @@
+const {
+    React,
+    antd,
+    antdIcons,
+    dayjs: ctxDayjs,
+} = ctx.libs;
+
+
+const {
+    Select,
+    Table,
+    Typography,
+    message,
+    Spin,
+    Flex,
+    Tag,
+    Card,
+    Grid,
+    Pagination,
+    Empty,
+    Button,
+} = antd;
+
+
+const {
+    ReloadOutlined,
+} = antdIcons;
+
+
+const {
+    useState,
+    useEffect,
+    useMemo,
+} = React;
+
+
+const {
+    useBreakpoint,
+} = Grid;
+
+
+// =========================================================
+// DAYJS
+// =========================================================
+
+const dayjs =
+    ctxDayjs ||
+    window.dayjs;
+
+
+// =========================================================
+// COLLECTION CONFIG
+// =========================================================
+
+const TEAM_LEADER_PERFORMANCE_COLLECTION =
+    'PUN_Team_Leader_Performance';
+
+
+const PAYROLL_PERIOD_COLLECTION =
+    'PUN_Payroll_Periods';
+
+
+// =========================================================
+// CONSTANT
+// =========================================================
+
+const PAYROLL_PERIOD_STATUS =
+    'CLOSED';
+
+
+// =========================================================
+// HELPER
+// =========================================================
+
+const getRelationId = (
+    value
+) => {
+
+    if (
+        value === null ||
+        value === undefined
+    ) {
+
+        return null;
+
+    }
+
+
+    if (
+        typeof value === 'object'
+    ) {
+
+        return value.id;
+
+    }
+
+
+    return value;
+
+};
+
+
+const toNumber = (
+    value
+) => {
+
+    const number =
+        Number(
+            value
+        );
+
+
+    return Number.isNaN(
+        number
+    )
+        ? 0
+        : number;
+
+};
+
+
+const formatNumber = (
+    value
+) => {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ''
+    ) {
+
+        return '-';
+
+    }
+
+
+    const number =
+        Number(
+            value
+        );
+
+
+    if (
+        Number.isNaN(
+            number
+        )
+    ) {
+
+        return '-';
+
+    }
+
+
+    return number.toLocaleString(
+        'vi-VN',
+        {
+            maximumFractionDigits:
+                2,
+        }
+    );
+
+};
+
+
+const formatCurrency = (
+    value
+) => {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ''
+    ) {
+
+        return '-';
+
+    }
+
+
+    return `${formatNumber(
+        value
+    )} VNĐ`;
+
+};
+
+
+// =========================================================
+// FORMAT PERCENT
+// =========================================================
+
+const formatPercent = (
+    value
+) => {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ''
+    ) {
+
+        return '-';
+
+    }
+
+
+    const number =
+        Number(
+            value
+        );
+
+
+    if (
+        Number.isNaN(
+            number
+        )
+    ) {
+
+        return '-';
+
+    }
+
+
+    return `${number.toLocaleString(
+        'vi-VN',
+        {
+            maximumFractionDigits:
+                2,
+        }
+    )}%`;
+
+};
+
+
+// =========================================================
+// FORMAT PAYROLL PERIOD
+// =========================================================
+
+const getPayrollPeriodLabel = (
+    period
+) => {
+
+    if (
+        !period
+    ) {
+
+        return '-';
+
+    }
+
+
+    const name =
+        period.name;
+
+
+    if (
+        name
+    ) {
+
+        return name;
+
+    }
+
+
+    const startDate =
+        period.startDate;
+
+
+    const endDate =
+        period.endDate;
+
+
+    if (
+        startDate &&
+        endDate &&
+        dayjs
+    ) {
+
+        return (
+            `${dayjs(
+                startDate
+            ).format(
+                'DD/MM/YYYY'
+            )}` +
+            ' - ' +
+            `${dayjs(
+                endDate
+            ).format(
+                'DD/MM/YYYY'
+            )}`
+        );
+
+    }
+
+
+    if (
+        startDate &&
+        dayjs
+    ) {
+
+        return dayjs(
+            startDate
+        ).format(
+            'DD/MM/YYYY'
+        );
+
+    }
+
+
+    return `Kỳ lương #${period.id}`;
+
+};
+
+
+// =========================================================
+// GET TEAM LEADER INFO
+// =========================================================
+
+const getTeamLeaderName = (
+    record
+) => {
+
+    const teamLeader =
+        record?.teamLeader;
+
+
+    if (
+        !teamLeader
+    ) {
+
+        return '-';
+
+    }
+
+
+    return (
+        teamLeader.name ||
+        teamLeader.fullName ||
+        teamLeader.employeeName ||
+        '-'
+    );
+
+};
+
+
+const getTeamLeaderCode = (
+    record
+) => {
+
+    const teamLeader =
+        record?.teamLeader;
+
+
+    if (
+        !teamLeader
+    ) {
+
+        return '-';
+
+    }
+
+
+    return (
+        teamLeader.code ||
+        teamLeader.employeeCode ||
+        teamLeader.employeeId ||
+        '-'
+    );
+
+};
+
+
+// =========================================================
+// MOBILE CARD
+// =========================================================
+
+const TeamLeaderPerformanceMobileCard = ({
+    record,
+}) => {
+
+    const employeeName =
+        getTeamLeaderName(
+            record
+        );
+
+
+    const employeeCode =
+        getTeamLeaderCode(
+            record
+        );
+
+
+    const payrollPeriod =
+        record?.payrollPeriod;
+
+
+    const payrollPeriodName =
+        payrollPeriod?.name ||
+        getPayrollPeriodLabel(
+            payrollPeriod
+        );
+
+
+    const totalExcessAmount =
+        toNumber(
+            record?.totalExcessAmount
+        );
+
+
+    const performanceRate =
+        toNumber(
+            record?.performanceRate
+        );
+
+
+    const performanceSalary =
+        toNumber(
+            record?.performanceSalary
+        );
+
+
+    return (
+
+        <Card
+            size="small"
+            style={{
+                marginBottom:
+                    12,
+
+                borderRadius:
+                    10,
+
+                overflow:
+                    'hidden',
+            }}
+            styles={{
+                body: {
+                    padding:
+                        16,
+                },
+            }}
+        >
+
+            {/* ========================================= */}
+            {/* EMPLOYEE HEADER */}
+            {/* ========================================= */}
+
+            <Flex
+                justify="space-between"
+                align="flex-start"
+                gap={12}
+                style={{
+                    marginBottom:
+                        16,
+                }}
+            >
+
+                <div
+                    style={{
+                        flex:
+                            1,
+
+                        minWidth:
+                            0,
+                    }}
+                >
+
+                    <Typography.Text
+                        strong
+                        ellipsis={{
+                            tooltip:
+                                employeeName,
+                        }}
+                        style={{
+                            display:
+                                'block',
+
+                            fontSize:
+                                16,
+
+                            marginBottom:
+                                4,
+                        }}
+                    >
+
+                        {employeeName}
+
+                    </Typography.Text>
+
+
+                    <Typography.Text
+                        type="secondary"
+                    >
+
+                        Mã NV: {employeeCode}
+
+                    </Typography.Text>
+
+                </div>
+
+
+                <Tag
+                    color="blue"
+                    style={{
+                        marginInlineEnd:
+                            0,
+
+                        whiteSpace:
+                            'nowrap',
+                    }}
+                >
+
+                    {
+                        formatCurrency(
+                            performanceSalary
+                        )
+                    }
+
+                </Tag>
+
+            </Flex>
+
+
+            {/* ========================================= */}
+            {/* INFORMATION */}
+            {/* ========================================= */}
+
+            <div
+                style={{
+                    display:
+                        'grid',
+
+                    gridTemplateColumns:
+                        'repeat(2, minmax(0, 1fr))',
+
+                    gap:
+                        16,
+                }}
+            >
+
+                {/* ===================================== */}
+                {/* KỲ LƯƠNG */}
+                {/* ===================================== */}
+
+                <div
+                    style={{
+                        gridColumn:
+                            '1 / -1',
+                    }}
+                >
+
+                    <Typography.Text
+                        type="secondary"
+                        style={{
+                            fontSize:
+                                12,
+                        }}
+                    >
+
+                        Kỳ lương
+
+                    </Typography.Text>
+
+
+                    <div
+                        style={{
+                            marginTop:
+                                4,
+                        }}
+                    >
+
+                        <Typography.Text
+                            strong
+                        >
+
+                            {
+                                payrollPeriodName
+                            }
+
+                        </Typography.Text>
+
+                    </div>
+
+                </div>
+
+
+                {/* ===================================== */}
+                {/* TOTAL EXCESS */}
+                {/* ===================================== */}
+
+                <div>
+
+                    <Typography.Text
+                        type="secondary"
+                        style={{
+                            fontSize:
+                                12,
+                        }}
+                    >
+
+                        Tổng tiền vượt năng suất
+
+                    </Typography.Text>
+
+
+                    <div
+                        style={{
+                            marginTop:
+                                4,
+                        }}
+                    >
+
+                        <Typography.Text
+                            strong
+                        >
+
+                            {
+                                formatCurrency(
+                                    totalExcessAmount
+                                )
+                            }
+
+                        </Typography.Text>
+
+                    </div>
+
+                </div>
+
+
+                {/* ===================================== */}
+                {/* PERFORMANCE RATE */}
+                {/* ===================================== */}
+
+                <div>
+
+                    <Typography.Text
+                        type="secondary"
+                        style={{
+                            fontSize:
+                                12,
+                        }}
+                    >
+
+                        % hưởng hiệu suất
+
+                    </Typography.Text>
+
+
+                    <div
+                        style={{
+                            marginTop:
+                                4,
+                        }}
+                    >
+
+                        <Typography.Text
+                            strong
+                        >
+
+                            {
+                                formatPercent(
+                                    performanceRate
+                                )
+                            }
+
+                        </Typography.Text>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            {/* ========================================= */}
+            {/* PERFORMANCE SALARY */}
+            {/* ========================================= */}
+
+            <div
+                style={{
+                    marginTop:
+                        16,
+
+                    paddingTop:
+                        16,
+
+                    borderTop:
+                        '1px solid #f0f0f0',
+                }}
+            >
+
+                <Flex
+                    justify="space-between"
+                    align="center"
+                    gap={12}
+                >
+
+                    <Typography.Text
+                        style={{
+                            color:
+                                '#1890ff',
+                        }}
+                        strong
+                    >
+
+                        Lương hiệu suất
+
+                    </Typography.Text>
+
+
+                    <Typography.Text
+                        strong
+                        style={{
+                            fontSize:
+                                17,
+
+                            whiteSpace:
+                                'nowrap',
+
+                            color:
+                                '#1890ff',
+                        }}
+                    >
+
+                        {
+                            formatCurrency(
+                                performanceSalary
+                            )
+                        }
+
+                    </Typography.Text>
+
+                </Flex>
+
+            </div>
+
+        </Card>
+
+    );
+
+};
+
+
+// =========================================================
+// APP
+// =========================================================
+
+const App = () => {
+
+    // =====================================================
+    // RESPONSIVE
+    // =====================================================
+
+    const screens =
+        useBreakpoint();
+
+
+    // =====================================================
+    // STATE
+    // =====================================================
+
+    const [
+        initialLoading,
+        setInitialLoading,
+    ] =
+        useState(
+            true
+        );
+
+
+    const [
+        payrollPeriods,
+        setPayrollPeriods,
+    ] =
+        useState(
+            []
+        );
+
+
+    const [
+        payrollPeriodLoading,
+        setPayrollPeriodLoading,
+    ] =
+        useState(
+            false
+        );
+
+
+    const [
+        selectedPayrollPeriodId,
+        setSelectedPayrollPeriodId,
+    ] =
+        useState(
+            null
+        );
+
+
+    const [
+        performances,
+        setPerformances,
+    ] =
+        useState(
+            []
+        );
+
+
+    const [
+        performanceLoading,
+        setPerformanceLoading,
+    ] =
+        useState(
+            false
+        );
+
+
+    // =====================================================
+    // PAGINATION
+    // =====================================================
+
+    const [
+        currentPage,
+        setCurrentPage,
+    ] =
+        useState(
+            1
+        );
+
+
+    const [
+        pageSize,
+        setPageSize,
+    ] =
+        useState(
+            10
+        );
+
+
+    const [
+        total,
+        setTotal,
+    ] =
+        useState(
+            0
+        );
+
+
+    // =====================================================
+    // LOAD PAYROLL PERIODS
+    //
+    // Kỳ lương vẫn chỉ lấy CLOSED
+    //
+    // Lưu ý:
+    // Filter này thuộc PUN_Payroll_Periods,
+    // KHÔNG phải PUN_Team_Leader_Performance.
+    // =====================================================
+
+    const loadPayrollPeriods = async () => {
+
+        try {
+
+            setPayrollPeriodLoading(
+                true
+            );
+
+
+            const response =
+                await ctx.request({
+
+                    url:
+                        `${PAYROLL_PERIOD_COLLECTION}:list`,
+
+                    method:
+                        'get',
+
+                    params: {
+
+                        page:
+                            1,
+
+                        pageSize:
+                            100000,
+
+                        sort: [
+
+                            '-startDate',
+
+                            '-id',
+
+                        ],
+
+                        fields: [
+
+                            'id',
+
+                            'name',
+
+                            'startDate',
+
+                            'endDate',
+
+                            'standardWorkingDays',
+
+                            'status',
+
+                        ],
+
+                        filter:
+                            JSON.stringify({
+
+                                status: {
+
+                                    $eq:
+                                        PAYROLL_PERIOD_STATUS,
+
+                                },
+
+                            }),
+
+                    },
+
+                });
+
+
+            const data =
+                response?.data?.data ||
+                [];
+
+
+            setPayrollPeriods(
+                data
+            );
+
+
+            return data;
+
+        } catch (error) {
+
+            console.error(
+                'Load payroll periods error:',
+                error
+            );
+
+
+            message.error(
+                'Không thể tải danh sách kỳ lương.'
+            );
+
+
+            setPayrollPeriods(
+                []
+            );
+
+
+            return [];
+
+        } finally {
+
+            setPayrollPeriodLoading(
+                false
+            );
+
+        }
+
+    };
+
+
+    // =====================================================
+    // LOAD TEAM LEADER PERFORMANCE
+    //
+    // QUAN TRỌNG:
+    //
+    // KHÔNG CÓ FILTER
+    //
+    // Không filter:
+    // - idTeamLeader
+    // - idPayrollPeriod
+    // - bất kỳ field nào khác
+    //
+    // appends:
+    // - teamLeader
+    // - payrollPeriod
+    // =====================================================
+
+    // =========================================================
+    // LOAD TEAM LEADER PERFORMANCE
+    //
+    // KHÔNG FILTER idTeamLeader
+    //
+    // CHỈ LẤY:
+    // idPayrollPeriod thuộc các kỳ lương có status = CLOSED
+    //
+    // APPENDS:
+    // - teamLeader
+    // - payrollPeriod
+    // =========================================================
+
+    // =========================================================
+    // LOAD TEAM LEADER PERFORMANCE
+    //
+    // FILTER:
+    // - Không filter idTeamLeader
+    // - Filter theo idPayrollPeriod được chọn
+    //
+    // Chỉ kỳ lương CLOSED mới xuất hiện trong Select,
+    // vì payrollPeriods đã được load với status = CLOSED.
+    //
+    // APPENDS:
+    // - teamLeader
+    // - payrollPeriod
+    // =========================================================
+
+    const loadPerformances = async (
+        page = currentPage,
+        limit = pageSize,
+        payrollPeriodId = selectedPayrollPeriodId
+    ) => {
+
+        setPerformances([]);
+        setTotal(0);
+
+        try {
+
+            setPerformanceLoading(true);
+
+
+            // =================================================
+            // VALIDATE PAYROLL PERIOD
+            // =================================================
+
+            if (
+                payrollPeriodId === null ||
+                payrollPeriodId === undefined ||
+                payrollPeriodId === ''
+            ) {
+
+                setPerformances([]);
+                setTotal(0);
+
+                return;
+
+            }
+
+
+            const normalizedPayrollPeriodId =
+                Number(
+                    payrollPeriodId
+                );
+
+
+            if (
+                Number.isNaN(
+                    normalizedPayrollPeriodId
+                )
+            ) {
+
+                setPerformances([]);
+                setTotal(0);
+
+                return;
+
+            }
+
+
+            // =================================================
+            // LOAD PERFORMANCE
+            // =================================================
+
+            const response =
+                await ctx.request({
+
+                    url:
+                        `${TEAM_LEADER_PERFORMANCE_COLLECTION}:list`,
+
+                    method:
+                        'get',
+
+                    params: {
+
+                        page,
+
+                        pageSize:
+                            limit,
+
+                        sort: [
+                            '-id',
+                        ],
+
+                        fields: [
+
+                            'id',
+
+                            'idTeamLeader',
+
+                            'idPayrollPeriod',
+
+                            'totalExcessAmount',
+
+                            'performanceRate',
+
+                            'performanceSalary',
+
+                        ],
+
+                        appends: [
+
+                            'teamLeader',
+
+                            'payrollPeriod',
+
+                        ],
+
+                        // =====================================
+                        // CHỈ LẤY ĐÚNG KỲ LƯƠNG ĐƯỢC CHỌN
+                        // =====================================
+
+                        filter:
+                            JSON.stringify({
+
+                                idPayrollPeriod: {
+
+                                    $eq:
+                                        normalizedPayrollPeriodId,
+
+                                },
+
+                            }),
+
+                    },
+
+                });
+
+
+            const responseData =
+                response?.data ||
+                {};
+
+
+            const data =
+                responseData?.data ||
+                [];
+
+
+            const meta =
+                responseData?.meta ||
+                {};
+
+
+            setPerformances(
+                data
+            );
+
+
+            setTotal(
+
+                Number(
+                    meta?.count ??
+                    meta?.total ??
+                    data.length
+                )
+
+            );
+
+
+        } catch (error) {
+
+            console.error(
+                'Load team leader performance error:',
+                error
+            );
+
+
+            message.error(
+                'Không thể tải danh sách lương hiệu suất.'
+            );
+
+
+            setPerformances([]);
+
+            setTotal(0);
+
+        } finally {
+
+            setPerformanceLoading(false);
+
+        }
+
+    };
+
+
+    // =========================================================
+    // INITIAL LOAD
+    // =========================================================
+
+    useEffect(() => {
+
+        const initialize =
+            async () => {
+
+                try {
+
+                    setInitialLoading(
+                        true
+                    );
+
+
+                    // =============================================
+                    // LOAD CÁC KỲ LƯƠNG CLOSED
+                    // =============================================
+
+                    const periods =
+                        await loadPayrollPeriods();
+
+
+                    // =============================================
+                    // KHÔNG CÓ KỲ LƯƠNG CLOSED
+                    // =============================================
+
+                    if (
+                        periods.length === 0
+                    ) {
+
+                        setSelectedPayrollPeriodId(
+                            null
+                        );
+
+                        setPerformances([]);
+
+                        setTotal(0);
+
+                        return;
+
+                    }
+
+
+                    // =============================================
+                    // CHỌN KỲ LƯƠNG MỚI NHẤT
+                    // =============================================
+
+                    const latestPeriod =
+                        periods[0];
+
+
+                    const latestPeriodId =
+                        Number(
+                            latestPeriod.id
+                        );
+
+
+                    setSelectedPayrollPeriodId(
+                        latestPeriodId
+                    );
+
+
+                    setCurrentPage(
+                        1
+                    );
+
+
+                    // =============================================
+                    // LOAD PERFORMANCE THEO KỲ LƯƠNG MỚI NHẤT
+                    // =============================================
+
+                    await loadPerformances(
+                        1,
+                        pageSize,
+                        latestPeriodId
+                    );
+
+
+                } catch (error) {
+
+                    console.error(
+                        'Initialize performance screen error:',
+                        error
+                    );
+
+                } finally {
+
+                    setInitialLoading(
+                        false
+                    );
+
+                }
+
+            };
+
+
+        initialize();
+
+    }, []);
+
+
+    // =====================================================
+    // HANDLE PAYROLL PERIOD CHANGE
+    //
+    // Vì PUN_Team_Leader_Performance không có filter,
+    // thay đổi kỳ lương hiện tại chỉ thay đổi Select.
+    //
+    // Không gọi API với filter kỳ lương.
+    // =====================================================
+
+    // =========================================================
+    // HANDLE PAYROLL PERIOD CHANGE
+    // =========================================================
+
+    const handlePayrollPeriodChange = async (
+        payrollPeriodId
+    ) => {
+
+        const normalizedId =
+            payrollPeriodId !== null &&
+                payrollPeriodId !== undefined &&
+                payrollPeriodId !== ''
+                ? Number(
+                    payrollPeriodId
+                )
+                : null;
+
+
+        // =====================================================
+        // CLEAR KỲ LƯƠNG
+        // =====================================================
+
+        if (
+            normalizedId === null ||
+            Number.isNaN(
+                normalizedId
+            )
+        ) {
+
+            setSelectedPayrollPeriodId(
+                null
+            );
+
+            setCurrentPage(
+                1
+            );
+
+            setPerformances([]);
+
+            setTotal(0);
+
+            return;
+
+        }
+
+
+        // =====================================================
+        // UPDATE SELECTED PAYROLL PERIOD
+        // =====================================================
+
+        setSelectedPayrollPeriodId(
+            normalizedId
+        );
+
+
+        // =====================================================
+        // RESET VỀ TRANG 1
+        // =====================================================
+
+        setCurrentPage(
+            1
+        );
+
+
+        // =====================================================
+        // LOAD LẠI DỮ LIỆU THEO KỲ LƯƠNG
+        // =====================================================
+
+        await loadPerformances(
+            1,
+            pageSize,
+            normalizedId
+        );
+
+    };
+
+
+    // =========================================================
+    // HANDLE PAGINATION CHANGE
+    // =========================================================
+
+    const handlePaginationChange = async (
+        page,
+        newPageSize
+    ) => {
+
+        const pageSizeChanged =
+            newPageSize !==
+            pageSize;
+
+
+        const nextPage =
+            pageSizeChanged
+                ? 1
+                : page;
+
+
+        if (
+            pageSizeChanged
+        ) {
+
+            setPageSize(
+                newPageSize
+            );
+
+        }
+
+
+        setCurrentPage(
+            nextPage
+        );
+
+
+        // =====================================================
+        // GIỮ NGUYÊN KỲ LƯƠNG ĐANG CHỌN
+        // =====================================================
+
+        await loadPerformances(
+            nextPage,
+            newPageSize,
+            selectedPayrollPeriodId
+        );
+
+    };
+
+
+    // =========================================================
+    // RELOAD
+    // =========================================================
+
+    const handleReload = async () => {
+
+        await loadPerformances(
+            currentPage,
+            pageSize,
+            selectedPayrollPeriodId
+        );
+
+    };
+
+
+    // =====================================================
+    // PAYROLL PERIOD OPTIONS
+    // =====================================================
+
+    const payrollPeriodOptions =
+        useMemo(
+            () =>
+                payrollPeriods.map(
+                    period => ({
+
+                        value:
+                            Number(
+                                period.id
+                            ),
+
+                        label:
+                            getPayrollPeriodLabel(
+                                period
+                            ),
+
+                    })
+                ),
+            [
+                payrollPeriods,
+            ]
+        );
+
+
+    // =====================================================
+    // TABLE COLUMNS
+    // =====================================================
+
+    const columns = [
+
+        // =================================================
+        // STT
+        // =================================================
+
+        {
+
+            title:
+                'STT',
+
+            key:
+                'index',
+
+            width:
+                70,
+
+            fixed:
+                'left',
+
+            align:
+                'center',
+
+            render: (
+                _,
+                __,
+                index
+            ) => (
+
+                (
+                    (
+                        currentPage -
+                        1
+                    ) *
+                    pageSize
+                ) +
+                index +
+                1
+
+            ),
+
+        },
+
+
+        // =================================================
+        // MÃ NHÂN VIÊN
+        // =================================================
+
+        {
+
+            title:
+                'Mã nhân viên',
+
+            key:
+                'employeeCode',
+
+            width:
+                160,
+
+            render: (
+                _,
+                record
+            ) => (
+
+                getTeamLeaderCode(
+                    record
+                )
+
+            ),
+
+        },
+
+
+        // =================================================
+        // TÊN NHÂN VIÊN
+        // =================================================
+
+        {
+
+            title:
+                'Tên nhân viên',
+
+            key:
+                'employeeName',
+
+            width:
+                220,
+
+            fixed:
+                'left',
+
+            render: (
+                _,
+                record
+            ) => (
+
+                <Typography.Text
+                    strong
+                >
+
+                    {
+                        getTeamLeaderName(
+                            record
+                        )
+                    }
+
+                </Typography.Text>
+
+            ),
+
+        },
+
+
+        // =================================================
+        // KỲ LƯƠNG
+        // =================================================
+
+        {
+
+            title:
+                'Kỳ lương',
+
+            key:
+                'payrollPeriod',
+
+            dataIndex:
+                'payrollPeriod',
+
+            width:
+                280,
+
+            render: (
+                value,
+                record
+            ) => (
+
+                record?.payrollPeriod?.name ||
+                getPayrollPeriodLabel(
+                    value
+                ) ||
+                '-'
+
+            ),
+
+        },
+
+
+        // =================================================
+        // TỔNG TIỀN VƯỢT NĂNG SUẤT
+        // =================================================
+
+        {
+
+            title:
+                'Tổng tiền vượt năng suất(VNĐ)',
+
+            dataIndex:
+                'totalExcessAmount',
+
+            key:
+                'totalExcessAmount',
+
+            width:
+                240,
+
+            align:
+                'right',
+
+            render: (
+                value
+            ) => (
+
+                formatNumber(
+                    value
+                )
+
+            ),
+
+        },
+
+
+        // =================================================
+        // % HƯỞNG HIỆU SUẤT
+        // =================================================
+
+        {
+
+            title:
+                '% hưởng hiệu suất',
+
+            dataIndex:
+                'performanceRate',
+
+            key:
+                'performanceRate',
+
+            width:
+                180,
+
+            align:
+                'right',
+
+            render: (
+                value
+            ) => (
+
+                <Typography.Text
+                    strong
+                >
+
+                    {
+                        formatPercent(
+                            value * 100
+                        )
+                    }
+
+                </Typography.Text>
+
+            ),
+
+        },
+
+
+        // =================================================
+        // LƯƠNG HIỆU SUẤT
+        // =================================================
+
+        {
+
+            title:
+                'Lương hiệu suất(VNĐ)',
+
+            dataIndex:
+                'performanceSalary',
+
+            key:
+                'performanceSalary',
+
+            width:
+                220,
+
+            fixed:
+                'right',
+
+            align:
+                'right',
+
+            render: (
+                value
+            ) => (
+
+                <Typography.Text
+                    strong
+                    style={{
+                        color:
+                            '#1890ff',
+
+                        fontSize:
+                            15,
+                    }}
+                >
+
+                    {
+                        formatNumber(
+                            value
+                        )
+                    }
+
+                </Typography.Text>
+
+            ),
+
+        },
+
+    ];
+
+
+    // =====================================================
+    // RENDER
+    // =====================================================
+
+    return (
+
+        <div
+            style={{
+                width:
+                    '100%',
+
+                paddingBottom:
+                    24,
+            }}
+        >
+
+            <Spin
+                spinning={
+                    initialLoading
+                }
+            >
+
+                {/* ========================================= */}
+                {/* HEADER */}
+                {/* ========================================= */}
+
+                <Flex
+                    justify="space-between"
+                    align="center"
+                    wrap="wrap"
+                    gap={16}
+                    style={{
+                        marginBottom:
+                            20,
+                    }}
+                >
+
+                    <div>
+
+                        <Typography.Title
+                            level={4}
+                            style={{
+                                margin:
+                                    0,
+                            }}
+                        >
+
+                            Danh sách lương hiệu suất đội trưởng
+
+                        </Typography.Title>
+
+
+                        <Typography.Text
+                            type="secondary"
+                        >
+
+                            Xem thông tin lương hiệu suất đội trưởng theo kỳ lương.
+
+                        </Typography.Text>
+
+                    </div>
+
+
+                    <Flex
+                        gap={8}
+                        align="center"
+                        style={{
+                            flex:
+                                '1',
+
+                            maxWidth:
+                                screens.sm
+                                    ? 400
+                                    : '100%',
+                        }}
+                    >
+
+                        <Select
+                            value={
+                                selectedPayrollPeriodId
+                            }
+                            loading={
+                                payrollPeriodLoading
+                            }
+                            placeholder="Chọn kỳ lương"
+                            options={
+                                payrollPeriodOptions
+                            }
+                            allowClear={true}
+                            showSearch={true}
+                            filterOption={(
+                                input,
+                                option
+                            ) =>
+                                option?.label
+                                    ?.toLowerCase()
+                                    .includes(
+                                        input.toLowerCase()
+                                    )
+                            }
+                            onChange={
+                                handlePayrollPeriodChange
+                            }
+                            style={{
+                                width:
+                                    screens.sm
+                                        ? 300
+                                        : '100%',
+                            }}
+                        />
+
+
+                        <Button
+                            icon={
+                                <ReloadOutlined />
+                            }
+                            loading={
+                                performanceLoading
+                            }
+                            onClick={
+                                handleReload
+                            }
+                            title="Tải lại dữ liệu"
+                            style={{
+                                padding:
+                                    10,
+                            }}
+                        >
+
+                            Làm mới trang
+
+                        </Button>
+
+                    </Flex>
+
+                </Flex>
+
+
+                {/* ========================================= */}
+                {/* CONTENT */}
+                {/* ========================================= */}
+
+                {
+                    !payrollPeriods?.length
+
+                        ? (
+
+                            <Empty
+                                description={
+                                    "Chưa có kỳ lương nào đã đóng."
+                                }
+                                style={{
+                                    marginTop:
+                                        60,
+                                }}
+                            />
+
+                        )
+
+                        : (
+
+                            <>
+
+                                {/* ================================= */}
+                                {/* DESKTOP / TABLET */}
+                                {/* ================================= */}
+
+                                {
+                                    screens.md
+
+                                        ? (
+
+                                            <Table
+                                                rowKey="id"
+                                                bordered
+                                                size="middle"
+                                                loading={
+                                                    performanceLoading
+                                                }
+                                                columns={
+                                                    columns
+                                                }
+                                                dataSource={
+                                                    performances
+                                                }
+                                                pagination={
+                                                    false
+                                                }
+                                                scroll={{
+                                                    x:
+                                                        1400,
+                                                }}
+                                            />
+
+                                        )
+
+                                        : (
+
+                                            /* ========================= */
+                                            /* MOBILE */
+                                            /* ========================= */
+
+                                            <Spin
+                                                spinning={
+                                                    performanceLoading
+                                                }
+                                            >
+
+                                                {
+                                                    performances.length > 0
+
+                                                        ? (
+
+                                                            <div>
+
+                                                                {
+                                                                    performances.map(
+                                                                        record => (
+
+                                                                            <TeamLeaderPerformanceMobileCard
+                                                                                key={
+                                                                                    record.id
+                                                                                }
+                                                                                record={
+                                                                                    record
+                                                                                }
+                                                                            />
+
+                                                                        )
+                                                                    )
+                                                                }
+
+                                                            </div>
+
+                                                        )
+
+                                                        : (
+
+                                                            <Empty
+                                                                description={
+                                                                    "Không có dữ liệu lương hiệu suất."
+                                                                }
+                                                                style={{
+                                                                    marginTop:
+                                                                        40,
+                                                                }}
+                                                            />
+
+                                                        )
+                                                }
+
+                                            </Spin>
+
+                                        )
+                                }
+
+
+                                {/* ================================= */}
+                                {/* PAGINATION */}
+                                {/* ================================= */}
+
+                                {
+                                    total > 0 && (
+
+                                        <Flex
+                                            justify={
+                                                screens.sm
+                                                    ? 'end'
+                                                    : 'center'
+                                            }
+                                            style={{
+                                                marginTop:
+                                                    20,
+                                            }}
+                                        >
+
+                                            <Pagination
+                                                current={
+                                                    currentPage
+                                                }
+                                                pageSize={
+                                                    pageSize
+                                                }
+                                                total={
+                                                    total
+                                                }
+                                                showSizeChanger={
+                                                    screens.sm
+                                                }
+                                                pageSizeOptions={[
+                                                    10,
+                                                    20,
+                                                    50,
+                                                    100,
+                                                ]}
+                                                showTotal={
+                                                    total =>
+                                                        `Tổng ${total} bản ghi`
+                                                }
+                                                onChange={
+                                                    handlePaginationChange
+                                                }
+                                            />
+
+                                        </Flex>
+
+                                    )
+                                }
+
+                            </>
+
+                        )
+                }
+
+            </Spin>
+
+        </div>
+
+    );
+
+};
+
+
+// =========================================================
+// RENDER
+// =========================================================
+
+ctx.render(
+    <App />
+);
