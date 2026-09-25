@@ -78,6 +78,9 @@ const PROJECT_COLLECTION =
 const AREA_COLLECTION =
     'PUN_Areas';
 
+const BOQ_AREA_MAPPING_COLLECTION =
+    'PUN_BOQ_Area_Mapping';
+
 const MASTER_DATA_COLLECTION =
     'PUN_Master_Data_App';
 
@@ -99,6 +102,10 @@ const EXECUTION_PLAN_ITEM_COLLECTION =
 const EXECUTION_PLAN_PARTICIPANT_COLLECTION =
     'PUN_Execution_Plan_Participants';
 
+const DECLARATION_STRUCTURE_COLLECTION =
+    'PUN_Declaration_Structure';
+
+
 
 // =========================================================
 // CONSTANTS
@@ -110,10 +117,139 @@ const PAGE_SIZE =
 const MAX_PARTICIPANTS_PER_ITEM =
     100;
 
+const WORKER_SKILL_LEVEL_ID =
+    1;
+
+const HELPER_SKILL_LEVEL_ID =
+    2;
+
 
 // =========================================================
 // HELPERS
 // =========================================================
+
+const toNumber = (
+    value
+) => {
+
+    const number =
+        Number(value);
+
+    return Number.isNaN(number)
+        ? 0
+        : number;
+
+};
+
+
+const getRelationId = (
+    value
+) => {
+
+    if (
+        value === null ||
+        value === undefined
+    ) {
+
+        return null;
+
+    }
+
+    if (
+        typeof value === 'object'
+    ) {
+
+        return value.id;
+
+    }
+
+    return value;
+
+};
+
+
+const getEmployeeSkillLevelId = (
+    employee
+) => {
+
+    if (
+        !employee
+    ) {
+
+        return null;
+
+    }
+
+    const empData =
+        employee.employee ||
+        employee;
+
+    const skillLevelId =
+        getRelationId(
+            empData.skillLevel ||
+            employee.skillLevel
+        );
+
+    if (
+        skillLevelId === null ||
+        skillLevelId === undefined
+    ) {
+
+        return null;
+
+    }
+
+    const normalizedId =
+        Number(
+            skillLevelId
+        );
+
+    return Number.isNaN(
+        normalizedId
+    )
+        ? null
+        : normalizedId;
+
+};
+
+
+const findMatchingDeclarationStructure = (
+    structures = [],
+    workerCount,
+    helperCount
+) => {
+
+    return (
+
+        structures.find(
+            item =>
+
+                Number(
+                    item.workerCount
+                ) ===
+                Number(
+                    workerCount
+                )
+
+                &&
+
+                Number(
+                    item.helperCount
+                ) ===
+                Number(
+                    helperCount
+                )
+
+        )
+
+        ||
+
+        null
+
+    );
+
+};
+
 
 const getResponseData = (
     response
@@ -424,6 +560,61 @@ const App = () => {
         setAreas,
     ] =
         useState([]);
+
+    // =======================================================
+    // PARENT ITEM STATE (BOQ AREA MAPPING)
+    // =======================================================
+
+    const [
+        parentItems,
+        setParentItems,
+    ] =
+        useState([]);
+
+    const [
+        parentItemLoading,
+        setParentItemLoading,
+    ] =
+        useState(false);
+
+    const [
+        selectedParentItem,
+        setSelectedParentItem,
+    ] =
+        useState(null);
+
+    const [
+        parentItemPage,
+        setParentItemPage,
+    ] =
+        useState(1);
+
+    const [
+        parentItemPageSize,
+        setParentItemPageSize,
+    ] =
+        useState(5);
+
+    const [
+        parentItemTotal,
+        setParentItemTotal,
+    ] =
+        useState(0);
+
+    const [
+        parentItemSearchInput,
+        setParentItemSearchInput,
+    ] =
+        useState({
+            keyword: '',
+        });
+
+    const [
+        parentItemSearchFilters,
+        setParentItemSearchFilters,
+    ] =
+        useState({});
+
 
     const [
         masterDataItems,
@@ -780,85 +971,297 @@ const App = () => {
     }, [loadProjects]);
 
     // =======================================================
-    // LOAD AREAS
+    // CURRENT PARENT MASTER DATA ID
     // =======================================================
 
-    const loadAreas =
-        async (
-            projectId
-        ) => {
+    const currentParentMasterDataId = useMemo(() => {
+        if (!selectedParentItem) return null;
+        const rec = parentItems.find(item => Number(item.id) === Number(selectedParentItem));
+        return rec?.idMasterDataApp || rec?.masterDataApp?.id || null;
+    }, [parentItems, selectedParentItem]);
 
-            try {
 
-                setAreaLoading(
-                    true
-                );
+    // =======================================================
+    // LOAD AREAS (PUN_BOQ_Area_Mapping)
+    // =======================================================
 
-                const response =
-                    await ctx.request({
+    const loadAreas = async (projectId) => {
+        if (!projectId) {
+            setAreas([]);
+            return;
+        }
 
-                        url:
-                            `${AREA_COLLECTION}:list`,
+        try {
+            setAreaLoading(true);
 
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            fields: [
-                                'id',
-                                'f_IDProject',
-                                'fullName',
-                            ],
-
-                            filter: {
-
-                                f_IDProject: {
-
-                                    $eq:
-                                        projectId,
-
-                                },
-
-                            },
-
+            const response = await ctx.request({
+                url: `${BOQ_AREA_MAPPING_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: 1000,
+                    sort: ['-id'],
+                    fields: [
+                        'id',
+                        'idMasterDataApp',
+                        'idArea',
+                        'quantity',
+                    ],
+                    appends: [
+                        'area',
+                        'masterDataApp',
+                    ],
+                    filter: JSON.stringify({
+                        'masterDataApp.idProject': {
+                            $eq: Number(projectId),
                         },
+                    }),
+                },
+            });
 
-                    });
+            const data = response?.data?.data || [];
+
+            const uniqueData = data.reduce((acc, item) => {
+                const existing = acc.find(i => i.idArea === item.idArea);
+                if (!existing) {
+                    acc.push(item);
+                }
+                return acc;
+            }, []);
+
+            const dataArea = uniqueData.sort((a, b) => {
+                const areaA = a.area || {};
+                const areaB = b.area || {};
+                return (areaA.fullName || '')
+                    .toLowerCase()
+                    .localeCompare(
+                        (areaB.fullName || '').toLowerCase()
+                    );
+            });
+
+            setAreas(
+                dataArea.map(item => ({
+                    ...item,
+                    id: item.idArea || item.area?.id,
+                    fullName:
+                        item.area?.fullName ||
+                        item.area?.name ||
+                        `Khu vực ${item.idArea}`,
+                    value: item.idArea || item.area?.id,
+                    label:
+                        item.area?.fullName ||
+                        item.area?.name ||
+                        `Khu vực ${item.idArea}`,
+                    area: item.area,
+                }))
+            );
+        } catch (error) {
+            console.error('[Execution Plans] Load areas error:', error);
+            message.error('Không thể tải danh sách khu vực.');
+        } finally {
+            setAreaLoading(false);
+        }
+    };
 
 
-                setAreas(
-                    getResponseData(
-                        response
-                    )
-                );
+    // =======================================================
+    // LOAD PARENT ITEMS (PUN_BOQ_Area_Mapping)
+    // =======================================================
 
-            } catch (error) {
+    const loadParentItems = async (
+        areaId,
+        targetPage = 1,
+        targetPageSize = 5,
+        targetSearchFilters = {}
+    ) => {
+        if (!areaId) {
+            setParentItems([]);
+            setParentItemTotal(0);
+            setParentItemPage(1);
+            return;
+        }
 
-                console.error(
-                    '[Execution Plans] Load areas error:',
-                    error
-                );
+        try {
+            setParentItemLoading(true);
 
-                message.error(
-                    'Không thể tải danh sách khu vực.'
-                );
+            const filter = {
+                $and: [
+                    {
+                        idArea: {
+                            $eq: Number(areaId),
+                        },
+                    },
+                ],
+            };
 
-            } finally {
+            const keyword =
+                targetSearchFilters?.keyword &&
+                String(targetSearchFilters.keyword).trim();
 
-                setAreaLoading(
-                    false
-                );
-
+            if (keyword) {
+                filter.$and.push({
+                    $or: [
+                        {
+                            'masterDataApp.itemCode': {
+                                $includes: keyword,
+                            },
+                        },
+                        {
+                            'masterDataApp.itemName': {
+                                $includes: keyword,
+                            },
+                        },
+                    ],
+                });
             }
 
-        };
+            if (selectedProjectId) {
+                filter.$and.push({
+                    'masterDataApp.idProject': {
+                        $eq: Number(selectedProjectId),
+                    },
+                });
+            }
+
+            const response = await ctx.request({
+                url: `${BOQ_AREA_MAPPING_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: targetPage,
+                    pageSize: targetPageSize,
+                    sort: ['-id'],
+                    fields: [
+                        'id',
+                        'idArea',
+                        'idMasterDataApp',
+                        'quantity',
+                    ],
+                    appends: [
+                        'area',
+                        'masterDataApp',
+                    ],
+                    filter: JSON.stringify(filter),
+                },
+            });
+
+            const data = response?.data?.data || [];
+            const meta = response?.data?.meta || {};
+
+            const total =
+                meta?.count ??
+                meta?.total ??
+                meta?.totalCount ??
+                response?.data?.count ??
+                response?.data?.total ??
+                data.length;
+
+            setParentItems(
+                Array.isArray(data)
+                    ? data.map(item => ({
+                        id: item.id,
+                        idMasterDataApp: item.idMasterDataApp || item.masterDataApp?.id || '',
+                        idArea: item.idArea || item.area?.id || '',
+                        itemCode: item.masterDataApp?.itemCode || item.masterDataApp?.code || '-',
+                        itemName: item.masterDataApp?.name || item.masterDataApp?.itemName || '-',
+                        plantCode: item.masterDataApp?.plantCode || '-',
+                        boqCode: item.masterDataApp?.boqCode || '-',
+                        unit: item.masterDataApp?.unit || '-',
+                        quantity: item.quantity || 0,
+                        unitPrice: item.masterDataApp?.unitPrice || 0,
+                        consumptionRatePerUnit: item.masterDataApp?.consumptionRatePerUnit || 0,
+                        masterDataApp: item.masterDataApp,
+                        area: item.area,
+                    }))
+                    : []
+            );
+
+            setParentItemTotal(Number(total) || 0);
+            setParentItemPage(targetPage);
+            setParentItemPageSize(targetPageSize);
+        } catch (error) {
+            console.error('Load parent item error:', error);
+            message.error('Không thể tải danh sách hạng mục.');
+            setParentItems([]);
+            setParentItemTotal(0);
+        } finally {
+            setParentItemLoading(false);
+        }
+    };
+
+
+    // =======================================================
+    // DEBOUNCE PARENT ITEM SEARCH (500ms)
+    // =======================================================
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const keyword =
+                typeof parentItemSearchInput === 'object'
+                    ? (parentItemSearchInput?.keyword || '')
+                    : String(parentItemSearchInput || '');
+
+            const trimmedKeyword = keyword.trim();
+
+            const nextFilters = trimmedKeyword
+                ? { keyword: trimmedKeyword }
+                : {};
+
+            if (
+                JSON.stringify(nextFilters) !==
+                JSON.stringify(parentItemSearchFilters)
+            ) {
+                setParentItemSearchFilters(nextFilters);
+
+                if (selectedAreaId) {
+                    loadParentItems(
+                        selectedAreaId,
+                        1,
+                        parentItemPageSize,
+                        nextFilters
+                    );
+                }
+            }
+        }, 500);
+
+        return () => clearTimeout(timer);
+    }, [parentItemSearchInput]);
+
+    const handleParentItemSearch = async () => {
+        const keyword =
+            typeof parentItemSearchInput === 'object'
+                ? (parentItemSearchInput?.keyword || '')
+                : String(parentItemSearchInput || '');
+
+        const trimmedKeyword = keyword.trim();
+
+        const nextFilters = trimmedKeyword
+            ? { keyword: trimmedKeyword }
+            : {};
+
+        setParentItemSearchFilters(nextFilters);
+
+        if (selectedAreaId) {
+            await loadParentItems(
+                selectedAreaId,
+                1,
+                parentItemPageSize,
+                nextFilters
+            );
+        }
+    };
+
+    const updateParentItemSearch = (field, value) => {
+        const val = value !== undefined ? value : field;
+        setParentItemSearchInput({
+            keyword: val ?? '',
+        });
+    };
+
+    const handleParentItemSearchKeyDown = (event) => {
+        if (event.key === 'Enter') {
+            handleParentItemSearch();
+        }
+    };
 
 
     // =======================================================
@@ -938,11 +1341,53 @@ const App = () => {
                     });
 
 
-                setProjectEmployees(
+                const employeesData =
                     getResponseData(
                         response
-                    )
+                    );
+
+                setProjectEmployees(
+                    employeesData
                 );
+
+                if (
+                    currentRoleName === 'pundtdp' &&
+                    employeesData.length > 0
+                ) {
+
+                    const matchedLeader =
+                        employeesData.find(
+                            item =>
+                                item.employee?.phoneNumber === currentUser?.phone ||
+                                item.employee?.phone === currentUser?.phone ||
+                                item.employee?.phoneNumber === currentUser?.phoneNumber ||
+                                item.employee?.phone === currentUser?.phoneNumber
+                        ) || employeesData[0];
+
+                    if (
+                        matchedLeader?.idEmployee
+                    ) {
+
+                        const leaderId =
+                            normalizeId(
+                                matchedLeader.idEmployee
+                            );
+
+                        const nextAssignees =
+                            [leaderId];
+
+                        setAssigneeIds(
+                            nextAssignees
+                        );
+
+                        form.setFieldsValue({
+                            assigneeIds:
+                                nextAssignees,
+                        });
+
+                    }
+
+                }
 
             } catch (error) {
 
@@ -967,829 +1412,301 @@ const App = () => {
 
 
     // =======================================================
-    // BUILD MASTER DATA FILTER
+    // BUILD MASTER DATA FILTER (CHILD ITEMS)
     // =======================================================
 
-    const buildMasterDataFilter =
-        (
-            projectId,
-            searchFilters
-        ) => {
-
-            const filter = {
-
-                $and: [
-
-                    {
-                        idProject: {
-                            $eq:
-                                Number(
-                                    projectId
-                                ),
-                        },
+    const buildMasterDataFilter = (
+        projectId,
+        searchFilters,
+        parentMasterDataId = null
+    ) => {
+        const filter = {
+            $and: [
+                {
+                    idProject: {
+                        $eq: Number(projectId),
                     },
+                },
+                {
+                    parentId: parentMasterDataId
+                        ? { $eq: Number(parentMasterDataId) }
+                        : { $eq: -1 },
+                },
+            ],
+        };
 
-                    {
-                        parentId: {
-                            $notEmpty: null,
-                        },
-                    },
+        const keyword = String(searchFilters?.keyword || '').trim();
 
+        if (keyword) {
+            filter.$and.push({
+                $or: [
+                    { itemCode: { $includes: keyword } },
+                    { itemName: { $includes: keyword } },
+                    { boqCode: { $includes: keyword } },
+                    { plantCode: { $includes: keyword } },
                 ],
+            });
+        }
 
-            };
+        if (
+            searchFilters?.idProcessType !== null &&
+            searchFilters?.idProcessType !== undefined &&
+            searchFilters?.idProcessType !== ''
+        ) {
+            filter.$and.push({
+                idProcessType: {
+                    $eq: Number(searchFilters.idProcessType),
+                },
+            });
+        }
+
+        return filter;
+    };
 
 
-            const keyword =
-                String(
-                    searchFilters?.keyword ||
-                    ''
-                ).trim();
+    // =======================================================
+    // LOAD MASTER DATA (CHILD ITEMS)
+    // =======================================================
 
+    const loadMasterData = async (
+        projectId,
+        areaId,
+        searchFilters = appliedMasterDataSearch,
+        parentMasterDataId = null,
+        areaMappingId = null
+    ) => {
+        if (!projectId || !parentMasterDataId) {
+            setMasterDataItems([]);
+            setSelectedItemIds([]);
+            setItemParticipants({});
+            return;
+        }
 
-            // ===================================================
-            // SEARCH KEYWORD
-            //
-            // Tìm đồng thời theo:
-            // - Mã hạng mục
-            // - Tên hạng mục
-            // - Mã BOQ
-            // - Mã nhà máy
-            // ===================================================
+        try {
+            setMasterDataLoading(true);
 
-            if (
-                keyword
-            ) {
+            const masterFilter = buildMasterDataFilter(
+                projectId,
+                searchFilters,
+                parentMasterDataId
+            );
 
-                filter.$and.push({
-
-                    $or: [
-
-                        {
-                            itemCode: {
-                                $includes:
-                                    keyword,
-                            },
-                        },
-
-                        {
-                            itemName: {
-                                $includes:
-                                    keyword,
-                            },
-                        },
-
-                        {
-                            boqCode: {
-                                $includes:
-                                    keyword,
-                            },
-                        },
-
-                        {
-                            plantCode: {
-                                $includes:
-                                    keyword,
-                            },
-                        },
-
+            const masterResponse = await ctx.request({
+                url: `${MASTER_DATA_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: PAGE_SIZE,
+                    sort: [
+                        '-groupCreatedAt',
+                        '-groupId',
+                        'sortOrder',
+                        'idProcessType',
                     ],
-
-                });
-
-            }
-
-
-            // ===================================================
-            // LOẠI CÔNG ĐOẠN
-            // ===================================================
-
-            if (
-                searchFilters?.idProcessType !== null &&
-                searchFilters?.idProcessType !== undefined &&
-                searchFilters?.idProcessType !== ''
-            ) {
-
-                filter.$and.push({
-
-                    idProcessType: {
-
-                        $eq:
-                            Number(
-                                searchFilters.idProcessType
-                            ),
-
-                    },
-
-                });
-
-            }
-
-
-            return filter;
-
-        };
-
-
-    // =======================================================
-    // LOAD MASTER DATA
-    //
-    // GIỮ NGUYÊN LOGIC:
-    //
-    // 1. Load Master Data
-    // 2. Load Construction Declaration
-    // 3. Load Execution Plans theo Area
-    // 4. Load Execution Plan Items
-    // 5. Loại trừ các hạng mục đã tồn tại
-    //
-    // CHỈ BỔ SUNG SEARCH FILTER.
-    // =======================================================
-
-    const loadMasterData =
-        async (
-            projectId,
-            areaId,
-            searchFilters =
-                appliedMasterDataSearch
-        ) => {
-
-            if (
-                !projectId
-            ) {
-
-                setMasterDataItems([]);
-
-                return;
-
-            }
-
-
-            try {
-
-                setMasterDataLoading(
-                    true
-                );
-
-
-                // =================================================
-                // 1. LOAD MASTER DATA
-                // =================================================
-
-                const masterFilter =
-                    buildMasterDataFilter(
-                        projectId,
-                        searchFilters
-                    );
-
-
-                const masterResponse =
-                    await ctx.request({
-
-                        url:
-                            `${MASTER_DATA_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            sort: [
-                                '-groupCreatedAt',
-                                '-groupId',
-                                'sortOrder',
-                                'idProcessType'
-                            ],
-
-                            fields: [
-
-                                'id',
-
-                                'idProject',
-
-                                'projectCode',
-
-                                'parentId',
-
-                                'itemCode',
-
-                                'itemName',
-
-                                'quantity',
-
-                                'unit',
-
-                                'area',
-
-                                'productGroup',
-
-                                'boqCode',
-
-                                'boqLine',
-
-                                'boqCategory',
-
-                                'weightRatio',
-
-                                'idProcessType',
-
-                                'processType',
-
-                                'plantCode',
-
-                                'unitPrice',
-
-                                'idSalaryRate',
-
-                                'consumptionRatePerUnit',
-
-                            ],
-
-                            appends: [
-                                'processType',
-                            ],
-
-                            filter:
-                                JSON.stringify(
-                                    masterFilter
-                                ),
-
-                        },
-
-                    });
-
-
-                const allMasterData =
-                    getResponseData(
-                        masterResponse
-                    );
-
-
-                // =================================================
-                // 2. LOAD CONSTRUCTION DECLARATIONS
-                // =================================================
-
-                const declarationResponse =
-                    await ctx.request({
-
-                        url:
-                            `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            fields: [
-
-                                'id',
-
-                                'idMasterDataApp',
-
-                            ],
-
-                        },
-
-                    });
-
-
-                const constructionDeclarations =
-                    getResponseData(
-                        declarationResponse
-                    );
-
-
-                const declaredMasterDataIds =
-                    uniqueIds(
-
-                        constructionDeclarations.map(
-                            item =>
-                                item.idMasterDataApp
-                        )
-
-                    );
-
-
-                // =================================================
-                // 3. EXISTING EXECUTION PLANS
-                // =================================================
-
-                let existingPlanIds =
-                    [];
-
-
-                if (
-                    areaId
-                ) {
-
-                    const planResponse =
-                        await ctx.request({
-
-                            url:
-                                `${EXECUTION_PLAN_COLLECTION}:list`,
-
-                            method:
-                                'get',
-
-                            params: {
-
-                                page:
-                                    1,
-
-                                pageSize:
-                                    PAGE_SIZE,
-
-                                fields: [
-
-                                    'id',
-
-                                    'idProject',
-
-                                    'idArea',
-
-                                ],
-
-                                filter:
-                                    JSON.stringify({
-
-                                        $and: [
-
-                                            {
-                                                idArea: {
-
-                                                    $eq:
-                                                        areaId,
-
-                                                },
-                                            },
-
-                                            {
-                                                idProject: {
-
-                                                    $eq:
-                                                        projectId,
-
-                                                },
-                                            },
-
-                                        ],
-
-                                    }),
-
+                    fields: [
+                        'id',
+                        'idProject',
+                        'projectCode',
+                        'parentId',
+                        'itemCode',
+                        'itemName',
+                        'quantity',
+                        'unit',
+                        'area',
+                        'productGroup',
+                        'boqCode',
+                        'boqLine',
+                        'boqCategory',
+                        'weightRatio',
+                        'idProcessType',
+                        'processType',
+                        'plantCode',
+                        'unitPrice',
+                        'idSalaryRate',
+                        'consumptionRatePerUnit',
+                    ],
+                    appends: ['processType'],
+                    filter: JSON.stringify(masterFilter),
+                },
+            });
+
+            const allMasterData = getResponseData(masterResponse);
+
+            // 2. LOAD CONSTRUCTION DECLARATIONS FOR THE SELECTED idBoqAreaMapping
+            let declaredMasterDataIds = [];
+            const targetMappingId = areaMappingId || selectedParentItem;
+
+            if (targetMappingId) {
+                const declarationResponse = await ctx.request({
+                    url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: PAGE_SIZE,
+                        fields: ['id', 'idMasterDataApp', 'idBoqAreaMapping'],
+                        filter: JSON.stringify({
+                            idBoqAreaMapping: {
+                                $eq: Number(targetMappingId),
                             },
+                        }),
+                    },
+                });
 
-                        });
-
-
-                    const existingPlans =
-                        getResponseData(
-                            planResponse
-                        );
-
-
-                    const planIds =
-                        existingPlans
-
-                            .map(
-                                item =>
-                                    item.id
-                            )
-
-                            .filter(
-                                Boolean
-                            );
-
-
-                    // =================================================
-                    // 4. LOAD EXISTING EXECUTION PLAN ITEMS
-                    // =================================================
-
-                    if (
-                        planIds.length > 0
-                    ) {
-
-                        const itemResponse =
-                            await ctx.request({
-
-                                url:
-                                    `${EXECUTION_PLAN_ITEM_COLLECTION}:list`,
-
-                                method:
-                                    'get',
-
-                                params: {
-
-                                    page:
-                                        1,
-
-                                    pageSize:
-                                        PAGE_SIZE,
-
-                                    fields: [
-
-                                        'id',
-
-                                        'idMasterDataApp',
-
-                                        'idExecutionPlan',
-
-                                    ],
-
-                                },
-
-                            });
-
-
-                        const existingItems =
-                            getResponseData(
-                                itemResponse
-                            );
-
-
-                        existingPlanIds =
-                            existingItems
-
-                                .filter(
-                                    item =>
-
-                                        planIds.some(
-                                            planId =>
-
-                                                isSameId(
-                                                    planId,
-                                                    item.idExecutionPlan
-                                                )
-
-                                        )
-
-                                )
-
-                                .map(
-                                    item =>
-                                        String(
-                                            item.idMasterDataApp
-                                        )
-                                );
-
-                    }
-
-                }
-
-
-                // =================================================
-                // 5. FILTER MASTER DATA
-                // =================================================
-
-                const filtered =
-                    allMasterData.filter(
-                        item => {
-
-                            const masterDataId =
-                                String(
-                                    item.id
-                                );
-
-
-                            // Đã có Execution Plan
-                            if (
-                                existingPlanIds.includes(
-                                    masterDataId
-                                )
-                            ) {
-
-                                return false;
-
-                            }
-
-
-                            // Đã khai báo thi công
-                            if (
-                                declaredMasterDataIds.includes(
-                                    masterDataId
-                                )
-                            ) {
-
-                                return false;
-
-                            }
-
-
-                            return true;
-
-                        }
-                    );
-
-
-                setMasterDataItems(
-                    filtered
+                const constructionDeclarations = getResponseData(declarationResponse);
+                declaredMasterDataIds = uniqueIds(
+                    constructionDeclarations.map(item => item.idMasterDataApp)
                 );
-
-
-                setSelectedItemIds([]);
-
-                setItemParticipants({});
-
-
-            } catch (error) {
-
-                console.error(
-                    '[Execution Plans] Load master data error:',
-                    error
-                );
-
-                message.error(
-                    'Không thể tải danh sách hạng mục.'
-                );
-
-            } finally {
-
-                setMasterDataLoading(
-                    false
-                );
-
             }
 
-        };
+            // 3. EXISTING EXECUTION PLANS
+            let existingPlanIds = [];
+            if (areaId) {
+                const planResponse = await ctx.request({
+                    url: `${EXECUTION_PLAN_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: PAGE_SIZE,
+                        fields: ['id', 'idProject', 'idArea'],
+                        filter: JSON.stringify({
+                            $and: [
+                                { idArea: { $eq: areaId } },
+                                { idProject: { $eq: projectId } },
+                            ],
+                        }),
+                    },
+                });
+
+                const existingPlans = getResponseData(planResponse);
+                const planIds = existingPlans.map(item => item.id).filter(Boolean);
+
+                if (planIds.length > 0) {
+                    const itemResponse = await ctx.request({
+                        url: `${EXECUTION_PLAN_ITEM_COLLECTION}:list`,
+                        method: 'get',
+                        params: {
+                            page: 1,
+                            pageSize: PAGE_SIZE,
+                            fields: ['id', 'idMasterDataApp', 'idExecutionPlan'],
+                        },
+                    });
+
+                    const existingItems = getResponseData(itemResponse);
+                    existingPlanIds = existingItems
+                        .filter(item => planIds.some(planId => isSameId(planId, item.idExecutionPlan)))
+                        .map(item => String(item.idMasterDataApp));
+                }
+            }
+
+            // 5. FILTER MASTER DATA
+            const filtered = allMasterData.filter(item => {
+                const masterDataId = String(item.id);
+                if (existingPlanIds.includes(masterDataId)) return false;
+                if (declaredMasterDataIds.includes(masterDataId)) return false;
+                return true;
+            });
+
+            setMasterDataItems(filtered);
+            setSelectedItemIds([]);
+            setItemParticipants({});
+        } catch (error) {
+            console.error('[Execution Plans] Load master data error:', error);
+            message.error('Không thể tải danh sách hạng mục.');
+        } finally {
+            setMasterDataLoading(false);
+        }
+    };
 
 
     // =======================================================
     // SEARCH HANDLERS
     // =======================================================
 
-    const handleMasterDataSearch =
-        async (
-            keywordOverride = null
-        ) => {
+    const handleMasterDataSearch = async (keywordOverride = null) => {
+        if (!selectedProjectId) {
+            message.warning('Vui lòng chọn dự án trước khi tìm kiếm.');
+            return;
+        }
+        if (!selectedParentItem || !currentParentMasterDataId) {
+            message.warning('Vui lòng chọn hạng mục chính trước khi tìm kiếm.');
+            return;
+        }
 
-            if (
-                !selectedProjectId
-            ) {
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
 
-                message.warning(
-                    'Vui lòng chọn dự án trước khi tìm kiếm.'
-                );
+        const keyword = keywordOverride !== null
+            ? String(keywordOverride || '').trim()
+            : String(masterDataSearch.keyword || '').trim();
 
-                return;
+        const filters = {
+            keyword: keyword,
+            idProcessType: masterDataSearch.idProcessType || null,
+        };
 
-            }
+        setAppliedMasterDataSearch(filters);
 
+        await loadMasterData(
+            selectedProjectId,
+            selectedAreaId,
+            filters,
+            currentParentMasterDataId
+        );
+    };
 
-            // Hủy debounce đang chờ
-            if (
-                searchDebounceRef.current
-            ) {
+    const handleProcessTypeChange = value => {
+        setMasterDataSearch(previous => ({
+            ...previous,
+            idProcessType: value || null,
+        }));
 
-                clearTimeout(
-                    searchDebounceRef.current
-                );
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
 
-                searchDebounceRef.current =
-                    null;
+        const filters = {
+            keyword: String(masterDataSearch.keyword || '').trim(),
+            idProcessType: value || null,
+        };
 
-            }
+        setAppliedMasterDataSearch(filters);
 
-
-            const keyword =
-                keywordOverride !== null
-                    ? String(
-                        keywordOverride ||
-                        ''
-                    ).trim()
-                    : String(
-                        masterDataSearch.keyword ||
-                        ''
-                    ).trim();
-
-
-            const filters = {
-
-                keyword:
-                    keyword,
-
-                idProcessType:
-                    masterDataSearch.idProcessType ||
-                    null,
-
-            };
-
-
-            setAppliedMasterDataSearch(
-                filters
+        if (selectedProjectId && currentParentMasterDataId) {
+            loadMasterData(
+                selectedProjectId,
+                selectedAreaId,
+                filters,
+                currentParentMasterDataId
             );
+        }
+    };
 
+    const handleClearMasterDataSearch = async () => {
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
 
+        const emptyFilters = {
+            keyword: '',
+            idProcessType: null,
+        };
+
+        setMasterDataSearch(emptyFilters);
+        setAppliedMasterDataSearch(emptyFilters);
+
+        if (selectedProjectId && currentParentMasterDataId) {
             await loadMasterData(
                 selectedProjectId,
                 selectedAreaId,
-                filters
+                emptyFilters,
+                currentParentMasterDataId
             );
-
-        };
-
-
-    // =======================================================
-    // KEYWORD CHANGE
-    //
-    // Delay 1000ms trước khi search.
-    // Dùng useRef để hủy timeout cũ khi người dùng tiếp tục nhập.
-    // =======================================================
-
-    const handleMasterDataKeywordChange =
-        event => {
-
-            const value =
-                event?.target?.value ||
-                '';
-
-
-            setMasterDataSearch(
-                previous => ({
-
-                    ...previous,
-
-                    keyword:
-                        value,
-
-                })
-            );
-
-
-            // Hủy timeout trước đó
-            if (
-                searchDebounceRef.current
-            ) {
-
-                clearTimeout(
-                    searchDebounceRef.current
-                );
-
-            }
-
-
-            // Delay 1000ms trước khi search
-            searchDebounceRef.current =
-                setTimeout(
-                    () => {
-
-                        handleMasterDataSearch(
-                            value
-                        );
-
-                        searchDebounceRef.current =
-                            null;
-
-                    },
-                    1000
-                );
-
-        };
-
-
-    // =======================================================
-    // PROCESS TYPE CHANGE
-    // =======================================================
-
-    const handleProcessTypeChange =
-        value => {
-
-            setMasterDataSearch(
-                previous => ({
-
-                    ...previous,
-
-                    idProcessType:
-                        value ||
-                        null,
-
-                })
-            );
-
-
-            // Select thay đổi thì search ngay
-            if (
-                searchDebounceRef.current
-            ) {
-
-                clearTimeout(
-                    searchDebounceRef.current
-                );
-
-                searchDebounceRef.current =
-                    null;
-
-            }
-
-
-            const filters = {
-
-                keyword:
-                    String(
-                        masterDataSearch.keyword ||
-                        ''
-                    ).trim(),
-
-                idProcessType:
-                    value ||
-                    null,
-
-            };
-
-
-            setAppliedMasterDataSearch(
-                filters
-            );
-
-
-            if (
-                selectedProjectId
-            ) {
-
-                loadMasterData(
-
-                    selectedProjectId,
-
-                    selectedAreaId,
-
-                    filters
-
-                );
-
-            }
-
-        };
-
-
-    // =======================================================
-    // CLEAR SEARCH
-    // =======================================================
-
-    const handleClearMasterDataSearch =
-        async () => {
-
-            // Hủy debounce
-            if (
-                searchDebounceRef.current
-            ) {
-
-                clearTimeout(
-                    searchDebounceRef.current
-                );
-
-                searchDebounceRef.current =
-                    null;
-
-            }
-
-
-            const emptyFilters = {
-
-                keyword:
-                    '',
-
-                idProcessType:
-                    null,
-
-            };
-
-
-            setMasterDataSearch(
-                emptyFilters
-            );
-
-
-            setAppliedMasterDataSearch(
-                emptyFilters
-            );
-
-
-            if (
-                selectedProjectId
-            ) {
-
-                await loadMasterData(
-
-                    selectedProjectId,
-
-                    selectedAreaId,
-
-                    emptyFilters
-
-                );
-
-            }
-
-        };
+        }
+    };
 
 
     // =======================================================
@@ -1890,161 +1807,123 @@ const App = () => {
     // PROJECT CHANGE
     // =======================================================
 
-    const handleProjectChange =
-        async (
-            projectId
-        ) => {
+    const handleProjectChange = async (projectId) => {
+        setSelectedProjectId(projectId || null);
+        setSelectedAreaId(null);
+        setSelectedParentItem(null);
+        setParentItems([]);
+        setParentItemTotal(0);
+        setParentItemPage(1);
+        setParentItemPageSize(5);
+        setMasterDataItems([]);
+        setSelectedItemIds([]);
+        setItemParticipants({});
+        setAssigneeIds([]);
+        setCopiedEmployeeIds([]);
+        setCopiedFromItemId(null);
+        setAreas([]);
+        setProjectEmployees([]);
 
-            setSelectedProjectId(
-                projectId ||
-                null
-            );
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
 
-            setSelectedAreaId(
-                null
-            );
-
-            setSelectedItemIds([]);
-
-            setItemParticipants({});
-
-            setAssigneeIds([]);
-
-            setCopiedEmployeeIds([]);
-
-            setCopiedFromItemId(
-                null
-            );
-
-            setAreas([]);
-
-            setMasterDataItems([]);
-
-            setProjectEmployees([]);
-
-
-            // Reset search
-            if (
-                searchDebounceRef.current
-            ) {
-
-                clearTimeout(
-                    searchDebounceRef.current
-                );
-
-                searchDebounceRef.current =
-                    null;
-
-            }
-
-
-            const emptyFilters = {
-
-                keyword:
-                    '',
-
-                idProcessType:
-                    null,
-
-            };
-
-
-            setMasterDataSearch(
-                emptyFilters
-            );
-
-            setAppliedMasterDataSearch(
-                emptyFilters
-            );
-
-
-            form.setFieldsValue({
-
-                idProject:
-                    projectId ||
-                    null,
-
-                idArea:
-                    null,
-
-                assigneeIds:
-                    [],
-
-                startDate:
-                    dayjs(),
-
-                endDate:
-                    dayjs(),
-
-            });
-
-
-            if (
-                !projectId
-            ) {
-
-                return;
-
-            }
-
-
-            await Promise.all([
-
-                loadAreas(
-                    projectId
-                ),
-
-                loadProjectEmployees(
-                    projectId
-                ),
-
-                loadMasterData(
-                    projectId,
-                    null,
-                    emptyFilters
-                ),
-
-            ]);
-
+        const emptyFilters = {
+            keyword: '',
+            idProcessType: null,
         };
+
+        setMasterDataSearch(emptyFilters);
+        setAppliedMasterDataSearch(emptyFilters);
+        setParentItemSearchInput({ keyword: '' });
+        setParentItemSearchFilters({});
+
+        form.setFieldsValue({
+            idProject: projectId || null,
+            idArea: null,
+            assigneeIds: [],
+            startDate: dayjs(),
+            endDate: dayjs(),
+        });
+
+        if (!projectId) {
+            return;
+        }
+
+        await Promise.all([
+            loadAreas(projectId),
+            loadProjectEmployees(projectId),
+        ]);
+    };
 
 
     // =======================================================
     // AREA CHANGE
     // =======================================================
 
-    const handleAreaChange =
-        async (
-            areaId
-        ) => {
+    const handleAreaChange = async (areaId) => {
+        setSelectedAreaId(areaId || null);
+        setSelectedParentItem(null);
+        setMasterDataItems([]);
+        setSelectedItemIds([]);
+        setItemParticipants({});
+        setCopiedEmployeeIds([]);
+        setCopiedFromItemId(null);
+        setParentItems([]);
+        setParentItemTotal(0);
+        setParentItemPage(1);
 
-            setSelectedAreaId(
-                areaId ||
-                null
-            );
+        if (!areaId) {
+            return;
+        }
 
-            setSelectedItemIds([]);
-
-            setItemParticipants({});
-
-            setCopiedEmployeeIds([]);
-
-            setCopiedFromItemId(
-                null
-            );
+        await loadParentItems(
+            areaId,
+            1,
+            parentItemPageSize,
+            parentItemSearchFilters
+        );
+    };
 
 
-            await loadMasterData(
+    // =======================================================
+    // PARENT ITEM CHANGE (PUN_BOQ_Area_Mapping)
+    // =======================================================
 
-                selectedProjectId,
+    const handleParentItemChange = async (mappingId) => {
+        setSelectedParentItem(mappingId);
+        setMasterDataItems([]);
+        setSelectedItemIds([]);
+        setItemParticipants({});
+        setCopiedEmployeeIds([]);
+        setCopiedFromItemId(null);
 
-                areaId,
+        if (!mappingId) {
+            return;
+        }
 
-                appliedMasterDataSearch
+        const mappingRecord = parentItems.find(
+            item => Number(item.id) === Number(mappingId)
+        );
 
-            );
+        const parentMasterDataId =
+            mappingRecord?.idMasterDataApp ||
+            mappingRecord?.masterDataApp?.id;
 
-        };
+        if (!parentMasterDataId) {
+            console.warn('Selected mapping record does not have valid idMasterDataApp:', mappingRecord);
+            return;
+        }
+
+        await loadMasterData(
+            selectedProjectId,
+            selectedAreaId,
+            appliedMasterDataSearch,
+            parentMasterDataId,
+            mappingId
+        );
+    };
 
 
     // =======================================================
@@ -2939,52 +2818,6 @@ const App = () => {
                     '-',
         },
 
-
-
-        {
-            title:
-                'Loại BOQ',
-
-            dataIndex:
-                'boqCategory',
-
-            key:
-                'boqCategory',
-
-            width:
-                100,
-
-            render:
-                value =>
-                    value ||
-                    '-',
-        },
-
-
-
-
-
-        {
-            title:
-                'Mã nhà máy',
-
-            dataIndex:
-                'plantCode',
-
-            key:
-                'plantCode',
-
-            width:
-                100,
-
-            render:
-                value =>
-                    value ||
-                    '-',
-        },
-
-
-
         // ===================================================
         // PARTICIPANTS
         // ===================================================
@@ -3259,6 +3092,58 @@ const App = () => {
 
 
     // =======================================================
+    // PARENT ITEM COLUMNS
+    // =======================================================
+
+    const parentItemColumns = [
+        {
+            title: 'Hạng mục',
+            dataIndex: 'itemName',
+            key: 'itemName',
+            width: 250,
+            fixed: 'left',
+            render: value => (
+                <Typography.Text strong>
+                    {value || '-'}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: 'Mã hạng mục',
+            dataIndex: 'itemCode',
+            key: 'itemCode',
+            width: 120,
+            render: value => (
+                <Typography.Text strong>
+                    {value || '-'}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: 'Số lượng lắp đặt',
+            dataIndex: 'quantity',
+            key: 'quantity',
+            width: 140,
+            render: (value, record) => {
+
+                return <Typography.Text>
+                    {`${formatNumber(value)} ${record.unit}`}
+                </Typography.Text>;
+            },
+        },
+    ];
+
+    const parentItemRowSelection = {
+        type: 'radio',
+        selectedRowKeys: selectedParentItem ? [selectedParentItem] : [],
+        onChange: async (keys) => {
+            const selectedId = keys?.length > 0 ? keys[0] : null;
+            await handleParentItemChange(selectedId);
+        },
+    };
+
+
+    // =======================================================
     // VALIDATE ITEMS
     // =======================================================
 
@@ -3462,6 +3347,67 @@ const App = () => {
 
 
     // =======================================================
+    // LOAD DECLARATION STRUCTURES
+    // =======================================================
+
+    const loadDeclarationStructures = async () => {
+
+        try {
+
+            const response =
+                await ctx.request({
+
+                    url:
+                        `${DECLARATION_STRUCTURE_COLLECTION}:list`,
+
+                    method:
+                        'get',
+
+                    params: {
+
+                        page:
+                            1,
+
+                        pageSize:
+                            1000,
+
+                        fields: [
+
+                            'id',
+
+                            'name',
+
+                            'workerCount',
+
+                            'helperCount',
+
+                            'workerPercent',
+
+                            'helperPercent',
+
+                        ],
+
+                    },
+
+                });
+
+            return getResponseData(response);
+
+        } catch (error) {
+
+            console.error(
+                '[Declaration Structure] Load error:',
+                error
+            );
+
+            return [];
+
+        }
+
+    };
+
+
+    // =======================================================
     // CREATE PARTICIPANT
     // =======================================================
 
@@ -3579,6 +3525,26 @@ const App = () => {
                 return;
 
             }
+
+
+            if (
+                !selectedParentItem
+            ) {
+
+                Modal.warning({
+
+                    title:
+                        'Thiếu thông tin',
+
+                    content:
+                        'Vui lòng chọn hạng mục chính.',
+
+                });
+
+                return;
+
+            }
+
 
 
             if (
@@ -3806,6 +3772,45 @@ const App = () => {
                 }
 
 
+                // Load structure & parent calculation
+                const declarationStructures =
+                    await loadDeclarationStructures();
+
+                const selectedParentRecord =
+                    parentItems.find(
+                        item =>
+                            isSameId(
+                                item.id,
+                                selectedParentItem
+                            )
+                    );
+
+                const areaQuantity =
+                    toNumber(
+                        selectedParentRecord?.quantity
+                    );
+
+                const parentConsumptionRatePerUnit =
+                    toNumber(
+                        selectedParentRecord?.consumptionRatePerUnit ||
+                        selectedParentRecord?.masterDataApp?.consumptionRatePerUnit
+                    );
+
+                const parentActualConsumptionRate =
+                    areaQuantity *
+                    parentConsumptionRatePerUnit;
+
+                const parentUnitPrice =
+                    toNumber(
+                        selectedParentRecord?.unitPrice ||
+                        selectedParentRecord?.masterDataApp?.unitPrice
+                    );
+
+                const parentTotalAmount =
+                    parentUnitPrice *
+                    parentActualConsumptionRate;
+
+
                 // =================================================
                 // 3. ITEMS
                 // =================================================
@@ -3877,6 +3882,19 @@ const App = () => {
                     // 4. PARTICIPANTS
                     // =================================================
 
+                    const weightRatio =
+                        toNumber(
+                            masterData?.weightRatio
+                        );
+
+                    const childActualConsumptionRate =
+                        parentActualConsumptionRate *
+                        weightRatio;
+
+                    const childTotalAmount =
+                        parentTotalAmount *
+                        weightRatio;
+
                     const employeeIds =
                         uniqueIds(
 
@@ -3892,20 +3910,135 @@ const App = () => {
                                 MAX_PARTICIPANTS_PER_ITEM
                             );
 
+                    const employeeCount =
+                        employeeIds.length;
+
+                    const workingHours =
+                        employeeCount > 0
+                            ? childActualConsumptionRate / employeeCount
+                            : 0;
+
+                    const selectedEmployees =
+                        employeeIds
+                            .map(empId =>
+                                findEmployeeById(empId)
+                            )
+                            .filter(Boolean);
+
+                    const workerEmployees =
+                        selectedEmployees.filter(
+                            emp =>
+                                getEmployeeSkillLevelId(emp) ===
+                                WORKER_SKILL_LEVEL_ID
+                        );
+
+                    const helperEmployees =
+                        selectedEmployees.filter(
+                            emp =>
+                                getEmployeeSkillLevelId(emp) ===
+                                HELPER_SKILL_LEVEL_ID
+                        );
+
+                    const workerCount =
+                        workerEmployees.length;
+
+                    const helperCount =
+                        helperEmployees.length;
+
+                    const declarationStructure =
+                        findMatchingDeclarationStructure(
+                            declarationStructures,
+                            workerCount,
+                            helperCount
+                        );
+
+                    let workerActualTotalAmount = 0;
+                    let helperActualTotalAmount = 0;
+
+                    if (declarationStructure) {
+
+                        const workerPercent =
+                            toNumber(
+                                declarationStructure.workerPercent
+                            );
+
+                        const helperPercent =
+                            toNumber(
+                                declarationStructure.helperPercent
+                            );
+
+                        workerActualTotalAmount =
+                            childTotalAmount * workerPercent;
+
+                        helperActualTotalAmount =
+                            childTotalAmount * helperPercent;
+
+                    } else {
+
+                        const defaultActualTotalAmount =
+                            employeeCount > 0
+                                ? childTotalAmount / employeeCount
+                                : 0;
+
+                        workerActualTotalAmount =
+                            defaultActualTotalAmount;
+
+                        helperActualTotalAmount =
+                            defaultActualTotalAmount;
+
+                    }
+
 
                     for (
                         const employeeId
                         of employeeIds
                     ) {
 
+                        const employeeRecord =
+                            findEmployeeById(employeeId);
+
+                        const skillLevelId =
+                            getEmployeeSkillLevelId(employeeRecord);
+
+                        let actualTotalAmount = 0;
+
+                        if (
+                            skillLevelId === WORKER_SKILL_LEVEL_ID
+                        ) {
+
+                            actualTotalAmount =
+                                workerActualTotalAmount;
+
+                        } else if (
+                            skillLevelId === HELPER_SKILL_LEVEL_ID
+                        ) {
+
+                            actualTotalAmount =
+                                helperActualTotalAmount;
+
+                        } else {
+
+                            actualTotalAmount =
+                                employeeCount > 0
+                                    ? childTotalAmount / employeeCount
+                                    : 0;
+
+                        }
+
                         const createdParticipant =
                             await createParticipant({
 
                                 idEmployee:
-                                    employeeId,
+                                    Number(employeeId),
 
                                 idExecutionPlanItem:
-                                    executionPlanItemId,
+                                    Number(executionPlanItemId),
+
+                                actualWorkHours:
+                                    toNumber(workingHours),
+
+                                actualTotalAmount:
+                                    toNumber(actualTotalAmount),
 
                             });
 
@@ -4438,7 +4571,7 @@ const App = () => {
                                 <Select
                                     mode="multiple"
 
-                                    allowClear
+                                    allowClear={currentRoleName !== 'pundtdp'}
                                     showSearch
 
                                     loading={
@@ -4446,7 +4579,8 @@ const App = () => {
                                     }
 
                                     disabled={
-                                        !selectedProjectId
+                                        !selectedProjectId ||
+                                        currentRoleName === 'pundtdp'
                                     }
 
                                     options={
@@ -4459,6 +4593,10 @@ const App = () => {
 
                                     onChange={
                                         value => {
+
+                                            if (currentRoleName === 'pundtdp') {
+                                                return;
+                                            }
 
                                             setAssigneeIds(
                                                 uniqueIds(
@@ -4649,14 +4787,197 @@ const App = () => {
 
                     </div>
                     {/* ================================================= */}
-                    {/* HẠNG MỤC */}
+                    {/* HẠNG MỤC CHA */}
                     {/* ================================================= */}
 
-                    <Card title="Hạng mục thực hiện"
+                    <Card
+                        size="small"
+                        title="Danh sách hạng mục chính"
+                        style={{
+                            marginBottom: 16,
+                        }}
                         extra={
                             <Flex
+                                style={{
+                                    padding: '12px 0',
+                                }}
+                            >
+                                <Input
+                                    allowClear
+                                    prefix={
+                                        <SearchOutlined />
+                                    }
+                                    value={
+                                        typeof parentItemSearchInput === 'object'
+                                            ? parentItemSearchInput.keyword
+                                            : parentItemSearchInput
+                                    }
+                                    placeholder="Nhập mã hoặc tên hạng mục"
+                                    onChange={
+                                        e =>
+                                            updateParentItemSearch(
+                                                'keyword',
+                                                e.target.value
+                                            )
+                                    }
+                                    onKeyDown={
+                                        handleParentItemSearchKeyDown
+                                    }
+                                    style={{
+                                        width:
+                                            350,
+                                    }}
+                                />
+                            </Flex>
+                        }
+                    >
+                        <Table
+                            rowKey="id"
+                            bordered
+                            size="middle"
+                            loading={
+                                parentItemLoading
+                            }
+                            rowSelection={
+                                parentItemRowSelection
+                            }
+                            columns={
+                                parentItemColumns
+                            }
+                            dataSource={
+                                parentItems
+                            }
+                            pagination={{
+                                current:
+                                    parentItemPage,
+                                pageSize:
+                                    parentItemPageSize,
+                                total:
+                                    parentItemTotal,
+                                showSizeChanger:
+                                    true,
+                                pageSizeOptions: [
+                                    5,
+                                    10,
+                                    20,
+                                    50,
+                                ],
+                                showTotal:
+                                    total =>
+                                        `Tổng ${total} hạng mục`,
+                                onChange:
+                                    (
+                                        newPage,
+                                        newPageSize
+                                    ) => {
+                                        loadParentItems(
+                                            selectedAreaId,
+                                            newPage,
+                                            newPageSize,
+                                            parentItemSearchFilters
+                                        );
+                                    },
+                            }}
+                            scroll={{
+                                x: 700,
+                            }}
+                            onRow={
+                                record => ({
+                                    onClick:
+                                        async () => {
+                                            if (
+                                                Number(
+                                                    selectedParentItem
+                                                ) ===
+                                                Number(
+                                                    record.id
+                                                )
+                                            ) {
+                                                return;
+                                            }
+
+                                            await handleParentItemChange(
+                                                record.id
+                                            );
+                                        },
+                                    style: {
+                                        cursor:
+                                            'pointer',
+                                    },
+                                })
+                            }
+                            locale={{
+                                emptyText:
+                                    parentItemLoading
+                                        ? (
+                                            <Spin />
+                                        )
+                                        : (
+                                            selectedAreaId
+                                                ? (
+                                                    Object.keys(
+                                                        parentItemSearchFilters
+                                                    ).length > 0
+                                                        ? 'Không tìm thấy hạng mục phù hợp.'
+                                                        : 'Không có hạng mục.'
+                                                )
+                                                : 'Vui lòng chọn khu vực.'
+                                        ),
+                            }}
+                        />
+                    </Card>
+
+
+                    {/* ================================================= */}
+                    {/* HẠNG THỰC HIỆN (CON) */}
+                    {/* ================================================= */}
+
+                    <Card size="small" title="Danh sách hạng mục thực hiện"
+                        style={{
+                            marginBottom: 16,
+                        }}
+                    >
+
+
+                        {/* ================================================= */}
+                        {/* SEARCH */}
+                        {/* ================================================= */}
+
+                        <Flex align='center' justify='space-between' style={{
+                            marginBottom: 16
+                        }}>
+                            <Input
+                                allowClear
+
+                                placeholder="Mã hạng mục / Tên hạng mục / Mã BOQ / Mã nhà máy"
+
+                                prefix={
+                                    <SearchOutlined />
+                                }
+
+                                value={
+                                    masterDataSearch.keyword
+                                }
+
+                                onChange={
+                                    handleMasterDataKeywordChange
+                                }
+
+                                onPressEnter={
+                                    () =>
+                                        handleMasterDataSearch()
+                                }
+                                style={{
+                                    width: 350
+                                }}
+                            />
+                            <Flex
                                 align="center"
+                                justify='flex-end'
                                 gap={8}
+                                style={{
+                                    padding: '12px 0',
+                                }}
                             >
 
                                 {
@@ -4718,39 +5039,6 @@ const App = () => {
                                 </Tooltip>
 
                             </Flex>
-                        }
-                    >
-
-
-                        {/* ================================================= */}
-                        {/* SEARCH */}
-                        {/* ================================================= */}
-
-                        <Flex style={{
-                            marginBottom: 16
-                        }}>
-                            <Input
-                                allowClear
-
-                                placeholder="Mã hạng mục / Tên hạng mục / Mã BOQ / Mã nhà máy"
-
-                                prefix={
-                                    <SearchOutlined />
-                                }
-
-                                value={
-                                    masterDataSearch.keyword
-                                }
-
-                                onChange={
-                                    handleMasterDataKeywordChange
-                                }
-
-                                onPressEnter={
-                                    () =>
-                                        handleMasterDataSearch()
-                                }
-                            />
                         </Flex>
 
 
@@ -4806,9 +5094,15 @@ const App = () => {
 
                             locale={{
                                 emptyText:
-                                    selectedProjectId
-                                        ? 'Không có hạng mục phù hợp.'
-                                        : 'Vui lòng chọn dự án.',
+                                    masterDataLoading ? (
+                                        <Spin />
+                                    ) : selectedParentItem ? (
+                                        'Không có hạng thực hiện phù hợp.'
+                                    ) : selectedAreaId ? (
+                                        'Vui lòng chọn hạng mục chính.'
+                                    ) : (
+                                        'Vui lòng chọn dự án và khu vực.'
+                                    ),
                             }}
 
                         />
