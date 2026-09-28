@@ -1558,20 +1558,20 @@ const App = () => {
                 );
             }
 
-            // 3. EXISTING EXECUTION PLANS
+            // 3. EXISTING EXECUTION PLANS FOR THE SELECTED idBoqAreaMapping
             let existingPlanIds = [];
-            if (areaId) {
+            if (targetMappingId) {
                 const planResponse = await ctx.request({
                     url: `${EXECUTION_PLAN_COLLECTION}:list`,
                     method: 'get',
                     params: {
                         page: 1,
                         pageSize: PAGE_SIZE,
-                        fields: ['id', 'idProject', 'idArea'],
+                        fields: ['id', 'idProject', 'idArea', 'idBoqAreaMapping'],
                         filter: JSON.stringify({
                             $and: [
-                                { idArea: { $eq: areaId } },
-                                { idProject: { $eq: projectId } },
+                                { idBoqAreaMapping: { $eq: Number(targetMappingId) } },
+                                { idProject: { $eq: Number(projectId) } },
                             ],
                         }),
                     },
@@ -3694,6 +3694,9 @@ const App = () => {
 
                         idArea:
                             selectedAreaId,
+
+                        idBoqAreaMapping:
+                            Number(selectedParentItem),
 
                         startDate:
                             values.startDate.format(

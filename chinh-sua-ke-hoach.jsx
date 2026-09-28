@@ -25,6 +25,7 @@ const {
     message,
     Tooltip,
     Flex,
+    Input,
     Card,
 } = antd;
 
@@ -40,7 +41,8 @@ const {
     CopyOutlined,
     SnippetsOutlined,
     CheckOutlined,
-    DeleteOutlined,
+    SearchOutlined,
+    CloseOutlined,
 } = antdIcons;
 
 
@@ -52,6 +54,8 @@ const {
     useState,
     useEffect,
     useMemo,
+    useCallback,
+    useRef,
 } = React;
 
 
@@ -74,11 +78,17 @@ const PROJECT_COLLECTION =
 const AREA_COLLECTION =
     'PUN_Areas';
 
+const BOQ_AREA_MAPPING_COLLECTION =
+    'PUN_BOQ_Area_Mapping';
+
 const MASTER_DATA_COLLECTION =
     'PUN_Master_Data_App';
 
 const PROJECT_EMPLOYEE_COLLECTION =
     'PUN_Employee_MDProjects';
+
+const CONSTRUCTION_DECLARATION_COLLECTION =
+    'PUN_Construction_Declaration';
 
 const EXECUTION_PLAN_COLLECTION =
     'PUN_Execution_Plans';
@@ -92,6 +102,9 @@ const EXECUTION_PLAN_ITEM_COLLECTION =
 const EXECUTION_PLAN_PARTICIPANT_COLLECTION =
     'PUN_Execution_Plan_Participants';
 
+const DECLARATION_STRUCTURE_COLLECTION =
+    'PUN_Declaration_Structure';
+
 
 // =========================================================
 // CONSTANTS
@@ -103,5215 +116,2534 @@ const PAGE_SIZE =
 const MAX_PARTICIPANTS_PER_ITEM =
     100;
 
+const WORKER_SKILL_LEVEL_ID =
+    1;
+
+const HELPER_SKILL_LEVEL_ID =
+    2;
+
 
 // =========================================================
-// CURRENT RECORD ID
+// CURRENT RECORD ID FROM CTX POPUP / URL
 // =========================================================
 
-const getExecutionPlanIdFromUrl =
-    () => {
+const getExecutionPlanIdFromUrl = () => {
+    try {
+        const pathname = window.location?.pathname || '';
+        const match = pathname.match(/filterbytk\/([^/?#]+)/i);
 
-        try {
-
-            const pathname =
-                window.location?.pathname ||
-                '';
-
-
-            const match =
-                pathname.match(
-                    /filterbytk\/([^/?#]+)/i
-                );
-
-
-            if (
-                match &&
-                match[1]
-            ) {
-
-                return match[1];
-
-            }
-
-
-            // =================================================
-            // FALLBACK
-            // =================================================
-
-            const search =
-                window.location?.search ||
-                '';
-
-
-            const params =
-                new URLSearchParams(
-                    search
-                );
-
-
-            return (
-                params.get(
-                    'filterbytk'
-                ) ||
-                params.get(
-                    'id'
-                ) ||
-                null
-            );
-
-        } catch (
-        error
-        ) {
-
-            console.error(
-                '[Execution Plans] Get record ID error:',
-                error
-            );
-
-            return null;
-
+        if (match && match[1]) {
+            return match[1];
         }
 
-    };
+        const search = window.location?.search || '';
+        const params = new URLSearchParams(search);
 
+        return (
+            params.get('filterbytk') ||
+            params.get('id') ||
+            null
+        );
+    } catch (error) {
+        console.error('[Execution Plans] Get record ID error:', error);
+        return null;
+    }
+};
 
-const EXECUTION_PLAN_ID =
-    getExecutionPlanIdFromUrl();
+const getExecutionPlanRecordId = async () => {
+    try {
+        if (typeof ctx?.getVar === 'function') {
+            const record = await ctx.getVar('ctx.popup.record');
+            if (record) {
+                const recordId = typeof record === 'object'
+                    ? (record.id || record.filterByTk || record.idExecutionPlan)
+                    : record;
+                if (recordId) return recordId;
+            }
+        }
+    } catch (error) {
+        console.warn('[Execution Plans] Get record from ctx.popup.record error:', error);
+    }
+
+    return getExecutionPlanIdFromUrl();
+};
 
 
 // =========================================================
 // HELPERS
 // =========================================================
 
-const getResponseData =
-    (
-        response
-    ) => {
+const toNumber = (value) => {
+    const number = Number(value);
+    return Number.isNaN(number) ? 0 : number;
+};
 
-        const data =
-            response?.data?.data ||
-            response?.data ||
-            [];
+const getRelationId = (value) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'object') return value.id;
+    return value;
+};
 
+const getEmployeeSkillLevelId = (employee) => {
+    if (!employee) return null;
+    const empData = employee.employee || employee;
+    const skillLevelId = getRelationId(empData.skillLevel || employee.skillLevel);
+    if (skillLevelId === null || skillLevelId === undefined) return null;
+    const normalizedId = Number(skillLevelId);
+    return Number.isNaN(normalizedId) ? null : normalizedId;
+};
 
-        if (
-            Array.isArray(data)
-        ) {
+const findMatchingDeclarationStructure = (structures = [], workerCount, helperCount) => {
+    return (
+        structures.find(
+            item =>
+                Number(item.workerCount) === Number(workerCount) &&
+                Number(item.helperCount) === Number(helperCount)
+        ) || null
+    );
+};
 
-            return data;
+const getResponseData = (response) => {
+    const data =
+        response?.data?.data ||
+        response?.data ||
+        [];
 
-        }
-
-
-        if (
-            Array.isArray(
-                data?.data
-            )
-        ) {
-
-            return data.data;
-
-        }
-
-
-        return [];
-
-    };
-
-
-const getResponseRecord =
-    (
-        response
-    ) => {
-
-        const data =
-            response?.data?.data ||
-            response?.data ||
-            null;
-
-
-        if (
-            Array.isArray(data)
-        ) {
-
-            return (
-                data[0] ||
-                null
-            );
-
-        }
-
-
+    if (Array.isArray(data)) {
         return data;
+    }
+
+    if (Array.isArray(data?.data)) {
+        return data.data;
+    }
+
+    return [];
+};
+
+const isSameId = (value1, value2) => {
+    if (
+        value1 === null ||
+        value1 === undefined ||
+        value2 === null ||
+        value2 === undefined
+    ) {
+        return false;
+    }
+
+    return String(value1) === String(value2);
+};
+
+const normalizeId = (value) => {
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    return String(value);
+};
+
+const uniqueIds = (values = []) => {
+    return [
+        ...new Set(
+            values
+                .filter(
+                    value =>
+                        value !== null &&
+                        value !== undefined &&
+                        value !== ''
+                )
+                .map(value => String(value))
+        ),
+    ];
+};
+
+const getProjectName = (project) => {
+    return (
+        [project?.Project_definition, project?.Name]
+            .filter(Boolean)
+            .join(' - ') ||
+        `Dự án #${project?.id}`
+    );
+};
+
+const getEmployeeName = (employee) => {
+    const employeeData = employee?.employee || employee;
+
+    return (
+        employeeData?.name ||
+        employeeData?.Name ||
+        employeeData?.fullName ||
+        employeeData?.code ||
+        `Nhân viên #${employeeData?.id || employee?.id}`
+    );
+};
+
+const getEmployeeCode = (employee) => {
+    const employeeData = employee?.employee || employee;
+    return employeeData?.code || '-';
+};
+
+const getPositionName = (employee) => {
+    return (
+        employee?.Position?.name ||
+        employee?.Position?.title ||
+        employee?.position?.name ||
+        employee?.idPosition ||
+        '-'
+    );
+};
+
+const getSkillLevelName = (employee) => {
+    return (
+        employee?.skillLevel?.name ||
+        employee?.skillLevel?.title ||
+        employee?.SkillLevel?.name ||
+        employee?.idSkillLevel ||
+        '-'
+    );
+};
+
+const formatNumber = (
+    value
+) => {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ''
+    ) {
+
+        return '-';
 
-    };
+    }
 
+    const number =
+        Number(value);
 
-const isSameId =
-    (
-        value1,
-        value2
-    ) => {
+    if (
+        Number.isNaN(number)
+    ) {
 
-        if (
-            value1 === null ||
-            value1 === undefined ||
-            value2 === null ||
-            value2 === undefined
-        ) {
+        return '-';
 
-            return false;
+    }
 
-        }
+    return number.toLocaleString(
+        'vi-VN'
+    );
 
-
-        return (
-            String(value1) ===
-            String(value2)
-        );
-
-    };
-
-
-const normalizeId =
-    (
-        value
-    ) => {
-
-        if (
-            value === null ||
-            value === undefined
-        ) {
-
-            return null;
-
-        }
-
-
-        return String(
-            value
-        );
-
-    };
-
-
-const uniqueIds =
-    (
-        values = []
-    ) => {
-
-        return [
-            ...new Set(
-
-                values
-                    .filter(
-                        value =>
-
-                            value !== null &&
-                            value !== undefined &&
-                            value !== ''
-                    )
-                    .map(
-                        value =>
-                            String(value)
-                    )
-
-            ),
-        ];
-
-    };
-
-
-const getProjectName =
-    (
-        project
-    ) => {
-
-        return (
-
-            [
-                project?.Project_definition,
-                project?.Name,
-            ]
-                .filter(Boolean)
-                .join(' - ')
-
-            ||
-
-            `Dự án #${project?.id}`
-
-        );
-
-    };
-
-
-const getEmployeeName =
-    (
-        employee
-    ) => {
-
-        const employeeData =
-            employee?.employee ||
-            employee;
-
-
-        return (
-
-            employeeData?.name ||
-
-            employeeData?.Name ||
-
-            employeeData?.fullName ||
-
-            employeeData?.code ||
-
-            `Nhân viên #${employeeData?.id ||
-            employee?.id
-            }`
-
-        );
-
-    };
-
-
-const getEmployeeCode =
-    (
-        employee
-    ) => {
-
-        const employeeData =
-            employee?.employee ||
-            employee;
-
-
-        return (
-            employeeData?.code ||
-            '-'
-        );
-
-    };
-
-
-const getPositionName =
-    (
-        employee
-    ) => {
-
-        return (
-
-            employee?.Position?.name ||
-
-            employee?.Position?.title ||
-
-            employee?.position?.name ||
-
-            employee?.idPosition ||
-
-            '-'
-
-        );
-
-    };
-
-
-const getSkillLevelName =
-    (
-        employee
-    ) => {
-
-        return (
-
-            employee?.skillLevel?.name ||
-
-            employee?.skillLevel?.title ||
-
-            employee?.SkillLevel?.name ||
-
-            employee?.idSkillLevel ||
-
-            '-'
-
-        );
-
-    };
+};
 
 
 // =========================================================
 // COMPONENT
 // =========================================================
 
-const App = () => {
-
+const EditExecutionPlanComponent = () => {
     // =======================================================
     // FORM
     // =======================================================
+    const [form] = Form.useForm();
 
-    const [
-        form
-    ] = Form.useForm();
+    // =======================================================
+    // SEARCH & FILTER STATES (CARD 2)
+    // =======================================================
+    const [masterDataSearch, setMasterDataSearch] = useState({
+        keyword: '',
+        idProcessType: null,
+    });
 
+    const [appliedMasterDataSearch, setAppliedMasterDataSearch] = useState({
+        keyword: '',
+        idProcessType: null,
+    });
+
+    const searchDebounceRef = useRef(null);
+
+    // =======================================================
+    // SEARCH & FILTER STATES (CARD 1 - PARENT ITEMS)
+    // =======================================================
+    const [parentItemSearchInput, setParentItemSearchInput] = useState({
+        keyword: '',
+    });
+
+    const [parentItemSearchFilters, setParentItemSearchFilters] = useState({});
 
     // =======================================================
     // GENERAL STATE
     // =======================================================
+    const [loading, setLoading] = useState(true);
+    const [initialLoading, setInitialLoading] = useState(true);
+    const [projectLoading, setProjectLoading] = useState(false);
+    const [areaLoading, setAreaLoading] = useState(false);
+    const [masterDataLoading, setMasterDataLoading] = useState(false);
+    const [employeeLoading, setEmployeeLoading] = useState(false);
+    const [parentItemLoading, setParentItemLoading] = useState(false);
 
-    const [
-        loading,
-        setLoading
-    ] = useState(true);
+    const [projectIdsLoaded, setProjectIdsLoaded] = useState(false);
+    const [projectIds, setProjectIds] = useState([]);
 
-
-    const [
-        initialLoading,
-        setInitialLoading
-    ] = useState(true);
-
-
-    const [
-        projectLoading,
-        setProjectLoading
-    ] = useState(false);
-
-
-    const [
-        areaLoading,
-        setAreaLoading
-    ] = useState(false);
-
-
-    const [
-        masterDataLoading,
-        setMasterDataLoading
-    ] = useState(false);
-
-
-    const [
-        employeeLoading,
-        setEmployeeLoading
-    ] = useState(false);
-
+    const currentUser = ctx.auth.user;
+    const currentRoleName = ctx.auth.roleName;
 
     // =======================================================
     // DATA
     // =======================================================
+    const [projects, setProjects] = useState([]);
+    const [areas, setAreas] = useState([]);
+    const [parentItems, setParentItems] = useState([]);
+    const [parentItemTotal, setParentItemTotal] = useState(0);
+    const [parentItemPage, setParentItemPage] = useState(1);
+    const [parentItemPageSize, setParentItemPageSize] = useState(5);
 
-    const [
-        projects,
-        setProjects
-    ] = useState([]);
-
-
-    const [
-        areas,
-        setAreas
-    ] = useState([]);
-
-
-    const [
-        masterDataItems,
-        setMasterDataItems
-    ] = useState([]);
-
-
-    const [
-        projectEmployees,
-        setProjectEmployees
-    ] = useState([]);
-
-
-    const [
-        participantEmployees,
-        setParticipantEmployees
-    ] = useState([]);
-
+    const [masterDataItems, setMasterDataItems] = useState([]);
+    const [projectEmployees, setProjectEmployees] = useState([]);
+    const [participantEmployees, setParticipantEmployees] = useState([]);
 
     // =======================================================
     // SELECTED
     // =======================================================
-
-    const [
-        selectedProjectId,
-        setSelectedProjectId
-    ] = useState(null);
-
-
-    const [
-        selectedAreaId,
-        setSelectedAreaId
-    ] = useState(null);
-
+    const [selectedProjectId, setSelectedProjectId] = useState(null);
+    const [selectedAreaId, setSelectedAreaId] = useState(null);
+    const [selectedParentItem, setSelectedParentItem] = useState(null);
 
     // =======================================================
-    // EXISTING PLAN
+    // EXISTING PLAN RECORDS
     // =======================================================
-
-    const [
-        existingPlan,
-        setExistingPlan
-    ] = useState(null);
-
-
-    const [
-        existingPlanItems,
-        setExistingPlanItems
-    ] = useState([]);
-
-
-    const [
-        existingAssignees,
-        setExistingAssignees
-    ] = useState([]);
-
-
-    const [
-        existingParticipants,
-        setExistingParticipants
-    ] = useState([]);
-
+    const [executionPlanId, setExecutionPlanId] = useState(null);
+    const [existingPlan, setExistingPlan] = useState(null);
+    const [existingPlanItems, setExistingPlanItems] = useState([]);
+    const [planItemMasterDataIds, setPlanItemMasterDataIds] = useState([]);
+    const [existingAssignees, setExistingAssignees] = useState([]);
+    const [existingParticipants, setExistingParticipants] = useState([]);
 
     // =======================================================
     // SELECTED TABLE ROWS
     // =======================================================
-
-    const [
-        selectedItemIds,
-        setSelectedItemIds
-    ] = useState([]);
-
+    const [selectedItemIds, setSelectedItemIds] = useState([]);
 
     // =======================================================
-    // PARTICIPANTS
+    // PARTICIPANTS MAP
     // =======================================================
-
-    const [
-        itemParticipants,
-        setItemParticipants
-    ] = useState({});
-
+    const [itemParticipants, setItemParticipants] = useState({});
 
     // =======================================================
     // ASSIGNEES
     // =======================================================
-
-    const [
-        assigneeIds,
-        setAssigneeIds
-    ] = useState([]);
-
+    const [assigneeIds, setAssigneeIds] = useState([]);
 
     // =======================================================
     // EMPLOYEE MODAL
     // =======================================================
-
-    const [
-        employeeModalOpen,
-        setEmployeeModalOpen
-    ] = useState(false);
-
-
-    const [
-        employeeModalItemId,
-        setEmployeeModalItemId
-    ] = useState(null);
-
-
-    const [
-        employeeModalTargetItemIds,
-        setEmployeeModalTargetItemIds
-    ] = useState([]);
-
-
-    const [
-        employeeModalMode,
-        setEmployeeModalMode
-    ] = useState('SINGLE');
-
-
-    const [
-        employeeModalSelectedIds,
-        setEmployeeModalSelectedIds
-    ] = useState([]);
-
+    const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
+    const [employeeModalItemId, setEmployeeModalItemId] = useState(null);
+    const [employeeModalTargetItemIds, setEmployeeModalTargetItemIds] = useState([]);
+    const [employeeModalMode, setEmployeeModalMode] = useState('SINGLE');
+    const [employeeModalSelectedIds, setEmployeeModalSelectedIds] = useState([]);
 
     // =======================================================
     // COPY / PASTE
     // =======================================================
+    const [copiedEmployeeIds, setCopiedEmployeeIds] = useState([]);
+    const [copiedFromItemId, setCopiedFromItemId] = useState(null);
 
-    const [
-        copiedEmployeeIds,
-        setCopiedEmployeeIds
-    ] = useState([]);
+    // =======================================================
+    // SEARCH KEYWORD CHANGE HANDLER FOR MASTER DATA
+    // =======================================================
+    const handleMasterDataKeywordChange = (e) => {
+        const val = e.target.value;
+        setMasterDataSearch(prev => ({
+            ...prev,
+            keyword: val,
+        }));
 
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+        }
 
-    const [
-        copiedFromItemId,
-        setCopiedFromItemId
-    ] = useState(null);
+        searchDebounceRef.current = setTimeout(() => {
+            handleMasterDataSearch(val);
+        }, 500);
+    };
 
+    // =======================================================
+    // PARENT ITEM SEARCH INPUT HANDLER
+    // =======================================================
+    const updateParentItemSearch = (field, value) => {
+        setParentItemSearchInput(prev => ({
+            ...(typeof prev === 'object' ? prev : {}),
+            [field]: value,
+        }));
+    };
 
     // =======================================================
     // LOAD PROJECTS
     // =======================================================
-
-    const loadProjects =
-        async () => {
-
-            try {
-
-                setProjectLoading(true);
-
-
-                const response =
-                    await ctx.request({
-
-                        url:
-                            `${PROJECT_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            fields: [
-                                'id',
-                                'Name',
-                                'Project_definition',
-                            ],
-
-                        },
-
-                    });
-
-
-                setProjects(
-                    getResponseData(
-                        response
-                    )
-                );
-
-            } catch (
-            error
-            ) {
-
-                console.error(
-                    '[Execution Plans] Load projects error:',
-                    error
-                );
-
-
-                message.error(
-                    'Không thể tải danh sách dự án.'
-                );
-
-            } finally {
-
-                setProjectLoading(false);
-
-            }
-
-        };
-
-
-    // =======================================================
-    // LOAD AREAS
-    // =======================================================
-
-    const loadAreas =
-        async (
-            projectId
-        ) => {
-
-            if (
-                !projectId
-            ) {
-
-                setAreas([]);
-
-                return;
-
-            }
-
-
-            try {
-
-                setAreaLoading(true);
-
-
-                const response =
-                    await ctx.request({
-
-                        url:
-                            `${AREA_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            fields: [
-                                'id',
-                                'f_IDProject',
-                                'fullName',
-                            ],
-
-                            filter: {
-
-                                f_IDProject: {
-
-                                    $eq:
-                                        projectId,
-
-                                },
-
-                            },
-
-                        },
-
-                    });
-
-
-                setAreas(
-                    getResponseData(
-                        response
-                    )
-                );
-
-            } catch (
-            error
-            ) {
-
-                console.error(
-                    '[Execution Plans] Load areas error:',
-                    error
-                );
-
-
-                message.error(
-                    'Không thể tải danh sách khu vực.'
-                );
-
-            } finally {
-
-                setAreaLoading(false);
-
-            }
-
-        };
-
-
-    // =======================================================
-    // LOAD PROJECT EMPLOYEES
-    // =======================================================
-
-    const loadProjectEmployees =
-        async (
-            projectId
-        ) => {
-
-            if (
-                !projectId
-            ) {
-
-                setProjectEmployees([]);
-
-                return [];
-
-            }
-
-
-            try {
-
-                setEmployeeLoading(true);
-
-
-                const response =
-                    await ctx.request({
-
-                        url:
-                            `${PROJECT_EMPLOYEE_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            fields: [
-                                'id',
-                                'idProject',
-                                'idEmployee',
-                                'isTeamLeader',
-                            ],
-
-                            appends: [
-                                'project',
-                                'teamLeader',
-                                'employee',
-                                'employee.position',
-                                'employee.skillLevel',
-                            ],
-
-                            filter: JSON.stringify({
-
-                                $and: [
-
-                                    {
-                                        isTeamLeader: {
-                                            $isTruly:
-                                                true,
-                                        },
-                                    },
-
-                                    {
-                                        idProject: {
-                                            $eq:
-                                                projectId,
-                                        },
-                                    },
-
-                                ],
-
-                            }),
-
-                        },
-
-                    });
-
-
-                const records =
-                    getResponseData(
-                        response
-                    );
-
-
-                setProjectEmployees(
-                    records
-                );
-
-
-                return records;
-
-            } catch (
-            error
-            ) {
-
-                console.error(
-                    '[Execution Plans] Load project employees error:',
-                    error
-                );
-
-
-                message.error(
-                    'Không thể tải danh sách đội thi công.'
-                );
-
-
-                return [];
-
-            } finally {
-
-                setEmployeeLoading(false);
-
-            }
-
-        };
-
-
-    // =======================================================
-    // LOAD EXECUTION PLAN
-    // =======================================================
-
-    const loadExecutionPlan =
-        async () => {
-
-            if (
-                !EXECUTION_PLAN_ID
-            ) {
-
-                throw new Error(
-                    'Không xác định được ID kế hoạch cần chỉnh sửa.'
-                );
-
-            }
-
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${EXECUTION_PLAN_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            1,
-
-                        fields: [
-                            'id',
-                            'idProject',
-                            'idArea',
-                            'startDate',
-                            'endDate',
-                        ],
-
-                        filter: JSON.stringify({
-
-                            id: {
-                                $eq:
-                                    EXECUTION_PLAN_ID,
-                            },
-
-                        }),
-
-                    },
-
-                });
-
-
-            const records =
-                getResponseData(
-                    response
-                );
-
-
-            const plan =
-                records[0];
-
-
-            if (
-                !plan
-            ) {
-
-                throw new Error(
-                    `Không tìm thấy kế hoạch #${EXECUTION_PLAN_ID}.`
-                );
-
-            }
-
-
-            setExistingPlan(
-                plan
-            );
-
-
-            return plan;
-
-        };
-
-
-    // =======================================================
-    // LOAD EXISTING ASSIGNEES
-    // =======================================================
-
-    const loadExistingAssignees =
-        async (
-            executionPlanId
-        ) => {
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${EXECUTION_PLAN_ASSIGNEE_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            PAGE_SIZE,
-
-                        fields: [
-                            'id',
-                            'idEmployee',
-                            'idExecutionPlan',
-                        ],
-
-                        filter: JSON.stringify({
-
-                            idExecutionPlan: {
-
-                                $eq:
-                                    executionPlanId,
-
-                            },
-
-                        }),
-
-                    },
-
-                });
-
-
-            const records =
-                getResponseData(
-                    response
-                );
-
-
-            setExistingAssignees(
-                records
-            );
-
-
-            const ids =
-                uniqueIds(
-                    records.map(
-                        record =>
-                            record.idEmployee
-                    )
-                );
-
-
-            setAssigneeIds(
-                ids
-            );
-
-
-            return records;
-
-        };
-
-
-    // =======================================================
-    // LOAD EXISTING PLAN ITEMS
-    // =======================================================
-
-    const loadExistingPlanItems =
-        async (
-            executionPlanId
-        ) => {
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${EXECUTION_PLAN_ITEM_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            PAGE_SIZE,
-
-                        fields: [
-                            'id',
-                            'idMasterDataApp',
-                            'idExecutionPlan',
-                            'plannedQuantity',
-                        ],
-
-                        filter: JSON.stringify({
-
-                            idExecutionPlan: {
-
-                                $eq:
-                                    executionPlanId,
-
-                            },
-
-                        }),
-
-                    },
-
-                });
-
-
-            const records =
-                getResponseData(
-                    response
-                );
-
-
-            setExistingPlanItems(
-                records
-            );
-
-
-            const masterDataIds =
-                uniqueIds(
-                    records.map(
-                        record =>
-                            record.idMasterDataApp
-                    )
-                );
-
-
-            setSelectedItemIds(
-                masterDataIds
-            );
-
-
-            return records;
-
-        };
-
-
-    // =======================================================
-    // LOAD EXISTING PARTICIPANTS
-    // =======================================================
-
-    const loadExistingParticipants =
-        async (
-            executionPlanItemIds
-        ) => {
-
-            const ids =
-                uniqueIds(
-                    executionPlanItemIds
-                );
-
-
-            if (
-                ids.length === 0
-            ) {
-
-                setExistingParticipants([]);
-
-                return [];
-
-            }
-
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${EXECUTION_PLAN_PARTICIPANT_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            PAGE_SIZE,
-
-                        fields: [
-                            'id',
-                            'idEmployee',
-                            'idExecutionPlanItem',
-                        ],
-
-                        filter: JSON.stringify({
-
-                            idExecutionPlanItem: {
-
-                                $in:
-                                    ids,
-
-                            },
-
-                        }),
-
-                    },
-
-                });
-
-
-            const records =
-                getResponseData(
-                    response
-                );
-
-
-            setExistingParticipants(
-                records
-            );
-
-
-            return records;
-
-        };
-
-
-    // =======================================================
-    // BUILD PARTICIPANT MAP
-    // =======================================================
-
-    const buildParticipantMap =
-        (
-            participants = [],
-            planItems = []
-        ) => {
-
-            const map = {};
-
-
-            planItems.forEach(
-                item => {
-
-                    const masterDataId =
-                        normalizeId(
-                            item.idMasterDataApp
-                        );
-
-
-                    if (
-                        !masterDataId
-                    ) {
-
-                        return;
-
-                    }
-
-
-                    const participantIds =
-                        participants
-
-                            .filter(
-                                participant =>
-
-                                    isSameId(
-                                        participant.idExecutionPlanItem,
-                                        item.id
-                                    )
-                            )
-
-                            .map(
-                                participant =>
-                                    participant.idEmployee
-                            );
-
-
-                    map[masterDataId] =
-                        uniqueIds(
-                            participantIds
-                        )
-                            .slice(
-                                0,
-                                MAX_PARTICIPANTS_PER_ITEM
-                            );
-
-                }
-            );
-
-
-            return map;
-
-        };
-
-
-    // =======================================================
-    // LOAD MASTER DATA
-    //
-    // EDIT: Chỉ load các Hạng mục đã chọn thuộc Kế hoạch hiện tại
-    // =======================================================
-
-    const loadMasterData =
-        async (
-            projectId,
-            areaId,
-            currentPlanItemRecords = []
-        ) => {
-
-            if (
-                !projectId
-            ) {
-
-                setMasterDataItems([]);
-
-                return [];
-
-            }
-
-
-            try {
-
-                setMasterDataLoading(true);
-
-
-                const currentPlanItemMasterDataIds = uniqueIds(
-                    currentPlanItemRecords.map(item => item.idMasterDataApp)
-                );
-
-
-                if (currentPlanItemMasterDataIds.length === 0) {
-
-                    setMasterDataItems([]);
-
-                    return [];
-
-                }
-
-
-                const masterResponse =
-                    await ctx.request({
-
-                        url:
-                            `${MASTER_DATA_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                PAGE_SIZE,
-
-                            fields: [
-                                'id',
-                                'idProject',
-                                'projectCode',
-                                'itemCode',
-                                'itemName',
-                                'quantity',
-                                'unit',
-                                'area',
-                                'productGroup',
-                                'boqCode',
-                                'weightRatio',
-                                'idProcessType',
-                                'processType',
-                                'boqLine',
-                                'boqCategory',
-                                'plantCode',
-                            ],
-
-                            filter: JSON.stringify({
-
-                                $and: [
-
-                                    {
-                                        idProject: {
-                                            $eq:
-                                                projectId,
-                                        },
-                                    },
-
-                                    {
-                                        id: {
-                                            $in:
-                                                currentPlanItemMasterDataIds,
-                                        },
-                                    },
-
-                                ],
-
-                            }),
-
-                        },
-
-                    });
-
-
-                const allMasterData =
-                    getResponseData(
-                        masterResponse
-                    );
-
-
-                const filtered =
-                    allMasterData.filter(
-                        item => {
-
-                            const masterDataId =
-                                normalizeId(
-                                    item.id
-                                );
-
-
-                            if (
-                                !masterDataId
-                            ) {
-
-                                return false;
-
-                            }
-
-
-                            return currentPlanItemMasterDataIds.includes(
-                                masterDataId
-                            );
-
-                        }
-                    );
-
-
-                setMasterDataItems(
-                    filtered
-                );
-
-
-                return filtered;
-
-            } catch (
-            error
-            ) {
-
-                console.error(
-                    '[Execution Plans] Load master data error:',
-                    error
-                );
-
-
-                message.error(
-                    'Không thể tải danh sách hạng mục.'
-                );
-
-
-                return [];
-
-            } finally {
-
-                setMasterDataLoading(false);
-
-            }
-
-        };
-
-
-    // =======================================================
-    // INITIAL LOAD - EDIT
-    // =======================================================
-
-    useEffect(
-        () => {
-
-            let cancelled =
-                false;
-
-
-            const initialize =
-                async () => {
-
-                    try {
-
-                        setInitialLoading(
-                            true
-                        );
-
-
-                        setLoading(
-                            true
-                        );
-
-
-                        if (
-                            !EXECUTION_PLAN_ID
-                        ) {
-
-                            throw new Error(
-                                'Không xác định được ID kế hoạch cần chỉnh sửa.'
-                            );
-
-                        }
-
-
-                        const projectsResponse =
-                            await ctx.request({
-
-                                url:
-                                    `${PROJECT_COLLECTION}:list`,
-
-                                method:
-                                    'get',
-
-                                params: {
-
-                                    page:
-                                        1,
-
-                                    pageSize:
-                                        PAGE_SIZE,
-
-                                    fields: [
-                                        'id',
-                                        'Name',
-                                        'Project_definition',
-                                    ],
-
-                                },
-
-                            });
-
-
-                        const loadedProjects =
-                            getResponseData(
-                                projectsResponse
-                            );
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setProjects(
-                            loadedProjects
-                        );
-
-
-                        const plan =
-                            await loadExecutionPlan();
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        const projectId =
-                            plan.idProject;
-
-
-                        const areaId =
-                            plan.idArea;
-
-
-                        setSelectedProjectId(
-                            projectId
-                        );
-
-
-                        setSelectedAreaId(
-                            areaId
-                        );
-
-
-                        const areasResponse =
-                            await ctx.request({
-
-                                url:
-                                    `${AREA_COLLECTION}:list`,
-
-                                method:
-                                    'get',
-
-                                params: {
-
-                                    page:
-                                        1,
-
-                                    pageSize:
-                                        PAGE_SIZE,
-
-                                    fields: [
-                                        'id',
-                                        'f_IDProject',
-                                        'fullName',
-                                    ],
-
-                                    filter: {
-
-                                        f_IDProject: {
-
-                                            $eq:
-                                                projectId,
-
-                                        },
-
-                                    },
-
-                                },
-
-                            });
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setAreas(
-                            getResponseData(
-                                areasResponse
-                            )
-                        );
-
-
-                        const employeeResponse =
-                            await ctx.request({
-
-                                url:
-                                    `${PROJECT_EMPLOYEE_COLLECTION}:list`,
-
-                                method:
-                                    'get',
-
-                                params: {
-
-                                    page:
-                                        1,
-
-                                    pageSize:
-                                        PAGE_SIZE,
-
-                                    fields: [
-                                        'id',
-                                        'idProject',
-                                        'idEmployee',
-                                        'isTeamLeader',
-                                    ],
-
-                                    appends: [
-                                        'project',
-                                        'teamLeader',
-                                        'employee',
-                                        'employee.position',
-                                        'employee.skillLevel',
-                                    ],
-
-                                    filter: JSON.stringify({
-
-                                        $and: [
-
-                                            {
-                                                isTeamLeader: {
-                                                    $isTruly:
-                                                        true,
-                                                },
-                                            },
-
-                                            {
-                                                idProject: {
-                                                    $eq:
-                                                        projectId,
-                                                },
-                                            },
-
-                                        ],
-
-                                    }),
-
-                                },
-
-                            });
-
-
-                        const loadedProjectEmployees =
-                            getResponseData(
-                                employeeResponse
-                            );
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setProjectEmployees(
-                            loadedProjectEmployees
-                        );
-
-
-                        const assigneeResponse =
-                            await ctx.request({
-
-                                url:
-                                    `${EXECUTION_PLAN_ASSIGNEE_COLLECTION}:list`,
-
-                                method:
-                                    'get',
-
-                                params: {
-
-                                    page:
-                                        1,
-
-                                    pageSize:
-                                        PAGE_SIZE,
-
-                                    fields: [
-                                        'id',
-                                        'idEmployee',
-                                        'idExecutionPlan',
-                                    ],
-
-                                    filter: JSON.stringify({
-
-                                        idExecutionPlan: {
-
-                                            $eq:
-                                                EXECUTION_PLAN_ID,
-
-                                        },
-
-                                    }),
-
-                                },
-
-                            });
-
-
-                        const loadedAssignees =
-                            getResponseData(
-                                assigneeResponse
-                            );
-
-
-                        const loadedAssigneeIds =
-                            uniqueIds(
-                                loadedAssignees.map(
-                                    record =>
-                                        record.idEmployee
-                                )
-                            );
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setExistingAssignees(
-                            loadedAssignees
-                        );
-
-
-                        setAssigneeIds(
-                            loadedAssigneeIds
-                        );
-
-
-                        const itemResponse =
-                            await ctx.request({
-
-                                url:
-                                    `${EXECUTION_PLAN_ITEM_COLLECTION}:list`,
-
-                                method:
-                                    'get',
-
-                                params: {
-
-                                    page:
-                                        1,
-
-                                    pageSize:
-                                        PAGE_SIZE,
-
-                                    fields: [
-                                        'id',
-                                        'idMasterDataApp',
-                                        'idExecutionPlan',
-                                        'plannedQuantity',
-                                    ],
-
-                                    filter: JSON.stringify({
-
-                                        idExecutionPlan: {
-
-                                            $eq:
-                                                EXECUTION_PLAN_ID,
-
-                                        },
-
-                                    }),
-
-                                },
-
-                            });
-
-
-                        const loadedPlanItems =
-                            getResponseData(
-                                itemResponse
-                            );
-
-
-                        const loadedItemIds =
-                            uniqueIds(
-                                loadedPlanItems.map(
-                                    item =>
-                                        item.idMasterDataApp
-                                )
-                            );
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setExistingPlanItems(
-                            loadedPlanItems
-                        );
-
-
-                        setSelectedItemIds(
-                            loadedItemIds
-                        );
-
-
-                        const executionPlanItemIds =
-                            uniqueIds(
-                                loadedPlanItems.map(
-                                    item =>
-                                        item.id
-                                )
-                            );
-
-
-                        let loadedParticipants =
-                            [];
-
-
-                        if (
-                            executionPlanItemIds.length > 0
-                        ) {
-
-                            const participantResponse =
-                                await ctx.request({
-
-                                    url:
-                                        `${EXECUTION_PLAN_PARTICIPANT_COLLECTION}:list`,
-
-                                    method:
-                                        'get',
-
-                                    params: {
-
-                                        page:
-                                            1,
-
-                                        pageSize:
-                                            PAGE_SIZE,
-
-                                        fields: [
-                                            'id',
-                                            'idEmployee',
-                                            'idExecutionPlanItem',
-                                        ],
-
-                                        filter: JSON.stringify({
-
-                                            idExecutionPlanItem: {
-
-                                                $in:
-                                                    executionPlanItemIds,
-
-                                            },
-
-                                        }),
-
-                                    },
-
-                                });
-
-
-                            loadedParticipants =
-                                getResponseData(
-                                    participantResponse
-                                );
-
-                        }
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setExistingParticipants(
-                            loadedParticipants
-                        );
-
-
-                        const participantMap =
-                            buildParticipantMap(
-                                loadedParticipants,
-                                loadedPlanItems
-                            );
-
-
-                        setItemParticipants(
-                            participantMap
-                        );
-
-
-                        await loadMasterData(
-                            projectId,
-                            areaId,
-                            loadedPlanItems
-                        );
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        form.setFieldsValue({
-
-                            idProject:
-                                projectId,
-
-                            idArea:
-                                areaId,
-
-                            assigneeIds:
-                                loadedAssigneeIds,
-
-                            startDate:
-                                plan.startDate
-                                    ? dayjs(
-                                        plan.startDate
-                                    )
-                                    : null,
-
-                            endDate:
-                                plan.endDate
-                                    ? dayjs(
-                                        plan.endDate
-                                    )
-                                    : null,
-
-                        });
-
-                    } catch (
-                    error
-                    ) {
-
-                        console.error(
-                            '[Execution Plans] Initialize edit error:',
-                            error
-                        );
-
-
-                        message.error(
-                            error?.message ||
-                            'Không thể tải dữ liệu kế hoạch.'
-                        );
-
-                    } finally {
-
-                        if (
-                            !cancelled
-                        ) {
-
-                            setInitialLoading(
-                                false
-                            );
-
-                            setLoading(
-                                false
-                            );
-
-                        }
-
-                    }
-
-                };
-
-
-            initialize();
-
-
-            return () => {
-
-                cancelled =
-                    true;
-
+    const loadProjects = useCallback(async (keyword = '') => {
+        try {
+            setProjectLoading(true);
+
+            const params = {
+                page: 1,
+                pageSize: 100,
+                sort: ['-id'],
+                fields: ['id', 'Project_definition', 'Name'],
             };
 
-        },
+            if (projectIds.length) {
+                params.filter = JSON.stringify({
+                    $and: [
+                        { id: { $in: projectIds } },
+                        {
+                            $or: [
+                                { Project_definition: { $includes: keyword.trim() } },
+                                { Name: { $includes: keyword.trim() } },
+                            ],
+                        },
+                    ],
+                });
+            } else {
+                params.filter = JSON.stringify({
+                    $or: [
+                        { Project_definition: { $includes: keyword.trim() } },
+                        { Name: { $includes: keyword.trim() } },
+                    ],
+                });
+            }
 
-        []
-    );
+            const response = await ctx.request({
+                url: `${PROJECT_COLLECTION}:list`,
+                method: 'get',
+                params,
+            });
 
+            const data = response?.data?.data || [];
+            setProjects(data);
+        } catch (error) {
+            console.error('Load project error:', error);
+            message.error('Không thể tải danh sách dự án.');
+        } finally {
+            setProjectLoading(false);
+        }
+    }, [projectIds]);
+
+    const projectSearchTimerRef = useRef(null);
+
+    const handleProjectSearch = useCallback((keyword) => {
+        if (projectSearchTimerRef.current) {
+            clearTimeout(projectSearchTimerRef.current);
+        }
+
+        projectSearchTimerRef.current = setTimeout(() => {
+            loadProjects(keyword);
+        }, 500);
+    }, [loadProjects]);
+
+    const projectOptions = useMemo(() => {
+        if (existingPlan?.project) {
+            return [
+                {
+                    value: existingPlan.project.id,
+                    label: getProjectName(existingPlan.project),
+                },
+                ...projects.map(project => ({
+                    value: project.id,
+                    label: getProjectName(project),
+                })),
+            ];
+        }
+        return projects.map(project => ({
+            value: project.id,
+            label: getProjectName(project),
+        }));
+    }, [projects, existingPlan]);
+
+    // =======================================================
+    // CURRENT PARENT MASTER DATA ID
+    // =======================================================
+    const currentParentMasterDataId = useMemo(() => {
+        if (!selectedParentItem) return null;
+        const rec = parentItems.find(item => Number(item.id) === Number(selectedParentItem));
+        return rec?.idMasterDataApp || rec?.masterDataApp?.id || null;
+    }, [parentItems, selectedParentItem]);
+
+    // =======================================================
+    // LOAD AREAS (PUN_BOQ_Area_Mapping)
+    // =======================================================
+    const loadAreas = async (projectId) => {
+        if (!projectId) {
+            setAreas([]);
+            return;
+        }
+
+        try {
+            setAreaLoading(true);
+
+            const response = await ctx.request({
+                url: `${BOQ_AREA_MAPPING_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: 1000,
+                    sort: ['-id'],
+                    fields: ['id', 'idMasterDataApp', 'idArea', 'quantity'],
+                    appends: ['area', 'masterDataApp'],
+                    filter: JSON.stringify({
+                        'masterDataApp.idProject': {
+                            $eq: Number(projectId),
+                        },
+                    }),
+                },
+            });
+
+            const data = response?.data?.data || [];
+
+            const uniqueData = data.reduce((acc, item) => {
+                const existing = acc.find(i => i.idArea === item.idArea);
+                if (!existing) {
+                    acc.push(item);
+                }
+                return acc;
+            }, []);
+
+            const dataArea = uniqueData.sort((a, b) => {
+                const areaA = a.area || {};
+                const areaB = b.area || {};
+                return (areaA.fullName || '')
+                    .toLowerCase()
+                    .localeCompare((areaB.fullName || '').toLowerCase());
+            });
+
+            setAreas(
+                dataArea.map(item => ({
+                    ...item,
+                    id: item.idArea || item.area?.id,
+                    fullName: item.area?.fullName || item.area?.name || `Khu vực ${item.idArea}`,
+                    value: item.idArea || item.area?.id,
+                    label: item.area?.fullName || item.area?.name || `Khu vực ${item.idArea}`,
+                    area: item.area,
+                }))
+            );
+        } catch (error) {
+            console.error('[Execution Plans] Load areas error:', error);
+            message.error('Không thể tải danh sách khu vực.');
+        } finally {
+            setAreaLoading(false);
+        }
+    };
+
+    // =======================================================
+    // LOAD PARENT ITEMS (PUN_BOQ_Area_Mapping)
+    // =======================================================
+    const loadParentItems = async (
+        areaId,
+        targetPage = 1,
+        targetPageSize = 5,
+        targetSearchFilters = {}
+    ) => {
+        if (!areaId) {
+            setParentItems([]);
+            setParentItemTotal(0);
+            setParentItemPage(1);
+            return;
+        }
+
+        try {
+            setParentItemLoading(true);
+
+            const filter = {
+                $and: [
+                    {
+                        idArea: {
+                            $eq: Number(areaId),
+                        },
+                    },
+                ],
+            };
+
+            const keyword =
+                targetSearchFilters?.keyword &&
+                String(targetSearchFilters.keyword).trim();
+
+            if (keyword) {
+                filter.$and.push({
+                    $or: [
+                        { 'masterDataApp.itemCode': { $includes: keyword } },
+                        { 'masterDataApp.itemName': { $includes: keyword } },
+                    ],
+                });
+            }
+
+            if (selectedProjectId) {
+                filter.$and.push({
+                    'masterDataApp.idProject': {
+                        $eq: Number(selectedProjectId),
+                    },
+                });
+            }
+
+            const response = await ctx.request({
+                url: `${BOQ_AREA_MAPPING_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: targetPage,
+                    pageSize: targetPageSize,
+                    sort: ['-id'],
+                    fields: ['id', 'idArea', 'idMasterDataApp', 'quantity'],
+                    appends: ['area', 'masterDataApp'],
+                    filter: JSON.stringify(filter),
+                },
+            });
+
+            const data = response?.data?.data || [];
+            const meta = response?.data?.meta || {};
+
+            const total =
+                meta?.count ??
+                meta?.total ??
+                meta?.totalCount ??
+                response?.data?.count ??
+                response?.data?.total ??
+                data.length;
+
+            const mappedItems = Array.isArray(data)
+                ? data.map(item => ({
+                    id: item.id,
+                    idMasterDataApp: item.idMasterDataApp || item.masterDataApp?.id || '',
+                    idArea: item.idArea || item.area?.id || '',
+                    itemCode: item.masterDataApp?.itemCode || item.masterDataApp?.code || '-',
+                    itemName: item.masterDataApp?.name || item.masterDataApp?.itemName || '-',
+                    plantCode: item.masterDataApp?.plantCode || '-',
+                    boqCode: item.masterDataApp?.boqCode || '-',
+                    unit: item.masterDataApp?.unit || '-',
+                    quantity: item.quantity || 0,
+                    unitPrice: item.masterDataApp?.unitPrice || 0,
+                    consumptionRatePerUnit: item.masterDataApp?.consumptionRatePerUnit || 0,
+                    masterDataApp: item.masterDataApp,
+                    area: item.area,
+                }))
+                : [];
+
+            setParentItems(mappedItems);
+            setParentItemTotal(Number(total) || 0);
+            setParentItemPage(targetPage);
+            setParentItemPageSize(targetPageSize);
+
+            return mappedItems;
+        } catch (error) {
+            console.error('Load parent item error:', error);
+            message.error('Không thể tải danh sách hạng mục.');
+            setParentItems([]);
+            setParentItemTotal(0);
+            return [];
+        } finally {
+            setParentItemLoading(false);
+        }
+    };
+
+    // =======================================================
+    // DEBOUNCE PARENT ITEM SEARCH (500ms)
+    // =======================================================
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const keyword =
+                typeof parentItemSearchInput === 'object'
+                    ? (parentItemSearchInput?.keyword || '')
+                    : String(parentItemSearchInput || '');
+
+            const trimmedKeyword = keyword.trim();
+            const nextFilters = trimmedKeyword ? { keyword: trimmedKeyword } : {};
+
+            if (
+                JSON.stringify(nextFilters) !==
+                JSON.stringify(parentItemSearchFilters)
+            ) {
+                setParentItemSearchFilters(nextFilters);
+
+                if (selectedAreaId) {
+                    loadParentItems(
+                        selectedAreaId,
+                        1,
+                        parentItemPageSize,
+                        nextFilters
+                    );
+                }
+            }
+        }, 500);
+
+        return () => clearTimeout(timer);
+    }, [parentItemSearchInput]);
+
+    const handleParentItemSearch = async () => {
+        const keyword =
+            typeof parentItemSearchInput === 'object'
+                ? (parentItemSearchInput?.keyword || '')
+                : String(parentItemSearchInput || '');
+
+        const trimmedKeyword = keyword.trim();
+        const filters = trimmedKeyword ? { keyword: trimmedKeyword } : {};
+
+        setParentItemSearchFilters(filters);
+
+        if (selectedAreaId) {
+            await loadParentItems(
+                selectedAreaId,
+                1,
+                parentItemPageSize,
+                filters
+            );
+        }
+    };
+
+    const handleParentItemSearchKeyDown = (event) => {
+        if (event.key === 'Enter') {
+            handleParentItemSearch();
+        }
+    };
+
+    // =======================================================
+    // LOAD PROJECT EMPLOYEES (TEAM LEADERS)
+    // =======================================================
+    const loadProjectEmployees = async (projectId) => {
+        try {
+            setEmployeeLoading(true);
+
+            const response = await ctx.request({
+                url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: PAGE_SIZE,
+                    fields: ['id', 'idProject', 'idEmployee', 'isTeamLeader'],
+                    appends: [
+                        'project',
+                        'teamLeader',
+                        'employee',
+                        'employee.position',
+                        'employee.skillLevel',
+                    ],
+                    filter: JSON.stringify({
+                        $and: [
+                            { isTeamLeader: { $isTruly: true } },
+                            { idProject: { $eq: projectId } },
+                        ],
+                    }),
+                },
+            });
+
+            const employeesData = getResponseData(response);
+            setProjectEmployees(employeesData);
+
+            if (currentRoleName === 'pundtdp' && employeesData.length > 0) {
+                const matchedLeader =
+                    employeesData.find(
+                        item =>
+                            item.employee?.phoneNumber === currentUser?.phone ||
+                            item.employee?.phone === currentUser?.phone ||
+                            item.employee?.phoneNumber === currentUser?.phoneNumber ||
+                            item.employee?.phone === currentUser?.phoneNumber
+                    ) || employeesData[0];
+
+                if (matchedLeader?.idEmployee) {
+                    const leaderId = normalizeId(matchedLeader.idEmployee);
+                    const nextAssignees = [leaderId];
+                    setAssigneeIds(nextAssignees);
+                    form.setFieldsValue({
+                        assigneeIds: nextAssignees,
+                    });
+                }
+            }
+
+            return employeesData;
+        } catch (error) {
+            console.error('[Execution Plans] Load project employees error:', error);
+            message.error('Không thể tải danh sách đội thi công.');
+            return [];
+        } finally {
+            setEmployeeLoading(false);
+        }
+    };
+
+    // =======================================================
+    // BUILD MASTER DATA FILTER (CHILD ITEMS)
+    // =======================================================
+    const buildMasterDataFilter = (
+        projectId,
+        searchFilters,
+        parentMasterDataId = null
+    ) => {
+        const filter = {
+            $and: [
+                {
+                    idProject: {
+                        $eq: Number(projectId),
+                    },
+                },
+                {
+                    parentId: parentMasterDataId
+                        ? { $eq: Number(parentMasterDataId) }
+                        : { $eq: -1 },
+                },
+            ],
+        };
+
+        const keyword = String(searchFilters?.keyword || '').trim();
+
+        if (keyword) {
+            filter.$and.push({
+                $or: [
+                    { itemCode: { $includes: keyword } },
+                    { itemName: { $includes: keyword } },
+                    { boqCode: { $includes: keyword } },
+                    { plantCode: { $includes: keyword } },
+                ],
+            });
+        }
+
+        if (
+            searchFilters?.idProcessType !== null &&
+            searchFilters?.idProcessType !== undefined &&
+            searchFilters?.idProcessType !== ''
+        ) {
+            filter.$and.push({
+                idProcessType: {
+                    $eq: Number(searchFilters.idProcessType),
+                },
+            });
+        }
+
+        return filter;
+    };
+
+    // =======================================================
+    // LOAD MASTER DATA (CHILD ITEMS FOR EDIT)
+    // =======================================================
+    const loadMasterData = async (
+        projectId,
+        areaId,
+        searchFilters = appliedMasterDataSearch,
+        parentMasterDataId = null,
+        areaMappingId = null,
+        keepMasterDataIds = []
+    ) => {
+        const targetIds = uniqueIds(
+            (keepMasterDataIds && keepMasterDataIds.length > 0)
+                ? keepMasterDataIds
+                : planItemMasterDataIds
+        );
+
+        if (!projectId || targetIds.length === 0) {
+            setMasterDataItems([]);
+            return;
+        }
+
+        try {
+            setMasterDataLoading(true);
+
+            const masterFilter = {
+                $and: [
+                    { id: { $in: targetIds.map(Number) } },
+                ],
+            };
+
+            const keyword = searchFilters?.keyword && String(searchFilters.keyword).trim();
+            if (keyword) {
+                masterFilter.$and.push({
+                    $or: [
+                        { itemCode: { $includes: keyword } },
+                        { itemName: { $includes: keyword } },
+                        { boqCode: { $includes: keyword } },
+                        { plantCode: { $includes: keyword } },
+                    ],
+                });
+            }
+
+            const masterResponse = await ctx.request({
+                url: `${MASTER_DATA_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: PAGE_SIZE,
+                    sort: [
+                        '-groupCreatedAt',
+                        '-groupId',
+                        'sortOrder',
+                        'idProcessType',
+                    ],
+                    fields: [
+                        'id',
+                        'idProject',
+                        'projectCode',
+                        'parentId',
+                        'itemCode',
+                        'itemName',
+                        'quantity',
+                        'unit',
+                        'area',
+                        'productGroup',
+                        'boqCode',
+                        'boqLine',
+                        'boqCategory',
+                        'weightRatio',
+                        'idProcessType',
+                        'processType',
+                        'plantCode',
+                        'unitPrice',
+                        'idSalaryRate',
+                        'consumptionRatePerUnit',
+                    ],
+                    appends: ['processType'],
+                    filter: JSON.stringify(masterFilter),
+                },
+            });
+
+            const allMasterData = getResponseData(masterResponse);
+
+            setMasterDataItems(allMasterData);
+            setSelectedItemIds(targetIds.map(String));
+        } catch (error) {
+            console.error('[Execution Plans] Load master data error:', error);
+            message.error('Không thể tải danh sách hạng mục.');
+        } finally {
+            setMasterDataLoading(false);
+        }
+    };
+
+    // =======================================================
+    // SEARCH HANDLERS
+    // =======================================================
+    const handleMasterDataSearch = async (keywordOverride = null) => {
+        if (!selectedProjectId) {
+            message.warning('Vui lòng chọn dự án trước khi tìm kiếm.');
+            return;
+        }
+        if (!selectedParentItem || !currentParentMasterDataId) {
+            message.warning('Vui lòng chọn hạng mục chính trước khi tìm kiếm.');
+            return;
+        }
+
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
+
+        const keyword = keywordOverride !== null
+            ? String(keywordOverride || '').trim()
+            : String(masterDataSearch.keyword || '').trim();
+
+        const filters = {
+            keyword: keyword,
+            idProcessType: masterDataSearch.idProcessType || null,
+        };
+
+        setAppliedMasterDataSearch(filters);
+
+        await loadMasterData(
+            selectedProjectId,
+            selectedAreaId,
+            filters,
+            currentParentMasterDataId,
+            selectedParentItem,
+            selectedItemIds
+        );
+    };
+
+    const handleProcessTypeChange = value => {
+        setMasterDataSearch(previous => ({
+            ...previous,
+            idProcessType: value || null,
+        }));
+
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
+
+        const filters = {
+            keyword: String(masterDataSearch.keyword || '').trim(),
+            idProcessType: value || null,
+        };
+
+        setAppliedMasterDataSearch(filters);
+
+        if (selectedProjectId && currentParentMasterDataId) {
+            loadMasterData(
+                selectedProjectId,
+                selectedAreaId,
+                filters,
+                currentParentMasterDataId,
+                selectedParentItem,
+                selectedItemIds
+            );
+        }
+    };
+
+    const handleClearMasterDataSearch = async () => {
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
+
+        const emptyFilters = {
+            keyword: '',
+            idProcessType: null,
+        };
+
+        setMasterDataSearch(emptyFilters);
+        setAppliedMasterDataSearch(emptyFilters);
+
+        if (selectedProjectId && currentParentMasterDataId) {
+            await loadMasterData(
+                selectedProjectId,
+                selectedAreaId,
+                emptyFilters,
+                currentParentMasterDataId,
+                selectedParentItem,
+                selectedItemIds
+            );
+        }
+    };
+
+    // =======================================================
+    // CLEANUP DEBOUNCE
+    // =======================================================
+    useEffect(() => {
+        return () => {
+            if (searchDebounceRef.current) {
+                clearTimeout(searchDebounceRef.current);
+            }
+        };
+    }, []);
+
+    // =======================================================
+    // INITIAL LOAD FOR ROLE PUNDTDP
+    // =======================================================
+    useEffect(() => {
+        const loadProjectAllowed = async () => {
+            try {
+                const response = await ctx.request({
+                    url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 10000,
+                        fields: ['idProject', 'idEmployee'],
+                        appends: ['employee', 'project'],
+                        filter: JSON.stringify({
+                            $and: [
+                                {
+                                    $and: {
+                                        'employee.phoneNumber': {
+                                            $eq: currentUser.phone,
+                                        },
+                                    },
+                                },
+                            ],
+                        }),
+                    },
+                });
+                const data = response?.data?.data || [];
+                setProjectIds(data.map(item => item.idProject));
+                setProjectIdsLoaded(true);
+            } catch (error) {
+                setProjectIdsLoaded(true);
+            }
+        };
+
+        if (currentRoleName === 'pundtdp') {
+            loadProjectAllowed();
+        }
+    }, [currentRoleName]);
+
+    // =======================================================
+    // INITIAL LOAD EDIT PLAN DATA
+    // =======================================================
+    useEffect(() => {
+        let cancelled = false;
+
+        const initializeEdit = async () => {
+            let currentPlanId = null;
+            try {
+                const record = await ctx.getVar('ctx.popup.record');
+                if (record) {
+                    currentPlanId = typeof record === 'object'
+                        ? (record.id || record.filterByTk || record.idExecutionPlan)
+                        : record;
+                }
+            } catch (error) {
+                console.warn('[Execution Plans] Get record from ctx.popup.record error:', error);
+            }
+
+            if (!currentPlanId) {
+                currentPlanId = getExecutionPlanIdFromUrl();
+            }
+
+            if (!currentPlanId) {
+                message.error('Không tìm thấy ID kế hoạch cần chỉnh sửa.');
+                setInitialLoading(false);
+                setLoading(false);
+                return;
+            }
+
+            setExecutionPlanId(currentPlanId);
+
+            try {
+                setInitialLoading(true);
+                setLoading(true);
+
+                // 1. Load Execution Plan Record
+                const planResponse = await ctx.request({
+                    url: `${EXECUTION_PLAN_COLLECTION}:get`,
+                    method: 'get',
+                    params: {
+                        filterByTk: currentPlanId,
+                        appends: ['project', 'area', 'boqAreaMapping'],
+                    },
+                });
+
+                const plan = planResponse.data.data;
+
+                if (!plan) {
+                    throw new Error(`Không tìm thấy kế hoạch thi công #${currentPlanId}.`);
+                }
+
+                if (cancelled) return;
+
+                setExistingPlan(plan);
+                const projectId = plan.idProject;
+                let areaId = plan.idArea;
+                const parentMappingId = plan.idBoqAreaMapping;
+
+                if (!areaId && parentMappingId) {
+                    const targetMappingRes = await ctx.request({
+                        url: `${BOQ_AREA_MAPPING_COLLECTION}:get`,
+                        method: 'get',
+                        params: {
+                            filterByTk: parentMappingId,
+                            appends: ['area'],
+                        },
+                    });
+                    const targetMapping = targetMappingRes.data;
+                    areaId = targetMapping?.idArea;
+                }
+
+                setSelectedProjectId(projectId);
+                setSelectedAreaId(areaId);
+
+                // 2. Load Projects
+                await loadProjects();
+
+                // 3. Load Areas
+                await loadAreas(projectId);
+
+                // 4. Load Team Leaders (Project Employees)
+                await loadProjectEmployees(projectId);
+
+                // 5. Load Existing Assignees
+                const assigneeResponse = await ctx.request({
+                    url: `${EXECUTION_PLAN_ASSIGNEE_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: PAGE_SIZE,
+                        fields: ['id', 'idEmployee', 'idExecutionPlan'],
+                        filter: JSON.stringify({
+                            idExecutionPlan: { $eq: Number(currentPlanId) },
+                        }),
+                    },
+                });
+                const loadedAssignees = getResponseData(assigneeResponse);
+                const loadedAssigneeIds = uniqueIds(loadedAssignees.map(a => a.idEmployee));
+
+                if (cancelled) return;
+
+                setExistingAssignees(loadedAssignees);
+                setAssigneeIds(loadedAssigneeIds);
+
+                // 6. Load Existing Plan Items
+                const itemResponse = await ctx.request({
+                    url: `${EXECUTION_PLAN_ITEM_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: PAGE_SIZE,
+                        fields: ['id', 'idMasterDataApp', 'idExecutionPlan', 'plannedQuantity'],
+                        filter: JSON.stringify({
+                            idExecutionPlan: { $eq: Number(currentPlanId) },
+                        }),
+                    },
+                });
+                const loadedPlanItems = getResponseData(itemResponse);
+                const loadedItemIds = uniqueIds(loadedPlanItems.map(item => item.idMasterDataApp));
+
+                if (cancelled) return;
+
+                setExistingPlanItems(loadedPlanItems);
+                setPlanItemMasterDataIds(loadedItemIds);
+                setSelectedItemIds(loadedItemIds);
+
+                // 7. Load Existing Participants
+                const executionPlanItemIds = uniqueIds(loadedPlanItems.map(item => item.id));
+                let loadedParticipants = [];
+
+                if (executionPlanItemIds.length > 0) {
+                    const participantResponse = await ctx.request({
+                        url: `${EXECUTION_PLAN_PARTICIPANT_COLLECTION}:list`,
+                        method: 'get',
+                        params: {
+                            page: 1,
+                            pageSize: PAGE_SIZE,
+                            fields: ['id', 'idEmployee', 'idExecutionPlanItem', 'actualWorkHours', 'actualTotalAmount'],
+                            filter: JSON.stringify({
+                                idExecutionPlanItem: { $in: executionPlanItemIds },
+                            }),
+                        },
+                    });
+                    loadedParticipants = getResponseData(participantResponse);
+                }
+
+                if (cancelled) return;
+
+                setExistingParticipants(loadedParticipants);
+
+                // Build participant map per masterDataId
+                const map = {};
+                loadedPlanItems.forEach(item => {
+                    const masterDataId = normalizeId(item.idMasterDataApp);
+                    if (!masterDataId) return;
+
+                    const itemParticipantEmpIds = loadedParticipants
+                        .filter(p => isSameId(p.idExecutionPlanItem, item.id))
+                        .map(p => p.idEmployee);
+
+                    map[masterDataId] = uniqueIds(itemParticipantEmpIds);
+                });
+                setItemParticipants(map);
+
+                // 8. Load Parent Items (PUN_BOQ_Area_Mapping)
+                const parentItemsData = await loadParentItems(areaId, 1, 5, {});
+
+                // Determine matching parent item mapping
+                if (loadedItemIds.length > 0) {
+                    const firstChildMasterDataId = loadedItemIds[0];
+                    const childMasterRes = await ctx.request({
+                        url: `${MASTER_DATA_COLLECTION}:list`,
+                        method: 'get',
+                        params: {
+                            page: 1,
+                            pageSize: 1,
+                            fields: ['id', 'parentId'],
+                            filter: JSON.stringify({ id: { $eq: Number(firstChildMasterDataId) } }),
+                        },
+                    });
+                    const childMasterList = getResponseData(childMasterRes);
+                    const parentMasterDataId = childMasterList[0]?.parentId;
+
+                    if (parentMasterDataId) {
+                        const matchingParent = parentItemsData.find(
+                            p => Number(p.idMasterDataApp) === Number(parentMasterDataId) || Number(p.masterDataApp?.id) === Number(parentMasterDataId)
+                        );
+                        if (matchingParent) {
+                            setSelectedParentItem(matchingParent.id);
+                            await loadMasterData(
+                                projectId,
+                                areaId,
+                                {},
+                                parentMasterDataId,
+                                matchingParent.id,
+                                loadedItemIds
+                            );
+                        }
+                    }
+                }
+
+                if (cancelled) return;
+
+                // 9. Set Form Fields Value
+                form.setFieldsValue({
+                    idProject: projectId,
+                    idArea: areaId,
+                    assigneeIds: loadedAssigneeIds,
+                    startDate: plan.startDate ? dayjs(plan.startDate) : dayjs(),
+                    endDate: plan.endDate ? dayjs(plan.endDate) : dayjs(),
+                });
+
+            } catch (error) {
+                console.error('[Execution Plans] Initialize edit error:', error);
+                message.error(error?.message || 'Không thể tải dữ liệu kế hoạch thi công.');
+            } finally {
+                if (!cancelled) {
+                    setInitialLoading(false);
+                    setLoading(false);
+                }
+            }
+        };
+
+        if (currentRoleName === 'pundtdp' && !projectIdsLoaded) {
+            return;
+        }
+
+        initializeEdit();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [currentRoleName, projectIdsLoaded]);
 
     // =======================================================
     // PROJECT CHANGE
     // =======================================================
+    const handleProjectChange = async (projectId) => {
+        setSelectedProjectId(projectId || null);
+        setSelectedAreaId(null);
+        setSelectedParentItem(null);
+        setParentItems([]);
+        setParentItemTotal(0);
+        setParentItemPage(1);
+        setParentItemPageSize(5);
+        setMasterDataItems([]);
+        setSelectedItemIds([]);
+        setItemParticipants({});
+        setAssigneeIds([]);
+        setCopiedEmployeeIds([]);
+        setCopiedFromItemId(null);
+        setAreas([]);
+        setProjectEmployees([]);
 
-    const handleProjectChange =
-        async (
-            projectId
-        ) => {
+        if (searchDebounceRef.current) {
+            clearTimeout(searchDebounceRef.current);
+            searchDebounceRef.current = null;
+        }
 
-            if (
-                existingPlan?.idProject &&
-                !isSameId(
-                    projectId,
-                    existingPlan.idProject
-                )
-            ) {
-
-                form.setFieldsValue({
-
-                    idProject:
-                        existingPlan.idProject,
-
-                });
-
-                return;
-
-            }
-
-
-            setSelectedProjectId(
-                projectId ||
-                null
-            );
-
-
-            setSelectedAreaId(
-                null
-            );
-
-
-            setSelectedItemIds(
-                []
-            );
-
-
-            setItemParticipants(
-                {}
-            );
-
-
-            setAssigneeIds(
-                []
-            );
-
-
-            setAreas(
-                []
-            );
-
-
-            setMasterDataItems(
-                []
-            );
-
-
-            setProjectEmployees(
-                []
-            );
-
-
-            setParticipantEmployees(
-                []
-            );
-
-
-            form.setFieldsValue({
-
-                idProject:
-                    projectId ||
-                    null,
-
-                idArea:
-                    null,
-
-                assigneeIds:
-                    [],
-
-                startDate:
-                    dayjs(),
-
-                endDate:
-                    dayjs(),
-
-            });
-
-
-            if (
-                !projectId
-            ) {
-
-                return;
-
-            }
-
-
-            await Promise.all([
-
-                loadAreas(
-                    projectId
-                ),
-
-                loadProjectEmployees(
-                    projectId
-                ),
-
-                loadMasterData(
-                    projectId,
-                    null,
-                    []
-                ),
-
-            ]);
-
+        const emptyFilters = {
+            keyword: '',
+            idProcessType: null,
         };
 
+        setMasterDataSearch(emptyFilters);
+        setAppliedMasterDataSearch(emptyFilters);
+        setParentItemSearchInput({ keyword: '' });
+        setParentItemSearchFilters({});
+
+        form.setFieldsValue({
+            idProject: projectId || null,
+            idArea: null,
+            assigneeIds: [],
+            startDate: dayjs(),
+            endDate: dayjs(),
+        });
+
+        if (!projectId) {
+            return;
+        }
+
+        await Promise.all([
+            loadAreas(projectId),
+            loadProjectEmployees(projectId),
+        ]);
+    };
 
     // =======================================================
-    // AREA CHANGE
+    // AREA CHANGE (NOTE: CHO PHÉP CHỈNH SỬA KHU VỰC)
     // =======================================================
+    const handleAreaChange = async (areaId) => {
+        setSelectedAreaId(areaId || null);
+        setSelectedParentItem(null);
+        setMasterDataItems([]);
+        setSelectedItemIds([]);
+        setItemParticipants({});
+        setCopiedEmployeeIds([]);
+        setCopiedFromItemId(null);
+        setParentItems([]);
+        setParentItemTotal(0);
+        setParentItemPage(1);
 
-    const handleAreaChange =
-        async (
-            areaId
-        ) => {
+        form.setFieldsValue({
+            idArea: areaId || null,
+        });
 
-            setSelectedAreaId(
-                areaId ||
-                null
-            );
+        if (!areaId) {
+            return;
+        }
 
+        await loadParentItems(
+            areaId,
+            1,
+            parentItemPageSize,
+            parentItemSearchFilters
+        );
+    };
 
-            setSelectedItemIds(
-                []
-            );
+    // =======================================================
+    // PARENT ITEM CHANGE (PUN_BOQ_Area_Mapping)
+    // =======================================================
+    const handleParentItemChange = async (mappingId) => {
+        setSelectedParentItem(mappingId);
+        setMasterDataItems([]);
+        setSelectedItemIds([]);
+        setItemParticipants({});
+        setCopiedEmployeeIds([]);
+        setCopiedFromItemId(null);
 
+        if (!mappingId) {
+            return;
+        }
 
-            setItemParticipants(
-                {}
-            );
+        const mappingRecord = parentItems.find(
+            item => Number(item.id) === Number(mappingId)
+        );
 
+        const parentMasterDataId =
+            mappingRecord?.idMasterDataApp ||
+            mappingRecord?.masterDataApp?.id;
 
-            setCopiedEmployeeIds(
-                []
-            );
+        if (!parentMasterDataId) {
+            console.warn('Selected mapping record does not have valid idMasterDataApp:', mappingRecord);
+            return;
+        }
 
-
-            setCopiedFromItemId(
-                null
-            );
-
-
-            await loadMasterData(
-                selectedProjectId,
-                areaId,
-                []
-            );
-
-        };
-
+        await loadMasterData(
+            selectedProjectId,
+            selectedAreaId,
+            appliedMasterDataSearch,
+            parentMasterDataId,
+            mappingId,
+            selectedItemIds
+        );
+    };
 
     // =======================================================
     // ASSIGNEE OPTIONS
     // =======================================================
-
-    const assigneeOptions =
-        useMemo(
-            () =>
-
-                projectEmployees.map(
-                    record => ({
-
-                        value:
-                            normalizeId(
-                                record.idEmployee
-                            ),
-
-                        label:
-                            getEmployeeName(
-                                record
-                            ),
-
-                    })
-                ),
-
-            [
-                projectEmployees,
-            ]
-        );
-
+    const assigneeOptions = useMemo(
+        () =>
+            projectEmployees.map(record => ({
+                value: normalizeId(record.idEmployee),
+                label: getEmployeeName(record),
+            })),
+        [projectEmployees]
+    );
 
     // =======================================================
     // LOAD PARTICIPANTS
     // =======================================================
+    const loadParticipants = async () => {
+        const selectedTeamLeaderIds = uniqueIds(assigneeIds);
 
-    const loadParticipants =
-        async () => {
+        if (selectedTeamLeaderIds.length === 0 || !selectedProjectId) {
+            return [];
+        }
 
-            const selectedTeamLeaderIds =
-                uniqueIds(
-                    assigneeIds
-                );
+        const response = await ctx.request({
+            url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
+            method: 'get',
+            params: {
+                page: 1,
+                pageSize: PAGE_SIZE,
+                fields: ['id', 'idProject', 'idEmployee', 'isTeamLeader', 'idTeamLeader'],
+                appends: [
+                    'project',
+                    'teamLeader',
+                    'employee',
+                    'employee.skillLevel',
+                    'employee.Position',
+                ],
+                filter: JSON.stringify({
+                    $and: [
+                        { isTeamLeader: { $isFalsy: true } },
+                        { idProject: { $eq: selectedProjectId } },
+                        { idTeamLeader: { $in: selectedTeamLeaderIds } },
+                    ],
+                }),
+            },
+        });
 
+        const records = getResponseData(response);
 
-            if (
-                selectedTeamLeaderIds.length === 0 ||
-                !selectedProjectId
-            ) {
-
-                setParticipantEmployees([]);
-
-                return [];
-
+        return records.filter(record => {
+            if (record.isTeamLeader === true) {
+                return false;
             }
-
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PROJECT_EMPLOYEE_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            PAGE_SIZE,
-
-                        fields: [
-                            'id',
-                            'idProject',
-                            'idEmployee',
-                            'isTeamLeader',
-                            'idTeamLeader',
-                        ],
-
-                        appends: [
-                            'project',
-                            'teamLeader',
-                            'employee',
-                            'employee.skillLevel',
-                            'employee.Position',
-                        ],
-
-                        filter: JSON.stringify({
-
-                            $and: [
-
-                                {
-                                    isTeamLeader: {
-                                        $isFalsy:
-                                            true,
-                                    },
-                                },
-
-                                {
-                                    idProject: {
-                                        $eq:
-                                            selectedProjectId,
-                                    },
-                                },
-
-                                {
-                                    idTeamLeader: {
-                                        $in:
-                                            selectedTeamLeaderIds,
-                                    },
-                                },
-
-                            ],
-
-                        }),
-
-                    },
-
-                });
-
-
-            const records =
-                getResponseData(
-                    response
-                );
-
-
-            const filteredRecords =
-                records.filter(
-                    record => {
-
-                        if (
-                            record.isTeamLeader === true
-                        ) {
-
-                            return false;
-
-                        }
-
-
-                        return selectedTeamLeaderIds.some(
-                            teamLeaderId =>
-
-                                isSameId(
-                                    record.idTeamLeader,
-                                    teamLeaderId
-                                )
-
-                        );
-
-                    }
-                );
-
-
-            setParticipantEmployees(
-                filteredRecords
+            return selectedTeamLeaderIds.some(teamLeaderId =>
+                isSameId(record.idTeamLeader, teamLeaderId)
             );
+        });
+    };
 
-
-            return filteredRecords;
-
+    // =======================================================
+    // AUTO LOAD PARTICIPANTS WHEN FILTER INFO IS COMPLETE
+    // =======================================================
+    useEffect(() => {
+        let isMounted = true;
+        const autoLoadParticipants = async () => {
+            const selectedTeamLeaderIds = uniqueIds(assigneeIds);
+            if (selectedProjectId && selectedTeamLeaderIds.length > 0) {
+                try {
+                    const participants = await loadParticipants();
+                    if (isMounted) {
+                        setParticipantEmployees(participants);
+                    }
+                } catch (error) {
+                    console.error('[Execution Plans] Auto-load participants error:', error);
+                }
+            } else {
+                if (isMounted) {
+                    setParticipantEmployees([]);
+                }
+            }
         };
 
+        autoLoadParticipants();
 
-    // =======================================================
-    // AUTO LOAD PARTICIPANTS
-    // =======================================================
-
-    useEffect(
-        () => {
-
-            let cancelled =
-                false;
-
-
-            const load =
-                async () => {
-
-                    const teamLeaderIds =
-                        uniqueIds(
-                            assigneeIds
-                        );
-
-
-                    if (
-                        !selectedProjectId ||
-                        teamLeaderIds.length === 0
-                    ) {
-
-                        if (
-                            !cancelled
-                        ) {
-
-                            setParticipantEmployees(
-                                []
-                            );
-
-                        }
-
-                        return;
-
-                    }
-
-
-                    try {
-
-                        setEmployeeLoading(
-                            true
-                        );
-
-
-                        const participants =
-                            await loadParticipants();
-
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        setParticipantEmployees(
-                            participants
-                        );
-
-                    } catch (
-                    error
-                    ) {
-
-                        if (
-                            cancelled
-                        ) {
-
-                            return;
-
-                        }
-
-
-                        console.error(
-                            '[Execution Plans] Auto load participants error:',
-                            error
-                        );
-
-
-                        setParticipantEmployees(
-                            []
-                        );
-
-
-                        message.error(
-                            'Không thể tải danh sách người tham gia.'
-                        );
-
-                    } finally {
-
-                        if (
-                            !cancelled
-                        ) {
-
-                            setEmployeeLoading(
-                                false
-                            );
-
-                        }
-
-                    }
-
-                };
-
-
-            load();
-
-
-            return () => {
-
-                cancelled =
-                    true;
-
-            };
-
-        },
-
-        [
-            selectedProjectId,
-            assigneeIds,
-        ]
-    );
-
+        return () => {
+            isMounted = false;
+        };
+    }, [selectedProjectId, assigneeIds]);
 
     // =======================================================
     // GET COMMON EMPLOYEES
     // =======================================================
+    const getCommonSelectedEmployeeIds = (targetItemIds) => {
+        const ids = uniqueIds(targetItemIds);
 
-    const getCommonSelectedEmployeeIds =
-        (
-            targetItemIds
-        ) => {
-
-            const ids =
-                uniqueIds(
-                    targetItemIds
-                );
-
-
-            if (
-                ids.length === 0
-            ) {
-
-                return [];
-
-            }
-
-
-            const participantLists =
-                ids.map(
-                    itemId =>
-                        uniqueIds(
-                            itemParticipants[
-                            itemId
-                            ] ||
-                            []
-                        )
-                );
-
-
-            if (
-                participantLists.length === 1
-            ) {
-
-                return participantLists[0]
-                    .slice(
-                        0,
-                        MAX_PARTICIPANTS_PER_ITEM
-                    );
-
-            }
-
-
-            const first =
-                participantLists[0];
-
-
-            const same =
-                participantLists.every(
-                    list =>
-
-                        list.length ===
-                        first.length &&
-
-                        list.every(
-                            employeeId =>
-                                first.includes(
-                                    employeeId
-                                )
-                        )
-                );
-
-
-            if (
-                same
-            ) {
-
-                return first
-                    .slice(
-                        0,
-                        MAX_PARTICIPANTS_PER_ITEM
-                    );
-
-            }
-
-
+        if (ids.length === 0) {
             return [];
+        }
 
-        };
+        const participantLists = ids.map(itemId =>
+            uniqueIds(itemParticipants[itemId] || [])
+        );
 
+        if (participantLists.length === 1) {
+            return participantLists[0].slice(0, MAX_PARTICIPANTS_PER_ITEM);
+        }
+
+        const first = participantLists[0];
+
+        const same = participantLists.every(
+            list =>
+                list.length === first.length &&
+                list.every(employeeId => first.includes(employeeId))
+        );
+
+        if (same) {
+            return first.slice(0, MAX_PARTICIPANTS_PER_ITEM);
+        }
+
+        return [];
+    };
 
     // =======================================================
     // OPEN EMPLOYEE MODAL - SINGLE
     // =======================================================
-
-    const openEmployeeModal =
-        (
-            itemId
-        ) => {
-
-            if (
-                !itemId
-            ) {
-
-                return;
-
-            }
-
-
-            const participants =
-                participantEmployees;
-
-
-            const existing =
-                itemParticipants[
-                itemId
-                ] ||
-                [];
-
-
-            const validExisting =
-                uniqueIds(
-                    existing
-                )
-                    .filter(
-                        employeeId =>
-
-                            participants.some(
-                                employee =>
-
-                                    isSameId(
-                                        employee.idEmployee,
-                                        employeeId
-                                    )
-
-                            )
-                    )
-                    .slice(
-                        0,
-                        MAX_PARTICIPANTS_PER_ITEM
-                    );
-
-
-            setEmployeeModalMode(
-                'SINGLE'
-            );
-
-
-            setEmployeeModalItemId(
-                itemId
-            );
-
-
-            setEmployeeModalTargetItemIds(
-                [
-                    String(
-                        itemId
-                    ),
-                ]
-            );
-
-
-            setEmployeeModalSelectedIds(
-                validExisting
-            );
-
-
-            setEmployeeModalOpen(
-                true
-            );
-
-        };
-
-
-    // =======================================================
-    // OPEN EMPLOYEE MODAL - ALL
-    // =======================================================
-
-    const openEmployeeModalForAll =
-        () => {
-
-            const targetItemIds =
-                uniqueIds(
-                    selectedItemIds
-                );
-
-
-            if (
-                targetItemIds.length === 0
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Chưa chọn hạng mục',
-
-                    content:
-                        'Vui lòng tick chọn ít nhất một hạng mục.',
-
-                });
-
-                return;
-
-            }
-
-
-            const participants =
-                participantEmployees;
-
-
-            const commonIds =
-                getCommonSelectedEmployeeIds(
-                    targetItemIds
-                );
-
-
-            const validCommonIds =
-                uniqueIds(
-                    commonIds
-                )
-                    .filter(
-                        employeeId =>
-
-                            participants.some(
-                                employee =>
-
-                                    isSameId(
-                                        employee.idEmployee,
-                                        employeeId
-                                    )
-
-                            )
-                    )
-                    .slice(
-                        0,
-                        MAX_PARTICIPANTS_PER_ITEM
-                    );
-
-
-            setEmployeeModalMode(
-                'ALL'
-            );
-
-
-            setEmployeeModalItemId(
-                null
-            );
-
-
-            setEmployeeModalTargetItemIds(
-                targetItemIds
-            );
-
-
-            setEmployeeModalSelectedIds(
-                validCommonIds
-            );
-
-
-            setEmployeeModalOpen(
-                true
-            );
-
-        };
-
-
-    // =======================================================
-    // APPLY EMPLOYEES
-    // =======================================================
-
-    const handleApplyEmployee =
-        () => {
-
-            const employeeIds =
-                uniqueIds(
-                    employeeModalSelectedIds
-                )
-                    .slice(
-                        0,
-                        MAX_PARTICIPANTS_PER_ITEM
-                    );
-
-
-            if (
-                employeeModalSelectedIds.length >
-                MAX_PARTICIPANTS_PER_ITEM
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Vượt quá số lượng cho phép',
-
-                    content:
-                        `Mỗi hạng mục chỉ được chọn tối đa ${MAX_PARTICIPANTS_PER_ITEM} nhân viên.`,
-
-                });
-
-                return;
-
-            }
-
-
-            const targetItemIds =
-                uniqueIds(
-                    employeeModalTargetItemIds
-                );
-
-
-            if (
-                targetItemIds.length === 0
-            ) {
-
-                message.warning(
-                    'Không xác định được hạng mục cần áp dụng.'
-                );
-
-                return;
-
-            }
-
-
-            setItemParticipants(
-                previous => {
-
-                    const next = {
-                        ...previous,
-                    };
-
-
-                    targetItemIds.forEach(
-                        itemId => {
-
-                            next[itemId] =
-                                [
-                                    ...employeeIds
-                                ];
-
-                        }
-                    );
-
-
-                    return next;
-
-                }
-            );
-
-
-            if (
-                employeeModalMode ===
-                'ALL'
-            ) {
-
-                message.success(
-                    `Đã áp dụng ${employeeIds.length} nhân viên cho ${targetItemIds.length} hạng mục.`
-                );
-
-            } else {
-
-                message.success(
-                    `Đã áp dụng ${employeeIds.length} nhân viên cho hạng mục.`
-                );
-
-            }
-
-
-            closeEmployeeModal();
-
-        };
-
-
-    // =======================================================
-    // CLOSE EMPLOYEE MODAL
-    // =======================================================
-
-    const closeEmployeeModal =
-        () => {
-
-            setEmployeeModalOpen(
-                false
-            );
-
-
-            setEmployeeModalItemId(
-                null
-            );
-
-
-            setEmployeeModalTargetItemIds(
-                []
-            );
-
-
-            setEmployeeModalMode(
-                'SINGLE'
-            );
-
-
-            setEmployeeModalSelectedIds(
-                []
-            );
-
-        };
-
-
-    // =======================================================
-    // REMOVE PARTICIPANT
-    // =======================================================
-
-    const removeParticipant =
-        (
-            itemId,
-            employeeId
-        ) => {
-
-            setItemParticipants(
-                previous => ({
-
-                    ...previous,
-
-                    [itemId]:
-                        (
-                            previous[itemId] ||
-                            []
-                        ).filter(
-                            id =>
-                                !isSameId(
-                                    id,
-                                    employeeId
-                                )
-                        ),
-
-                })
-            );
-
-        };
-
-
-    // =======================================================
-    // COPY EMPLOYEES
-    // =======================================================
-
-    const handleCopyEmployees =
-        (
-            itemId
-        ) => {
-
-            const employeeIds =
-                itemParticipants[
-                itemId
-                ] ||
-                [];
-
-
-            if (
-                employeeIds.length === 0
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Chưa có nhân viên',
-
-                    content:
-                        'Hạng mục này chưa có nhân viên để copy.',
-
-                });
-
-                return;
-
-            }
-
-
-            setCopiedEmployeeIds(
-                uniqueIds(
-                    employeeIds
-                )
-            );
-
-
-            setCopiedFromItemId(
-                itemId
-            );
-
-
-            message.success(
-                'Đã copy danh sách nhân viên.'
-            );
-
-        };
-
-
-    // =======================================================
-    // PASTE EMPLOYEES
-    // =======================================================
-
-    const handlePasteEmployees =
-        (
-            itemId
-        ) => {
-
-            if (
-                copiedEmployeeIds.length === 0
-            ) {
-
-                return;
-
-            }
-
-
-            setItemParticipants(
-                previous => ({
-
-                    ...previous,
-
-                    [itemId]:
-                        [
-                            ...copiedEmployeeIds
-                        ]
-                            .slice(
-                                0,
-                                MAX_PARTICIPANTS_PER_ITEM
-                            ),
-
-                })
-            );
-
-
-            message.success(
-                'Đã paste danh sách nhân viên.'
-            );
-
-        };
-
-
-    // =======================================================
-    // FIND EMPLOYEE
-    // =======================================================
-
-    const findEmployeeById =
-        (
-            employeeId
-        ) => {
-
-            return (
-
-                participantEmployees.find(
-                    employee =>
-
-                        isSameId(
-                            employee.idEmployee,
-                            employeeId
-                        )
-                )
-
-                ||
-
-                projectEmployees.find(
-                    employee =>
-
-                        isSameId(
-                            employee.idEmployee,
-                            employeeId
-                        )
-                )
-
-            );
-
-        };
-
-
-    // =======================================================
-    // TABLE ROW SELECTION
-    // =======================================================
-
-    const rowSelection = {
-
-        selectedRowKeys:
-            selectedItemIds,
-
-        onChange:
-            selectedRowKeys => {
-
-                setSelectedItemIds(
-                    uniqueIds(
-                        selectedRowKeys
-                    )
-                );
-
-            },
-
-    };
-
-
-    // =======================================================
-    // REMOVE ITEM FROM PLAN
-    // =======================================================
-
-    const handleRemoveItem = (
-        itemId
-    ) => {
-
+    const openEmployeeModal = async (itemId) => {
         if (!itemId) {
             return;
         }
 
-        // Xoá khỏi danh sách hạng mục hiển thị
-        setMasterDataItems(
-            previous =>
-                previous.filter(
-                    record =>
-                        !isSameId(
-                            record.id,
-                            itemId
-                        )
+        try {
+            setEmployeeLoading(true);
+
+            const participants = await loadParticipants();
+            setParticipantEmployees(participants);
+
+            const existing = itemParticipants[itemId] || [];
+            const validExisting = uniqueIds(existing)
+                .filter(employeeId =>
+                    participants.some(employee =>
+                        isSameId(employee.idEmployee, employeeId)
+                    )
                 )
-        );
+                .slice(0, MAX_PARTICIPANTS_PER_ITEM);
 
-        // Bỏ chọn hạng mục
-        setSelectedItemIds(
-            previous =>
-                previous.filter(
-                    id =>
-                        !isSameId(
-                            id,
-                            itemId
-                        )
-                )
-        );
-
-        // Xoá danh sách nhân viên của hạng mục
-        setItemParticipants(
-            previous => {
-
-                const next = {
-                    ...previous,
-                };
-
-                delete next[
-                    String(itemId)
-                ];
-
-                return next;
-            }
-        );
-
-        // Nếu đang copy từ hạng mục này thì huỷ trạng thái copy
-        if (
-            isSameId(
-                copiedFromItemId,
-                itemId
-            )
-        ) {
-
-            setCopiedEmployeeIds([]);
-
-            setCopiedFromItemId(null);
-
+            setEmployeeModalMode('SINGLE');
+            setEmployeeModalItemId(itemId);
+            setEmployeeModalTargetItemIds([String(itemId)]);
+            setEmployeeModalSelectedIds(validExisting);
+            setEmployeeModalOpen(true);
+        } catch (error) {
+            console.error('[Execution Plans] Load participants error:', error);
+            message.error('Không thể tải danh sách nhân viên.');
+        } finally {
+            setEmployeeLoading(false);
         }
-
     };
 
+    // =======================================================
+    // OPEN EMPLOYEE MODAL - ALL
+    // =======================================================
+    const openEmployeeModalForAll = async () => {
+        const targetItemIds = uniqueIds(selectedItemIds);
+
+        if (targetItemIds.length === 0) {
+            Modal.warning({
+                title: 'Chưa chọn hạng mục',
+                content: 'Vui lòng tick chọn ít nhất một hạng mục.',
+            });
+            return;
+        }
+
+        try {
+            setEmployeeLoading(true);
+
+            const participants = await loadParticipants();
+            setParticipantEmployees(participants);
+
+            const commonIds = getCommonSelectedEmployeeIds(targetItemIds);
+            const validCommonIds = uniqueIds(commonIds)
+                .filter(employeeId =>
+                    participants.some(employee =>
+                        isSameId(employee.idEmployee, employeeId)
+                    )
+                )
+                .slice(0, MAX_PARTICIPANTS_PER_ITEM);
+
+            setEmployeeModalMode('ALL');
+            setEmployeeModalItemId(null);
+            setEmployeeModalTargetItemIds(targetItemIds);
+            setEmployeeModalSelectedIds(validCommonIds);
+            setEmployeeModalOpen(true);
+        } catch (error) {
+            console.error('[Execution Plans] Load participants error:', error);
+            message.error('Không thể tải danh sách nhân viên.');
+        } finally {
+            setEmployeeLoading(false);
+        }
+    };
 
     // =======================================================
-    // TABLE COLUMNS
+    // APPLY EMPLOYEES
     // =======================================================
+    const handleApplyEmployee = () => {
+        const employeeIds = uniqueIds(employeeModalSelectedIds).slice(
+            0,
+            MAX_PARTICIPANTS_PER_ITEM
+        );
 
-    const columns = [
+        if (employeeIds.length > MAX_PARTICIPANTS_PER_ITEM) {
+            Modal.warning({
+                title: 'Vượt quá số lượng cho phép',
+                content: `Mỗi hạng mục chỉ được chọn tối đa ${MAX_PARTICIPANTS_PER_ITEM} nhân viên.`,
+            });
+            return;
+        }
 
-        // {
-        //     title:
-        //         'Mã hạng mục',
+        const targetItemIds = uniqueIds(employeeModalTargetItemIds);
 
-        //     dataIndex:
-        //         'itemCode',
+        if (targetItemIds.length === 0) {
+            message.warning('Không xác định được hạng mục cần áp dụng.');
+            return;
+        }
 
-        //     key:
-        //         'itemCode',
+        setItemParticipants(previous => {
+            const next = { ...previous };
 
-        //     width:
-        //         150,
+            targetItemIds.forEach(itemId => {
+                next[itemId] = [...employeeIds];
+            });
 
-        //     render:
-        //         value =>
-        //             value ||
-        //             '-',
+            return next;
+        });
 
-        // },
+        setEmployeeModalOpen(false);
+        message.success('Đã cập nhật danh sách nhân viên.');
+    };
 
+    // =======================================================
+    // COPY EMPLOYEES
+    // =======================================================
+    const handleCopyEmployees = (itemId) => {
+        const employeeIds = uniqueIds(itemParticipants[itemId] || []).slice(
+            0,
+            MAX_PARTICIPANTS_PER_ITEM
+        );
 
-        {
-            title:
-                'Tên hạng mục',
+        if (employeeIds.length === 0) {
+            message.warning('Hạng mục này chưa được phân công nhân viên.');
+            return;
+        }
 
-            dataIndex:
-                'itemName',
+        setCopiedEmployeeIds(employeeIds);
+        setCopiedFromItemId(String(itemId));
+        message.success(`Đã copy ${employeeIds.length} nhân viên.`);
+    };
 
-            key:
-                'itemName',
+    // =======================================================
+    // PASTE EMPLOYEES
+    // =======================================================
+    const handlePasteEmployees = (targetItemId = null) => {
+        if (copiedEmployeeIds.length === 0) {
+            message.warning('Chưa có dữ liệu nhân viên để paste.');
+            return;
+        }
 
-            width:
-                200,
+        const targetItemIds = targetItemId
+            ? [String(targetItemId)]
+            : uniqueIds(selectedItemIds);
 
-            fixed:
-                'left',
+        if (targetItemIds.length === 0) {
+            message.warning('Chưa chọn hạng mục nào để paste.');
+            return;
+        }
 
-            render:
-                value =>
-                    value ||
-                    '-',
+        const employeeIdsToPaste = copiedEmployeeIds.slice(
+            0,
+            MAX_PARTICIPANTS_PER_ITEM
+        );
 
+        setItemParticipants(previous => {
+            const next = { ...previous };
+
+            targetItemIds.forEach(itemId => {
+                next[itemId] = [...employeeIdsToPaste];
+            });
+
+            return next;
+        });
+
+        message.success('Đã paste danh sách nhân viên.');
+    }
+    // =======================================================
+    // REMOVE PARTICIPANT
+    // =======================================================
+    const removeParticipant = (itemId, employeeId) => {
+        setItemParticipants(previous => ({
+            ...previous,
+            [itemId]: (previous[itemId] || []).filter(
+                id => !isSameId(id, employeeId)
+            ),
+        }));
+    };
+
+    // =======================================================
+    // FIND EMPLOYEE
+    // =======================================================
+    const findEmployeeById = (employeeId) => {
+        return (
+            participantEmployees.find(employee =>
+                isSameId(employee.idEmployee, employeeId)
+            ) ||
+            projectEmployees.find(employee =>
+                isSameId(employee.idEmployee, employeeId)
+            )
+        );
+    };
+
+    // =======================================================
+    // TABLE ROW SELECTION
+    // =======================================================
+    const rowSelection = {
+        selectedRowKeys: selectedItemIds,
+        onChange: (selectedKeys) => {
+            setSelectedItemIds(uniqueIds(selectedKeys));
         },
-
-
-        // {
-        //     title:
-        //         'Mã BOQ',
-
-        //     dataIndex:
-        //         'boqCode',
-
-        //     key:
-        //         'boqCode',
-
-        //     width:
-        //         140,
-
-        // },
-
-
-        // {
-        //     title:
-        //         'Line BOQ',
-
-        //     dataIndex:
-        //         'boqLine',
-
-        //     key:
-        //         'boqLine',
-
-        //     width:
-        //         140,
-
-        // },
-
-
-        // {
-        //     title:
-        //         'Loại BOQ',
-
-        //     dataIndex:
-        //         'boqCategory',
-
-        //     key:
-        //         'boqCategory',
-
-        //     width:
-        //         140,
-
-        // },
-
-
-        // {
-        //     title:
-        //         'Mã nhà máy',
-
-        //     dataIndex:
-        //         'plantCode',
-
-        //     key:
-        //         'plantCode',
-
-        //     width:
-        //         100,
-
-        // },
-
-
-        // {
-        //     title:
-        //         'Nhóm sản phẩm',
-
-        //     dataIndex:
-        //         'productGroup',
-
-        //     key:
-        //         'productGroup',
-
-        //     width:
-        //         200,
-
-        // },
-
-
-        // ===================================================
-        // PARTICIPANTS
-        // ===================================================
-
-        {
-            title:
-                'Nhân viên thực hiện',
-
-            key:
-                'participants',
-
-            width:
-                350,
-
-            // fixed:
-            //     'right',
-
-            render:
-                (
-                    _,
-                    record
-                ) => {
-
-                    const employeeIds =
-                        itemParticipants[
-                        record.id
-                        ] ||
-                        [];
-
-
-                    if (
-                        employeeIds.length === 0
-                    ) {
-
-                        return (
-
-                            <Typography.Text
-                                type="secondary"
-                            >
-
-                                Chưa chọn nhân viên
-
-                            </Typography.Text>
-
-                        );
-
-                    }
-
-
-                    return (
-
-                        <Space
-                            wrap
-                            size={[
-                                4,
-                                4,
-                            ]}
-                        >
-
-                            {
-                                employeeIds.map(
-                                    employeeId => {
-
-                                        const employee =
-                                            findEmployeeById(
-                                                employeeId
-                                            );
-
-
-                                        return (
-
-                                            <Tag
-                                                key={
-                                                    String(
-                                                        employeeId
-                                                    )
-                                                }
-
-                                                closable
-
-                                                onClose={
-                                                    () =>
-                                                        removeParticipant(
-                                                            record.id,
-                                                            employeeId
-                                                        )
-                                                }
-                                            >
-
-                                                {
-                                                    employee
-
-                                                        ?
-
-                                                        getEmployeeName(
-                                                            employee
-                                                        )
-
-                                                        :
-
-                                                        `#${employeeId}`
-                                                }
-
-                                            </Tag>
-
-                                        );
-
-                                    }
-                                )
-                            }
-
-                        </Space>
-
-                    );
-
-                },
-
-        },
-
-
-        // ===================================================
-        // ACTION
-        // ===================================================
-
-        {
-            title:
-                '',
-
-            key:
-                'action',
-
-            fixed:
-                'right',
-
-            width:
-                50,
-
-            render:
-                (
-                    _,
-                    record
-                ) => {
-
-                    const isSelected =
-                        selectedItemIds.some(
-                            itemId =>
-                                isSameId(
-                                    itemId,
-                                    record.id
-                                )
-                        );
-
-
-                    if (
-                        !isSelected
-                    ) {
-
-                        return null;
-
-                    }
-
-
-                    const canPaste =
-                        copiedEmployeeIds.length > 0 &&
-
-                        !isSameId(
-                            copiedFromItemId,
-                            record.id
-                        );
-
-
-                    return (
-
-                        <Flex align='center' justify='center' vertical>
-
-                            <Tooltip
-                                title="Nhân viên"
-                            >
-
-                                <Button
-                                    type="text"
-
-                                    icon={
-                                        <TeamOutlined />
-                                    }
-
-                                    onClick={
-                                        () =>
-                                            openEmployeeModal(
-                                                record.id
-                                            )
-                                    }
-
-                                />
-
-                            </Tooltip>
-
-
-                            <Tooltip
-                                title="Copy nhân viên"
-                            >
-
-                                <Button
-                                    type="text"
-
-                                    icon={
-                                        <CopyOutlined />
-                                    }
-
-                                    onClick={
-                                        () =>
-                                            handleCopyEmployees(
-                                                record.id
-                                            )
-                                    }
-
-                                />
-
-                            </Tooltip>
-
-
-                            {
-                                canPaste
-
-                                    ?
-
-                                    (
-
-                                        <Tooltip
-                                            title="Paste nhân viên"
-                                        >
-
-                                            <Button
-                                                type="text"
-
-                                                icon={
-                                                    <SnippetsOutlined />
-                                                }
-
-                                                onClick={
-                                                    () =>
-                                                        handlePasteEmployees(
-                                                            record.id
-                                                        )
-                                                }
-
-                                            />
-
-                                        </Tooltip>
-
-                                    )
-
-                                    :
-
-                                    null
-                            }
-
-                            {/* DELETE ITEM */}
-                            <Tooltip
-                                title="Xoá hạng mục"
-                            >
-                                <Button
-                                    type="text"
-                                    danger
-                                    icon={
-                                        <DeleteOutlined style={{ color: 'red' }} />
-                                    }
-                                    onClick={
-                                        () =>
-                                            handleRemoveItem(
-                                                record.id
-                                            )
-                                    }
-                                />
-                            </Tooltip>
-
-                        </Flex>
-
-                    );
-
-                },
-
-        },
-
-    ];
-
+    };
 
     // =======================================================
     // VALIDATE ITEMS
     // =======================================================
-
-    const validateItems =
-        () => {
-
-            if (
-                selectedItemIds.length === 0
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Chưa chọn hạng mục',
-
-                    content:
-                        'Vui lòng tick chọn ít nhất một hạng mục để cập nhật kế hoạch.',
-
-                });
-
-                return false;
-
-            }
-
-
-            const missingItems =
-                selectedItemIds.filter(
-                    itemId =>
-
-                        !(
-                            itemParticipants[
-                            itemId
-                            ] ||
-
-                            []
-                        ).length
-
-                );
-
-
-            if (
-                missingItems.length > 0
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Chưa chọn nhân viên thực hiện',
-
-                    content:
-                        `Có ${missingItems.length} hạng mục chưa được chọn nhân viên thực hiện. Vui lòng kiểm tra lại.`,
-
-                });
-
-                return false;
-
-            }
-
-
-            const overLimit =
-                selectedItemIds.filter(
-                    itemId =>
-
-                        (
-                            itemParticipants[
-                            itemId
-                            ] ||
-
-                            []
-                        ).length >
-                        MAX_PARTICIPANTS_PER_ITEM
-
-                );
-
-
-            if (
-                overLimit.length > 0
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Số lượng nhân viên không hợp lệ',
-
-                    content:
-                        `Mỗi hạng mục chỉ được chọn tối đa ${MAX_PARTICIPANTS_PER_ITEM} nhân viên.`,
-
-                });
-
-                return false;
-
-            }
-
-
-            return true;
-
-        };
-
-
-    // =======================================================
-    // UPDATE RECORD
-    // =======================================================
-
-    const updateRecord = async (
-        collection,
-        recordId,
-        data
-    ) => {
-
-        if (
-            recordId === null ||
-            recordId === undefined ||
-            recordId === ''
-        ) {
-
-            throw new Error(
-                `Không tìm thấy ID record cần cập nhật của collection ${collection}.`
-            );
-
+    const validateItems = () => {
+        if (selectedItemIds.length === 0) {
+            Modal.warning({
+                title: 'Chưa chọn hạng mục',
+                content: 'Vui lòng chọn ít nhất một hạng mục thực hiện.',
+            });
+            return false;
         }
 
-        const response =
-            await ctx.request({
-
-                url:
-                    `${collection}:update?filterByTk=${recordId}`,
-
-                method:
-                    'post',
-
-                data,
-
-            });
-
-        return (
-            response?.data?.data ||
-            response?.data
-        );
-
-    };
-
-
-    // =======================================================
-    // CREATE RECORD
-    // =======================================================
-
-    const createRecord =
-        async (
-            collection,
-            data
-        ) => {
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${collection}:create`,
-
-                    method:
-                        'post',
-
-                    data,
-
-                });
-
-
-            return (
-
-                response?.data?.data ||
-
-                response?.data
-
+        for (const itemId of selectedItemIds) {
+            const masterData = masterDataItems.find(item =>
+                isSameId(item.id, itemId)
             );
 
-        };
+            const employeeIds = uniqueIds(itemParticipants[itemId] || []);
 
-
-    // =======================================================
-    // DELETE RECORD
-    // =======================================================
-
-    const deleteRecord =
-        async (
-            collection,
-            id
-        ) => {
-
-            if (
-                !id
-            ) {
-
-                return;
-
+            if (employeeIds.length === 0) {
+                Modal.warning({
+                    title: 'Chưa phân công nhân viên',
+                    content: `Hạng mục "${masterData?.itemName || '#' + itemId}" chưa được chọn nhân viên thực hiện.`,
+                });
+                return false;
             }
+        }
 
+        return true;
+    };
 
-            await ctx.request({
-                url: `${collection}:destroy?filterByTk=${id}`,
-                method: 'post',
+    // =======================================================
+    // API REQUEST HELPERS
+    // =======================================================
+    const updateExecutionPlan = async (data) => {
+        const response = await ctx.request({
+            url: `${EXECUTION_PLAN_COLLECTION}:update?filterByTk=${data.filterByTk}`,
+            method: 'post',
+            data,
+        });
+
+        return response?.data?.data || response?.data;
+    };
+
+    const createAssignee = async (data) => {
+        const response = await ctx.request({
+            url: `${EXECUTION_PLAN_ASSIGNEE_COLLECTION}:create`,
+            method: 'post',
+            data,
+        });
+
+        return response?.data?.data || response?.data;
+    };
+
+    const createExecutionPlanItem = async (data) => {
+        const response = await ctx.request({
+            url: `${EXECUTION_PLAN_ITEM_COLLECTION}:create`,
+            method: 'post',
+            data,
+        });
+
+        return response?.data?.data || response?.data;
+    };
+
+    const createParticipant = async (data) => {
+        const response = await ctx.request({
+            url: `${EXECUTION_PLAN_PARTICIPANT_COLLECTION}:create`,
+            method: 'post',
+            data,
+        });
+
+        return response?.data?.data || response?.data;
+    };
+
+    const deleteRecord = async (collection, id) => {
+        if (!id) return;
+        await ctx.request({
+            url: `${collection}:destroy?filterByTk=${id}`,
+            method: 'post',
+        });
+    };
+
+    // =======================================================
+    // LOAD DECLARATION STRUCTURES
+    // =======================================================
+    const loadDeclarationStructures = async () => {
+        try {
+            const response = await ctx.request({
+                url: `${DECLARATION_STRUCTURE_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: 1000,
+                    fields: [
+                        'id',
+                        'name',
+                        'workerCount',
+                        'helperCount',
+                        'workerPercent',
+                        'helperPercent',
+                    ],
+                },
             });
-
-        };
-
+            return getResponseData(response);
+        } catch (error) {
+            console.error('[Declaration Structure] Load error:', error);
+            return [];
+        }
+    };
 
     // =======================================================
-    // HANDLE SUBMIT
+    // HANDLE SUBMIT (UPDATE PLAN)
     // =======================================================
-
-    const handleSubmit =
-        async (
-            values
-        ) => {
-
-            if (
-                !selectedProjectId
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Thiếu thông tin',
-
-                    content:
-                        'Không xác định được dự án.',
-
-                });
-
-                return;
-
-            }
-
-
-            if (
-                !selectedAreaId
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Thiếu thông tin',
-
-                    content:
-                        'Vui lòng chọn khu vực.',
-
-                });
-
-                return;
-
-            }
-
-
-            if (
-                !values.startDate ||
-                !values.endDate
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Thiếu thông tin',
-
-                    content:
-                        'Vui lòng chọn ngày bắt đầu và ngày kết thúc.',
-
-                });
-
-                return;
-
-            }
-
-
-            if (
-                values.endDate.isBefore(
-                    values.startDate,
-                    'day'
-                )
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Ngày không hợp lệ',
-
-                    content:
-                        'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.',
-
-                });
-
-                return;
-
-            }
-
-
-            const selectedAssignees =
-                uniqueIds(
-                    assigneeIds
-                );
-
-
-            if (
-                selectedAssignees.length === 0
-            ) {
-
-                Modal.warning({
-
-                    title:
-                        'Chưa chọn đội trưởng',
-
-                    content:
-                        'Vui lòng chọn ít nhất một đội trưởng.',
-
-                });
-
-                return;
-
-            }
-
-
-            if (
-                !validateItems()
-            ) {
-
-                return;
-
-            }
-
-
-            Modal.confirm({
-
-                title:
-                    'Xác nhận cập nhật kế hoạch',
-
-                content:
-                    `Bạn có chắc muốn cập nhật kế hoạch gồm ${selectedItemIds.length} hạng mục?`,
-
-                okText:
-                    'Xác nhận',
-
-                cancelText:
-                    'Huỷ',
-
-                onOk:
-                    async () => {
-
-                        await updatePlanProcess(
-                            values,
-                            selectedAssignees
-                        );
-
-                    },
-
+    const handleSubmit = async (values) => {
+        if (!selectedProjectId) {
+            Modal.warning({
+                title: 'Thiếu thông tin',
+                content: 'Vui lòng chọn dự án.',
             });
+            return;
+        }
 
-        };
+        if (!selectedAreaId) {
+            Modal.warning({
+                title: 'Thiếu thông tin',
+                content: 'Vui lòng chọn khu vực.',
+            });
+            return;
+        }
 
+        if (!selectedParentItem) {
+            Modal.warning({
+                title: 'Thiếu thông tin',
+                content: 'Vui lòng chọn hạng mục chính.',
+            });
+            return;
+        }
+
+        if (!values.startDate || !values.endDate) {
+            Modal.warning({
+                title: 'Thiếu thông tin',
+                content: 'Vui lòng chọn ngày bắt đầu và ngày kết thúc.',
+            });
+            return;
+        }
+
+        if (values.endDate.isBefore(values.startDate, 'day')) {
+            Modal.warning({
+                title: 'Ngày không hợp lệ',
+                content: 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.',
+            });
+            return;
+        }
+
+        const selectedAssignees = uniqueIds(assigneeIds);
+
+        if (selectedAssignees.length === 0) {
+            Modal.warning({
+                title: 'Chưa chọn đội trưởng',
+                content: 'Vui lòng chọn ít nhất một đội trưởng.',
+            });
+            return;
+        }
+
+        if (!validateItems()) {
+            return;
+        }
+
+        Modal.confirm({
+            title: 'Xác nhận cập nhật kế hoạch',
+            content: `Bạn có chắc muốn cập nhật kế hoạch gồm ${selectedItemIds.length} hạng mục?`,
+            okText: 'Xác nhận',
+            cancelText: 'Huỷ',
+            onOk: async () => {
+                await updatePlanProcess(values, selectedAssignees);
+            },
+        });
+    };
 
     // =======================================================
     // UPDATE PLAN PROCESS
     // =======================================================
-
-    const updatePlanProcess =
-        async (
-            values,
-            selectedAssignees
-        ) => {
-
-            const originalPlan =
-                existingPlan;
-
-
-            const originalAssignees =
-                existingAssignees;
-
-
-            const originalPlanItems =
-                existingPlanItems;
-
-
-            const originalParticipants =
-                existingParticipants;
-
-
-            const originalSelectedItemIds =
-                uniqueIds(
-                    originalPlanItems.map(
-                        item =>
-                            item.idMasterDataApp
-                    )
-                );
-
-
-            const currentSelectedItemIds =
-                uniqueIds(
-                    selectedItemIds
-                );
-
-
-            const deletedItemRecords =
-                originalPlanItems.filter(
-                    item =>
-
-                        !currentSelectedItemIds.includes(
-                            normalizeId(
-                                item.idMasterDataApp
-                            )
-                        )
-                );
-
-
-            const keptItemRecords =
-                originalPlanItems.filter(
-                    item =>
-
-                        currentSelectedItemIds.includes(
-                            normalizeId(
-                                item.idMasterDataApp
-                            )
-                        )
-                );
-
-
-            const newItemIds =
-                currentSelectedItemIds.filter(
-                    itemId =>
-
-                        !originalSelectedItemIds.includes(
-                            itemId
-                        )
-                );
-
-
-            const createdAssigneeRecords =
-                [];
-
-
-            const deletedAssigneeRecords =
-                [];
-
-
-            const createdItemRecords =
-                [];
-
-
-            const createdParticipantRecords =
-                [];
-
-
-            const deletedParticipantRecords =
-                [];
-
-
-            const deletedItemParticipantRecords =
-                [];
-
-
-            try {
-
-                setLoading(true);
-
-
-                await updateRecord(
-
-                    EXECUTION_PLAN_COLLECTION,
-
-                    EXECUTION_PLAN_ID,
-
-                    {
-
-                        idArea:
-                            selectedAreaId,
-
-                        startDate:
-                            values.startDate.format(
-                                'YYYY-MM-DD'
-                            ),
-
-                        endDate:
-                            values.endDate.format(
-                                'YYYY-MM-DD'
-                            ),
-
-                    }
-
-                );
-
-
-                for (
-                    const record
-                    of originalAssignees
-                ) {
-
-                    await deleteRecord(
-
-                        EXECUTION_PLAN_ASSIGNEE_COLLECTION,
-
-                        record.id
-
-                    );
-
-
-                    deletedAssigneeRecords.push(
-                        record
-                    );
-
-                }
-
-
-                for (
-                    const employeeId
-                    of selectedAssignees
-                ) {
-
-                    const assigneeRecord =
-                        projectEmployees.find(
-                            item =>
-
-                                isSameId(
-                                    item.idEmployee,
-                                    employeeId
-                                )
-
-                        );
-
-
-                    if (
-                        !assigneeRecord
-                    ) {
-
-                        throw new Error(
-                            `Không tìm thấy nhân viên được chỉ định #${employeeId}.`
-                        );
-
-                    }
-
-
-                    const created =
-                        await createRecord(
-
-                            EXECUTION_PLAN_ASSIGNEE_COLLECTION,
-
-                            {
-
-                                idEmployee:
-                                    employeeId,
-
-                                idExecutionPlan:
-                                    EXECUTION_PLAN_ID,
-
-                            }
-
-                        );
-
-
-                    createdAssigneeRecords.push(
-                        created
-                    );
-
-                }
-
-
-                for (
-                    const itemRecord
-                    of deletedItemRecords
-                ) {
-
-                    const participantRecords =
-                        originalParticipants.filter(
-                            participant =>
-
-                                isSameId(
-                                    participant.idExecutionPlanItem,
-                                    itemRecord.id
-                                )
-
-                        );
-
-
-                    for (
-                        const participant
-                        of participantRecords
-                    ) {
-
-                        await deleteRecord(
-
-                            EXECUTION_PLAN_PARTICIPANT_COLLECTION,
-
-                            participant.id
-
-                        );
-
-
-                        deletedItemParticipantRecords.push(
-                            participant
-                        );
-
-                    }
-
-                }
-
-
-                for (
-                    const itemRecord
-                    of deletedItemRecords
-                ) {
-
-                    await deleteRecord(
-
-                        EXECUTION_PLAN_ITEM_COLLECTION,
-
-                        itemRecord.id
-
-                    );
-
-
-                    deletedItemRecords.forEach(
-                        () => { }
-                    );
-
-                }
-
-
-                for (
-                    const itemId
-                    of newItemIds
-                ) {
-
-                    const masterData =
-                        masterDataItems.find(
-                            item =>
-
-                                isSameId(
-                                    item.id,
-                                    itemId
-                                )
-
-                        );
-
-
-                    if (
-                        !masterData
-                    ) {
-
-                        throw new Error(
-                            `Không tìm thấy hạng mục #${itemId}.`
-                        );
-
-                    }
-
-
-                    const createdItem =
-                        await createRecord(
-
-                            EXECUTION_PLAN_ITEM_COLLECTION,
-
-                            {
-
-                                idMasterDataApp:
-                                    masterData.id,
-
-                                idExecutionPlan:
-                                    EXECUTION_PLAN_ID,
-
-                                plannedQuantity:
-                                    masterData.quantity,
-
-                            }
-
-                        );
-
-
-                    const createdItemId =
-                        createdItem?.id;
-
-
-                    if (
-                        !createdItemId
-                    ) {
-
-                        throw new Error(
-                            `Không thể tạo hạng mục "${masterData.itemName}".`
-                        );
-
-                    }
-
-
-                    createdItemRecords.push(
-                        createdItem
-                    );
-
-
-                    const employeeIds =
-                        uniqueIds(
-                            itemParticipants[
-                            itemId
-                            ] ||
-                            []
-                        )
-                            .slice(
-                                0,
-                                MAX_PARTICIPANTS_PER_ITEM
-                            );
-
-
-                    for (
-                        const employeeId
-                        of employeeIds
-                    ) {
-
-                        const createdParticipant =
-                            await createRecord(
-
-                                EXECUTION_PLAN_PARTICIPANT_COLLECTION,
-
-                                {
-
-                                    idEmployee:
-                                        employeeId,
-
-                                    idExecutionPlanItem:
-                                        createdItemId,
-
-                                }
-
-                            );
-
-
-                        createdParticipantRecords.push(
-                            createdParticipant
-                        );
-
-                    }
-
-                }
-
-
-                for (
-                    const itemRecord
-                    of keptItemRecords
-                ) {
-
-                    const masterDataId =
-                        normalizeId(
-                            itemRecord.idMasterDataApp
-                        );
-
-
-                    const desiredEmployeeIds =
-                        uniqueIds(
-                            itemParticipants[
-                            masterDataId
-                            ] ||
-                            []
-                        )
-                            .slice(
-                                0,
-                                MAX_PARTICIPANTS_PER_ITEM
-                            );
-
-
-                    const oldParticipantRecords =
-                        originalParticipants.filter(
-                            participant =>
-
-                                isSameId(
-                                    participant.idExecutionPlanItem,
-                                    itemRecord.id
-                                )
-
-                        );
-
-
-                    for (
-                        const participant
-                        of oldParticipantRecords
-                    ) {
-
-                        await deleteRecord(
-
-                            EXECUTION_PLAN_PARTICIPANT_COLLECTION,
-
-                            participant.id
-
-                        );
-
-
-                        deletedParticipantRecords.push(
-                            participant
-                        );
-
-                    }
-
-
-                    for (
-                        const employeeId
-                        of desiredEmployeeIds
-                    ) {
-
-                        const createdParticipant =
-                            await createRecord(
-
-                                EXECUTION_PLAN_PARTICIPANT_COLLECTION,
-
-                                {
-
-                                    idEmployee:
-                                        employeeId,
-
-                                    idExecutionPlanItem:
-                                        itemRecord.id,
-
-                                }
-
-                            );
-
-
-                        createdParticipantRecords.push(
-                            createdParticipant
-                        );
-
-                    }
-
-                }
-
-
-                message.success(
-                    'Cập nhật kế hoạch thành công.'
-                );
-
-
-                setTimeout(
-                    () => {
-
-                        if (
-
-                            ctx.view &&
-
-                            typeof ctx.view.close ===
-                            'function'
-
-                        ) {
-
-                            ctx.view.close();
-
-                        }
-
-                    },
-                    500
-                );
-
-            } catch (
-            error
-            ) {
-
-                console.error(
-                    '[Execution Plans] Update error:',
-                    error
-                );
-
-
-                for (
-                    const record
-                    of [
-                        ...createdParticipantRecords,
-                    ].reverse()
-                ) {
-
+    const updatePlanProcess = async (values, selectedAssignees) => {
+        let currentPlanId = executionPlanId;
+        if (!currentPlanId) {
+            currentPlanId = await getExecutionPlanRecordId();
+        }
+
+        const createdItems = [];
+        const createdAssignees = [];
+        const createdParticipants = [];
+
+        try {
+            setLoading(true);
+
+            // 1. UPDATE EXECUTION PLAN RECORD
+            await updateExecutionPlan({
+                filterByTk: currentPlanId,
+                idProject: selectedProjectId,
+                idArea: selectedAreaId,
+                idBoqAreaMapping: Number(selectedParentItem),
+                startDate: values.startDate.format('YYYY-MM-DD'),
+                endDate: values.endDate.format('YYYY-MM-DD'),
+            });
+
+            // 2. DELETE OLD ASSIGNEES & RE-CREATE
+            for (const record of existingAssignees) {
+                if (record?.id) {
                     try {
-
-                        await deleteRecord(
-
-                            EXECUTION_PLAN_PARTICIPANT_COLLECTION,
-
-                            record?.id
-
-                        );
-
-                    } catch (
-                    rollbackError
-                    ) {
-
-                        console.error(
-                            'Rollback participant error:',
-                            rollbackError
-                        );
-
+                        await deleteRecord(EXECUTION_PLAN_ASSIGNEE_COLLECTION, record.id);
+                    } catch (e) {
+                        console.warn('Delete assignee error:', e);
                     }
-
                 }
-
-
-                for (
-                    const record
-                    of [
-                        ...createdItemRecords,
-                    ].reverse()
-                ) {
-
-                    try {
-
-                        await deleteRecord(
-
-                            EXECUTION_PLAN_ITEM_COLLECTION,
-
-                            record?.id
-
-                        );
-
-                    } catch (
-                    rollbackError
-                    ) {
-
-                        console.error(
-                            'Rollback item error:',
-                            rollbackError
-                        );
-
-                    }
-
-                }
-
-
-                for (
-                    const record
-                    of [
-                        ...deletedItemParticipantRecords,
-                    ].reverse()
-                ) {
-
-                    try {
-
-                        await createRecord(
-
-                            EXECUTION_PLAN_PARTICIPANT_COLLECTION,
-
-                            {
-
-                                idEmployee:
-                                    record.idEmployee,
-
-                                idExecutionPlanItem:
-                                    record.idExecutionPlanItem,
-
-                            }
-
-                        );
-
-                    } catch (
-                    rollbackError
-                    ) {
-
-                        console.error(
-                            'Rollback deleted item participant error:',
-                            rollbackError
-                        );
-
-                    }
-
-                }
-
-
-                for (
-                    const record
-                    of [
-                        ...deletedAssigneeRecords,
-                    ]
-                ) {
-
-                    try {
-
-                        await createRecord(
-
-                            EXECUTION_PLAN_ASSIGNEE_COLLECTION,
-
-                            {
-
-                                idEmployee:
-                                    record.idEmployee,
-
-                                idExecutionPlan:
-                                    EXECUTION_PLAN_ID,
-
-                            }
-
-                        );
-
-                    } catch (
-                    rollbackError
-                    ) {
-
-                        console.error(
-                            'Rollback assignee error:',
-                            rollbackError
-                        );
-
-                    }
-
-                }
-
-
-                if (
-                    originalPlan
-                ) {
-
-                    try {
-
-                        await updateRecord(
-
-                            EXECUTION_PLAN_COLLECTION,
-
-                            EXECUTION_PLAN_ID,
-
-                            {
-
-                                idArea:
-                                    originalPlan.idArea,
-
-                                startDate:
-                                    originalPlan.startDate,
-
-                                endDate:
-                                    originalPlan.endDate,
-
-                            }
-
-                        );
-
-                    } catch (
-                    rollbackError
-                    ) {
-
-                        console.error(
-                            'Rollback execution plan error:',
-                            rollbackError
-                        );
-
-                    }
-
-                }
-
-
-                try {
-
-                    await loadExistingAssignees(
-                        EXECUTION_PLAN_ID
-                    );
-
-
-                    await loadExistingPlanItems(
-                        EXECUTION_PLAN_ID
-                    );
-
-                } catch (
-                reloadError
-                ) {
-
-                    console.error(
-                        'Reload after rollback error:',
-                        reloadError
-                    );
-
-                }
-
-
-                message.error(
-
-                    error?.message ||
-
-                    'Cập nhật kế hoạch thất bại.'
-
-                );
-
-            } finally {
-
-                setLoading(false);
-
             }
 
-        };
+            for (const employeeId of selectedAssignees) {
+                const created = await createAssignee({
+                    idEmployee: employeeId,
+                    idExecutionPlan: Number(currentPlanId),
+                });
+                createdAssignees.push(created);
+            }
 
+            // 3. DELETE OLD PARTICIPANTS
+            for (const record of existingParticipants) {
+                if (record?.id) {
+                    try {
+                        await deleteRecord(EXECUTION_PLAN_PARTICIPANT_COLLECTION, record.id);
+                    } catch (e) {
+                        console.warn('Delete participant error:', e);
+                    }
+                }
+            }
 
-    // =======================================================
-    // DATE
-    // =======================================================
+            // 4. DELETE OLD PLAN ITEMS
+            for (const record of existingPlanItems) {
+                if (record?.id) {
+                    try {
+                        await deleteRecord(EXECUTION_PLAN_ITEM_COLLECTION, record.id);
+                    } catch (e) {
+                        console.warn('Delete item error:', e);
+                    }
+                }
+            }
 
-    const disabledStartDate =
-        current => {
+            // 5. LOAD DECLARATION STRUCTURES & PARENT CALCULATION
+            const declarationStructures = await loadDeclarationStructures();
 
-            return (
-                current &&
-                current.isBefore(
-                    dayjs(),
-                    'day'
-                )
+            const selectedParentRecord = parentItems.find(
+                item => isSameId(item.id, selectedParentItem)
             );
 
-        };
+            const areaQuantity = toNumber(selectedParentRecord?.quantity);
+            const parentConsumptionRatePerUnit = toNumber(
+                selectedParentRecord?.consumptionRatePerUnit ||
+                selectedParentRecord?.masterDataApp?.consumptionRatePerUnit
+            );
 
+            const parentActualConsumptionRate = areaQuantity * parentConsumptionRatePerUnit;
+            const parentUnitPrice = toNumber(
+                selectedParentRecord?.unitPrice ||
+                selectedParentRecord?.masterDataApp?.unitPrice
+            );
 
-    const disabledEndDate =
-        current => {
+            const parentTotalAmount = parentUnitPrice * parentActualConsumptionRate;
 
-            const startDate =
-                form.getFieldValue(
-                    'startDate'
-                );
+            // 6. CREATE NEW PLAN ITEMS AND PARTICIPANTS
+            for (const itemId of selectedItemIds) {
+                const masterData = masterDataItems.find(item => isSameId(item.id, itemId));
 
-
-            if (
-                !current
-            ) {
-
-                return false;
-
-            }
-
-
-            if (
-                startDate
-            ) {
-
-                return current.isBefore(
-                    startDate,
-                    'day'
-                );
-
-            }
-
-
-            return false;
-
-        };
-
-
-    // =======================================================
-    // CURRENT MODAL ITEM
-    // =======================================================
-
-    const currentModalItem =
-        useMemo(
-            () =>
-
-                masterDataItems.find(
-                    item =>
-
-                        isSameId(
-                            item.id,
-                            employeeModalItemId
-                        )
-
-                ),
-
-            [
-                masterDataItems,
-                employeeModalItemId,
-            ]
-        );
-
-
-    // =======================================================
-    // MODAL TITLE
-    // =======================================================
-
-    const employeeModalTitle =
-        useMemo(
-            () => {
-
-                if (
-                    employeeModalMode ===
-                    'ALL'
-                ) {
-
-                    return (
-                        `Nhân viên thực hiện - ${employeeModalTargetItemIds.length} hạng mục`
-                    );
-
+                if (!masterData) {
+                    throw new Error(`Không tìm thấy hạng mục #${itemId}.`);
                 }
 
+                const createdItem = await createExecutionPlanItem({
+                    idMasterDataApp: masterData.id,
+                    idExecutionPlan: Number(currentPlanId),
+                    plannedQuantity: masterData.quantity,
+                });
 
-                if (
-                    currentModalItem
-                ) {
+                const executionPlanItemId = createdItem?.id;
 
-                    return (
-
-                        `Nhân viên thực hiện - ${currentModalItem.itemName ||
-                        `Hạng mục #${currentModalItem.id}`
-                        }`
-
-                    );
-
+                if (!executionPlanItemId) {
+                    throw new Error(`Không thể tạo hạng mục "${masterData.itemName}".`);
                 }
 
+                createdItems.push(createdItem);
 
-                return 'Nhân viên thực hiện';
+                // Participants Calculation
+                const weightRatio = toNumber(masterData?.weightRatio);
+                const childActualConsumptionRate = parentActualConsumptionRate * weightRatio;
+                const childTotalAmount = parentTotalAmount * weightRatio;
 
+                const employeeIds = uniqueIds(itemParticipants[itemId] || []).slice(
+                    0,
+                    MAX_PARTICIPANTS_PER_ITEM
+                );
+
+                const employeeCount = employeeIds.length;
+                const workingHours = employeeCount > 0 ? childActualConsumptionRate / employeeCount : 0;
+
+                const selectedEmployees = employeeIds
+                    .map(empId => findEmployeeById(empId))
+                    .filter(Boolean);
+
+                const workerEmployees = selectedEmployees.filter(
+                    emp => getEmployeeSkillLevelId(emp) === WORKER_SKILL_LEVEL_ID
+                );
+
+                const helperEmployees = selectedEmployees.filter(
+                    emp => getEmployeeSkillLevelId(emp) === HELPER_SKILL_LEVEL_ID
+                );
+
+                const workerCount = workerEmployees.length;
+                const helperCount = helperEmployees.length;
+
+                const declarationStructure = findMatchingDeclarationStructure(
+                    declarationStructures,
+                    workerCount,
+                    helperCount
+                );
+
+                let workerActualTotalAmount = 0;
+                let helperActualTotalAmount = 0;
+
+                if (declarationStructure) {
+                    const workerPercent = toNumber(declarationStructure.workerPercent);
+                    const helperPercent = toNumber(declarationStructure.helperPercent);
+                    workerActualTotalAmount = childTotalAmount * workerPercent;
+                    helperActualTotalAmount = childTotalAmount * helperPercent;
+                } else {
+                    const defaultActualTotalAmount = employeeCount > 0 ? childTotalAmount / employeeCount : 0;
+                    workerActualTotalAmount = defaultActualTotalAmount;
+                    helperActualTotalAmount = defaultActualTotalAmount;
+                }
+
+                for (const employeeId of employeeIds) {
+                    const employeeRecord = findEmployeeById(employeeId);
+                    const skillLevelId = getEmployeeSkillLevelId(employeeRecord);
+
+                    let actualTotalAmount = 0;
+
+                    if (skillLevelId === WORKER_SKILL_LEVEL_ID) {
+                        actualTotalAmount = workerActualTotalAmount;
+                    } else if (skillLevelId === HELPER_SKILL_LEVEL_ID) {
+                        actualTotalAmount = helperActualTotalAmount;
+                    } else {
+                        actualTotalAmount = employeeCount > 0 ? childTotalAmount / employeeCount : 0;
+                    }
+
+                    const createdParticipant = await createParticipant({
+                        idEmployee: Number(employeeId),
+                        idExecutionPlanItem: Number(executionPlanItemId),
+                        actualWorkHours: toNumber(workingHours),
+                        actualTotalAmount: toNumber(actualTotalAmount),
+                    });
+
+                    createdParticipants.push(createdParticipant);
+                }
+            }
+
+            message.success('Cập nhật kế hoạch thành công.');
+
+            setTimeout(() => {
+                if (ctx.view && typeof ctx.view.close === 'function') {
+                    ctx.view.close();
+                }
+            }, 500);
+
+        } catch (error) {
+            console.error('[Execution Plans] Update error:', error);
+            message.error(error?.message || 'Có lỗi xảy ra khi cập nhật kế hoạch.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // =======================================================
+    // TABLE COLUMNS (MASTER DATA / CHILD ITEMS)
+    // =======================================================
+    const columns = [
+        {
+            title: 'Tên hạng mục',
+            dataIndex: 'itemName',
+            key: 'itemName',
+            width: 200,
+            fixed: 'left',
+            render: (_, record) => {
+                return (
+                    <Typography.Text>
+                        {`${record.itemName} ${record.itemCode ? `( ${record.itemCode} )` : ''}`}
+                    </Typography.Text>
+                );
             },
+        },
+        {
+            title: 'Công đoạn',
+            dataIndex: 'processType',
+            key: 'processType',
+            width: 80,
+            render: value => value?.name || value?.code || '-',
+        },
+        {
+            title: 'Mã BOQ',
+            dataIndex: 'boqCode',
+            key: 'boqCode',
+            width: 140,
+            render: value => value || '-',
+        },
+        {
+            title: 'Nhân viên thực hiện',
+            key: 'participants',
+            width: 200,
+            fixed: 'right',
+            render: (_, record) => {
+                const employeeIds = itemParticipants[record.id] || [];
+                if (employeeIds.length === 0) {
+                    return (
+                        <Typography.Text type="secondary">
+                            Chưa chọn nhân viên
+                        </Typography.Text>
+                    );
+                }
 
-            [
-                employeeModalMode,
-                employeeModalTargetItemIds,
-                currentModalItem,
-            ]
-        );
+                return (
+                    <Space wrap size={[4, 4]}>
+                        {employeeIds.map(employeeId => {
+                            const employee = findEmployeeById(employeeId);
+                            return (
+                                <Tag
+                                    key={String(employeeId)}
+                                    closable
+                                    onClose={() => removeParticipant(record.id, employeeId)}
+                                >
+                                    {employee ? getEmployeeName(employee) : `#${employeeId}`}
+                                </Tag>
+                            );
+                        })}
+                    </Space>
+                );
+            },
+        },
+        {
+            title: '',
+            key: 'action',
+            fixed: 'right',
+            width: 50,
+            render: (_, record) => {
+                const isSelected = selectedItemIds.some(itemId => isSameId(itemId, record.id));
+                if (!isSelected) return null;
 
+                const canPaste = copiedEmployeeIds.length > 0 && !isSameId(copiedFromItemId, record.id);
+
+                return (
+                    <Flex justify="center" align="center" vertical>
+                        <Tooltip title="Nhân viên">
+                            <Button
+                                type="text"
+                                icon={<TeamOutlined />}
+                                onClick={() => openEmployeeModal(record.id)}
+                            />
+                        </Tooltip>
+
+                        <Tooltip title="Copy nhân viên">
+                            <Button
+                                type="text"
+                                icon={<CopyOutlined />}
+                                onClick={() => handleCopyEmployees(record.id)}
+                            />
+                        </Tooltip>
+
+                        {canPaste && (
+                            <Tooltip title="Paste nhân viên">
+                                <Button
+                                    type="text"
+                                    icon={<SnippetsOutlined />}
+                                    onClick={() => handlePasteEmployees(record.id)}
+                                />
+                            </Tooltip>
+                        )}
+                    </Flex>
+                );
+            },
+        },
+    ];
 
     // =======================================================
-    // INITIAL LOADING SCREEN
+    // TABLE COLUMNS (PARENT ITEMS)
     // =======================================================
+    const parentItemColumns = [
+        {
+            title: 'Hạng mục',
+            dataIndex: 'itemName',
+            key: 'itemName',
+            width: 250,
+            render: value => (
+                <Typography.Text strong>
+                    {value || '-'}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: 'Mã hạng mục',
+            dataIndex: 'itemCode',
+            key: 'itemCode',
+            width: 120,
+            render: value => (
+                <Typography.Text strong>
+                    {value || '-'}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: 'Số lượng lắp đặt',
+            dataIndex: 'quantity',
+            key: 'quantity',
+            width: 150,
+            align: 'right',
+            render: (value, record) => {
+                return (
+                    <Typography.Text>
+                        {`${formatNumber(value)} ${record.unit}`}
+                    </Typography.Text>
+                );
+            },
+        },
+    ];
 
-    if (
-        initialLoading
-    ) {
+    // =======================================================
+    // EMPLOYEE MODAL TABLE COLUMNS
+    // =======================================================
+    const employeeModalColumns = [
+        {
+            title: 'Mã nhân viên',
+            key: 'code',
+            width: 120,
+            render: (_, record) => getEmployeeCode(record),
+        },
+        {
+            title: 'Tên nhân viên',
+            key: 'name',
+            width: 180,
+            render: (_, record) => (
+                <Typography.Text strong>
+                    {getEmployeeName(record)}
+                </Typography.Text>
+            ),
+        },
+        {
+            title: 'Chức danh',
+            key: 'position',
+            width: 150,
+            render: (_, record) => getPositionName(record?.employee || record),
+        },
+        {
+            title: 'Tay nghề',
+            key: 'skillLevel',
+            width: 150,
+            render: (_, record) => getSkillLevelName(record?.employee || record),
+        },
+        {
+            title: 'Đội trưởng trực thuộc',
+            key: 'teamLeader',
+            width: 180,
+            render: (_, record) => {
+                const teamLeader = record?.teamLeader;
+                return teamLeader
+                    ? getEmployeeName(teamLeader)
+                    : '-';
+            },
+        },
+    ];
 
+    // =======================================================
+    // RENDER INITIAL LOADING
+    // =======================================================
+    if (initialLoading) {
         return (
-
-            <div
-                style={{
-
-                    width:
-                        '100%',
-
-                    minHeight:
-                        300,
-
-                    display:
-                        'flex',
-
-                    justifyContent:
-                        'center',
-
-                    alignItems:
-                        'center',
-
-                }}
-            >
-
-                <Spin
-                    size="large"
-                />
-
-            </div>
-
+            <Flex justify="center" align="center" style={{ minHeight: 300 }}>
+                <Spin tip="Đang tải dữ liệu kế hoạch thi công..." />
+            </Flex>
         );
-
     }
 
-
     // =======================================================
-    // RENDER
+    // RENDER MAIN
     // =======================================================
-
     return (
-
-        <div
-            style={{
-                width:
-                    '100%',
-            }}
-        >
-
-            <Spin
-                spinning={
-                    loading
-                }
+        <Spin spinning={loading}>
+            <Form
+                form={form}
+                layout="vertical"
+                onFinish={handleSubmit}
             >
-
-                <Form
-                    form={
-                        form
+                <Card
+                    bordered={false}
+                    actions={
+                        [
+                            <Flex justify="flex-end" style={{ padding: '0 12px' }}>
+                                <Button
+                                    type="primary"
+                                    icon={<SaveOutlined />}
+                                    htmlType="submit"
+                                    loading={loading}
+                                >
+                                    Lưu thay đổi
+                                </Button>
+                            </Flex>
+                        ]
                     }
-
-                    layout="vertical"
-
-                    onFinish={
-                        handleSubmit
-                    }
-
-                    initialValues={{
-
-                        startDate:
-                            dayjs(),
-
-                        endDate:
-                            dayjs(),
-
-                        assigneeIds:
-                            [],
-
-                    }}
                 >
-
                     {/* ================================================= */}
-                    {/* THÔNG TIN KẾ HOẠCH */}
+                    {/* FORM HEADER */}
                     {/* ================================================= */}
 
-
-
-                    {/* ================================================= */}
                     {/* ROW 1 */}
-                    {/* ================================================= */}
-
-                    <Flex
-                        gap={16}
-                        align="center"
-                        wrap
-                    >
-
-                        {/* ============================================= */}
+                    <Flex align="center" gap={16} wrap>
                         {/* PROJECT */}
-                        {/* ============================================= */}
-
                         <Form.Item
                             label="Dự án"
                             name="idProject"
-
-                            rules={[
-                                {
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng chọn dự án.',
-                                },
-                            ]}
-                            style={{
-                                flex: 1
-                            }}
+                            rules={[{ required: true, message: 'Vui lòng chọn dự án.' }]}
+                            style={{ flex: 1 }}
                         >
-
                             <Select
+                                allowClear
                                 showSearch
-
-                                allowClear={false}
-
-                                loading={
-                                    projectLoading
-                                }
-
-                                disabled={
-                                    true
-                                }
-
-                                options={
-                                    projects.map(
-                                        project => ({
-
-                                            value:
-                                                project.id,
-
-                                            label:
-                                                getProjectName(
-                                                    project
-                                                ),
-
-                                        })
-                                    )
-                                }
-
+                                loading={projectLoading}
+                                disabled
+                                options={projectOptions}
                                 optionFilterProp="label"
-
-                                placeholder="Dự án"
-
+                                placeholder="Chọn dự án"
+                                onSearch={handleProjectSearch}
+                                onChange={handleProjectChange}
                             />
-
                         </Form.Item>
 
-
-                        {/* ============================================= */}
-                        {/* AREA */}
-                        {/* ============================================= */}
-
+                        {/* AREA - CHO PHÉP CHỈNH SỬA KHU VỰC */}
                         <Form.Item
                             label="Khu vực"
                             name="idArea"
-
-                            rules={[
-                                {
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng chọn khu vực.',
-                                },
-                            ]}
-                            style={{
-                                flex: 1
-                            }}
+                            rules={[{ required: true, message: 'Vui lòng chọn khu vực.' }]}
+                            style={{ flex: 1 }}
                         >
-
                             <Select
-                                showSearch
                                 allowClear
-
-                                loading={
-                                    areaLoading
-                                }
-
-                                disabled={
-                                    true
-                                }
-
-                                options={
-                                    areas.map(
-                                        area => ({
-
-                                            value:
-                                                area.id,
-
-                                            label:
-                                                area.fullName ||
-                                                `Khu vực #${area.id}`,
-
-                                        })
-                                    )
-                                }
-
+                                showSearch
+                                loading={areaLoading}
+                                disabled
+                                options={areas}
                                 optionFilterProp="label"
-
                                 placeholder="Chọn khu vực"
-
-                                onChange={
-                                    handleAreaChange
-                                }
-
+                                onChange={handleAreaChange}
                             />
-
                         </Form.Item>
-
                     </Flex>
 
-
-                    {/* ================================================= */}
                     {/* ROW 2 */}
-                    {/* ================================================= */}
-
-                    <Flex
-                        gap={16}
-                        align="center"
-                        wrap
-                    >
-
-                        {/* ============================================= */}
-                        {/* ASSIGNEE */}
-                        {/* ============================================= */}
-
+                    <Flex align="center" gap={16} wrap>
+                        {/* ASSIGNEE (ĐỘI TRƯỞNG) */}
                         <Form.Item
                             label="Đội trưởng"
                             name="assigneeIds"
-
-                            rules={[
-                                {
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng chọn đội trưởng.',
-                                },
-                            ]}
-                            style={{
-                                flex: 1
-                            }}
-                        >
-
-                            <Select
-                                mode="multiple"
-
-                                allowClear
-                                showSearch
-
-                                loading={
-                                    employeeLoading
-                                }
-
-                                disabled={
-                                    true
-                                }
-
-                                options={
-                                    assigneeOptions
-                                }
-
-                                optionFilterProp="label"
-
-                                placeholder="Chọn đội trưởng"
-
-                                onChange={
-                                    value => {
-
-                                        setAssigneeIds(
-                                            uniqueIds(
-                                                value
-                                            )
-                                        );
-
-                                    }
-                                }
-
-                            />
-
-                        </Form.Item>
-
-
-                        <Flex
-                            align="center"
-                            gap={16}
-                            wrap
+                            rules={[{ required: true, message: 'Vui lòng chọn đội trưởng.' }]}
                             style={{ flex: 1 }}
                         >
-                            {/* ============================================= */}
-                            {/* START DATE */}
-                            {/* ============================================= */}
+                            <Select
+                                mode="multiple"
+                                allowClear={currentRoleName !== 'pundtdp'}
+                                showSearch
+                                loading={employeeLoading}
+                                disabled={!selectedProjectId || currentRoleName === 'pundtdp'}
+                                options={assigneeOptions}
+                                optionFilterProp="label"
+                                placeholder="Chọn đội trưởng"
+                                onChange={value => {
+                                    if (currentRoleName === 'pundtdp') return;
+                                    setAssigneeIds(uniqueIds(value));
+                                }}
+                            />
+                        </Form.Item>
 
+                        <Flex align="center" gap={16} wrap style={{ flex: 1 }}>
+                            {/* START DATE */}
                             <Form.Item
                                 label="Ngày bắt đầu"
                                 name="startDate"
-
-                                rules={[
-                                    {
-                                        required:
-                                            true,
-
-                                        message:
-                                            'Vui lòng chọn ngày bắt đầu.',
-                                    },
-                                ]}
-
+                                rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu.' }]}
                                 style={{ flex: 1 }}
                             >
-
                                 <DatePicker
-                                    style={{
-                                        width:
-                                            '100%',
-                                    }}
-
                                     format="DD/MM/YYYY"
-
-                                    disabledDate={
-                                        disabledStartDate
-                                    }
-
-                                    onChange={() => {
-
-                                        const startDate =
-                                            form.getFieldValue(
-                                                'startDate'
-                                            );
-
-
-                                        const endDate =
-                                            form.getFieldValue(
-                                                'endDate'
-                                            );
-
-
-                                        if (
-
-                                            startDate &&
-
-                                            endDate &&
-
-                                            endDate.isBefore(
-                                                startDate,
-                                                'day'
-                                            )
-
-                                        ) {
-
-                                            form.setFieldsValue({
-
-                                                endDate:
-                                                    startDate,
-
-                                            });
-
-                                        }
-
-                                    }}
-
+                                    style={{ width: '100%' }}
                                 />
-
                             </Form.Item>
 
-
-                            {/* ============================================= */}
                             {/* END DATE */}
-                            {/* ============================================= */}
-
                             <Form.Item
                                 label="Ngày kết thúc"
                                 name="endDate"
-
-                                rules={[
-                                    {
-                                        required:
-                                            true,
-
-                                        message:
-                                            'Vui lòng chọn ngày kết thúc.',
-                                    },
-
-                                    ({
-                                        getFieldValue,
-                                    }) => ({
-
-                                        validator:
-                                            (
-                                                _,
-                                                value
-                                            ) => {
-
-                                                const startDate =
-                                                    getFieldValue(
-                                                        'startDate'
-                                                    );
-
-
-                                                if (
-                                                    !value ||
-                                                    !startDate
-                                                ) {
-
-                                                    return Promise.resolve();
-
-                                                }
-
-
-                                                if (
-                                                    value.isBefore(
-                                                        startDate,
-                                                        'day'
-                                                    )
-                                                ) {
-
-                                                    return Promise.reject(
-
-                                                        new Error(
-                                                            'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.'
-                                                        )
-
-                                                    );
-
-                                                }
-
-
-                                                return Promise.resolve();
-
-                                            },
-
-                                    }),
-
-                                ]}
+                                rules={[{ required: true, message: 'Vui lòng chọn ngày kết thúc.' }]}
                                 style={{ flex: 1 }}
                             >
-
                                 <DatePicker
-                                    style={{
-                                        width:
-                                            '100%',
-                                    }}
-
                                     format="DD/MM/YYYY"
-
-                                    disabledDate={
-                                        disabledEndDate
-                                    }
-
+                                    style={{ width: '100%' }}
                                 />
-
                             </Form.Item>
                         </Flex>
-
                     </Flex>
 
-
-                    <Divider />
-
-
                     {/* ================================================= */}
-                    {/* HẠNG MỤC */}
+                    {/* HẠNG MỤC CHÍNH (PARENTS) */}
                     {/* ================================================= */}
-
                     <Card
-                        title="Hạng mục thực hiện"
+                        size="small"
+                        title="Danh sách hạng mục chính"
+                        style={{ marginBottom: 16 }}
                         extra={
-                            <Flex
-                                align="center"
-                                gap={4}
-                            >
+                            <Flex style={{ padding: '12px 0' }}>
+                                <Input
+                                    allowClear
+                                    prefix={<SearchOutlined />}
+                                    value={
+                                        typeof parentItemSearchInput === 'object'
+                                            ? parentItemSearchInput.keyword
+                                            : parentItemSearchInput
+                                    }
+                                    placeholder="Nhập mã hoặc tên hạng mục"
+                                    onChange={e =>
+                                        updateParentItemSearch('keyword', e.target.value)
+                                    }
+                                    onKeyDown={handleParentItemSearchKeyDown}
+                                    style={{ width: 350 }}
+                                />
+                            </Flex>
+                        }
+                    >
+                        <Table
+                            rowKey="id"
+                            bordered
+                            size="small"
+                            loading={parentItemLoading}
+                            dataSource={parentItems}
+                            columns={parentItemColumns}
+                            rowSelection={{
+                                type: 'radio',
+                                selectedRowKeys: selectedParentItem ? [selectedParentItem] : [],
+                                onChange: (selectedRowKeys) => {
+                                    const mappingId = selectedRowKeys[0] || null;
+                                    handleParentItemChange(mappingId);
+                                },
+                            }}
+                            onRow={(record) => ({
+                                onClick: () => {
+                                    handleParentItemChange(record.id);
+                                },
+                                style: { cursor: 'pointer' },
+                            })}
+                            pagination={{
+                                current: parentItemPage,
+                                pageSize: parentItemPageSize,
+                                total: parentItemTotal,
+                                showSizeChanger: true,
+                                pageSizeOptions: ['5', '10', '20', '50'],
+                                onChange: (page, pageSize) => {
+                                    if (selectedAreaId) {
+                                        loadParentItems(
+                                            selectedAreaId,
+                                            page,
+                                            pageSize,
+                                            parentItemSearchFilters
+                                        );
+                                    }
+                                },
+                            }}
+                        />
+                    </Card>
 
+                    {/* ================================================= */}
+                    {/* HẠNG MỤC THỰC HIỆN (CON) */}
+                    {/* ================================================= */}
+                    <Card
+                        size="small"
+                        title="Danh sách hạng mục thực hiện"
+                        style={{ marginBottom: 16 }}
+                    >
+                        {/* SEARCH */}
+                        <Flex align="center" justify="space-between" style={{ marginBottom: 16 }}>
+                            <Input
+                                allowClear
+                                placeholder="Mã hạng mục / Tên hạng mục / Mã BOQ / Mã nhà máy"
+                                prefix={<SearchOutlined />}
+                                value={masterDataSearch.keyword}
+                                onChange={handleMasterDataKeywordChange}
+                                onPressEnter={() => handleMasterDataSearch()}
+                                style={{ width: 350 }}
+                            />
+
+                            <Flex align="center" justify="flex-end" gap={8} style={{ padding: '12px 0' }}>
+                                {selectedItemIds.length > 0 ? (
+                                    <Typography.Text strong>
+                                        Đã chọn: {selectedItemIds.length}
+                                    </Typography.Text>
+                                ) : null}
 
                                 <Tooltip
                                     title={
@@ -5320,486 +2652,106 @@ const App = () => {
                                             : 'Vui lòng chọn hạng mục'
                                     }
                                 >
-
                                     <Button
                                         type="primary"
-
-                                        icon={
-                                            <PlusOutlined />
-                                        }
-
-                                        disabled={
-                                            selectedItemIds.length === 0
-                                        }
-
-                                        onClick={
-                                            openEmployeeModalForAll
-                                        }
+                                        icon={<PlusOutlined />}
+                                        disabled={selectedItemIds.length === 0}
+                                        onClick={openEmployeeModalForAll}
                                     >
-
                                         Nhân viên thực hiện
-
                                     </Button>
-
                                 </Tooltip>
-
                             </Flex>
-                        }
-                    >
-                        {/* ================================================= */}
+                        </Flex>
+
                         {/* MASTER DATA TABLE */}
-                        {/* ================================================= */}
-
                         <Table
-
-                            rowKey={
-                                record =>
-                                    String(
-                                        record.id
-                                    )
-                            }
-
-                            loading={
-                                masterDataLoading
-                            }
-
-                            columns={
-                                columns
-                            }
-
-                            dataSource={
-                                masterDataItems
-                            }
-
-                            scroll={{
-                                x:
-                                    400,
-                            }}
-
+                            rowKey={record => String(record.id)}
+                            loading={masterDataLoading}
+                            columns={columns}
+                            dataSource={masterDataItems}
+                            rowSelection={rowSelection}
+                            scroll={{ x: 400 }}
                             pagination={{
-
-                                pageSize:
-                                    5,
-
-                                showSizeChanger:
-                                    true,
-
-                                showTotal:
-                                    total =>
-                                        `Tổng ${total} hạng mục`,
-
+                                pageSize: 5,
+                                showSizeChanger: true,
+                                showTotal: total => `Tổng ${total} hạng mục`,
                             }}
-
                             size="middle"
-
+                            locale={{
+                                emptyText: masterDataLoading ? (
+                                    <Spin />
+                                ) : selectedParentItem ? (
+                                    'Không có hạng thực hiện phù hợp.'
+                                ) : selectedAreaId ? (
+                                    'Vui lòng chọn hạng mục chính.'
+                                ) : (
+                                    'Vui lòng chọn dự án và khu vực.'
+                                ),
+                            }}
                         />
                     </Card>
-
-
-
-
-
-
-                    {/* ================================================= */}
-                    {/* SUBMIT */}
-                    {/* ================================================= */}
-
-                    <Flex align='center' justify='flex-end' style={{ marginTop: 16 }}>
-
-                        <Button
-                            type="primary"
-
-                            htmlType="submit"
-
-                            icon={
-                                <SaveOutlined />
-                            }
-
-                            loading={
-                                loading
-                            }
-                        >
-
-                            Cập nhật
-
-                        </Button>
-
-                    </Flex>
-
-                </Form>
-
-
-                {/* ================================================= */}
-                {/* EMPLOYEE MODAL */}
-                {/* ================================================= */}
-
-                <Modal
-
-                    open={
-                        employeeModalOpen
-                    }
-
-                    title={
-                        employeeModalTitle
-                    }
-
-                    width={
-                        900
-                    }
-
-                    onCancel={
-                        closeEmployeeModal
-                    }
-
-                    footer={[
-
-                        <Button
-                            key="cancel"
-
-                            onClick={
-                                closeEmployeeModal
-                            }
-                        >
-
-                            Huỷ
-
-                        </Button>,
-
-
-                        <Button
-                            key="apply"
-
-                            type="primary"
-
-                            icon={
-                                <CheckOutlined />
-                            }
-
-                            onClick={
-                                handleApplyEmployee
-                            }
-                        >
-
-                            Áp dụng
-
-                        </Button>,
-
-                    ]}
-                >
-
-                    {/* ================================================= */}
-                    {/* MODE INFO */}
-                    {/* ================================================= */}
-
-                    {
-                        employeeModalMode ===
-                            'ALL'
-
-                            ?
-
-                            (
-
-                                <div
-                                    style={{
-
-                                        marginBottom:
-                                            12,
-
-                                        padding:
-                                            '8px 12px',
-
-                                        background:
-                                            '#f0f5ff',
-
-                                        border:
-                                            '1px solid #adc6ff',
-
-                                        borderRadius:
-                                            6,
-
-                                    }}
-                                >
-
-                                    <Typography.Text>
-
-                                        Đang áp dụng cho{' '}
-
-                                        <Typography.Text
-                                            strong
-                                        >
-
-                                            {
-                                                employeeModalTargetItemIds.length
-                                            }
-
-                                        </Typography.Text>
-
-                                        {' '}hạng mục đang được chọn.
-
-                                    </Typography.Text>
-
-                                </div>
-
-                            )
-
-                            :
-
-                            null
-                    }
-
-
-                    {/* ================================================= */}
-                    {/* LIMIT INFO */}
-                    {/* ================================================= */}
-
-                    <div
-                        style={{
-
-                            marginBottom:
-                                12,
-
-                            padding:
-                                '8px 12px',
-
-                            background:
-                                '#fafafa',
-
-                            border:
-                                '1px solid #f0f0f0',
-
-                            borderRadius:
-                                6,
-
-                        }}
-                    >
-
-                        <Typography.Text
-                            type="secondary"
-                        >
-
-                            Đã chọn:{' '}
-
-                            <Typography.Text
-                                strong
-                            >
-
-                                {
-                                    employeeModalSelectedIds.length
-                                }
-
-                            </Typography.Text>
-
-                            {' nhân viên'}
-
+                </Card>
+            </Form>
+
+            {/* ================================================= */}
+            {/* EMPLOYEE MODAL */}
+            {/* ================================================= */}
+            <Modal
+                title={
+                    employeeModalMode === 'ALL'
+                        ? `Phân công nhân viên cho ${employeeModalTargetItemIds.length} hạng mục`
+                        : 'Phân công nhân viên'
+                }
+                open={employeeModalOpen}
+                width={900}
+                onOk={handleApplyEmployee}
+                onCancel={() => setEmployeeModalOpen(false)}
+                okText="Áp dụng"
+                cancelText="Huỷ"
+                destroyOnClose
+            >
+                <Spin spinning={employeeLoading}>
+                    <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }}>
+                        <Typography.Text type="secondary">
+                            Chọn nhân viên thực hiện từ danh sách đội thi công thuộc đội trưởng đã chọn. (Tối đa {MAX_PARTICIPANTS_PER_ITEM} nhân viên/hạng mục)
                         </Typography.Text>
 
-                    </div>
-
-
-                    {/* ================================================= */}
-                    {/* EMPLOYEE TABLE */}
-                    {/* ================================================= */}
+                        {employeeModalSelectedIds.length > 0 && (
+                            <Tag color="success">
+                                Đã chọn {employeeModalSelectedIds.length}/{MAX_PARTICIPANTS_PER_ITEM} nhân viên
+                            </Tag>
+                        )}
+                    </Space>
 
                     <Table
-
-                        rowKey={
-                            record =>
-                                String(
-                                    record.idEmployee
-                                )
-                        }
-
-                        loading={
-                            employeeLoading
-                        }
-
-                        dataSource={
-                            participantEmployees
-                        }
-
+                        rowKey="idEmployee"
+                        bordered
+                        size="small"
+                        dataSource={participantEmployees}
+                        columns={employeeModalColumns}
+                        pagination={false}
                         rowSelection={{
+                            selectedRowKeys: uniqueIds(employeeModalSelectedIds),
+                            onChange: (selectedRowKeys) => {
+                                const normalizedIds = uniqueIds(selectedRowKeys);
 
-                            selectedRowKeys:
-                                uniqueIds(
-                                    employeeModalSelectedIds
-                                ),
-
-                            onChange:
-                                selectedRowKeys => {
-
-                                    const normalizedIds =
-                                        uniqueIds(
-                                            selectedRowKeys
-                                        );
-
-
-                                    if (
-                                        normalizedIds.length >
-                                        MAX_PARTICIPANTS_PER_ITEM
-                                    ) {
-
-                                        message.warning(
-                                            `Mỗi hạng mục chỉ được chọn tối đa ${MAX_PARTICIPANTS_PER_ITEM} nhân viên.`
-                                        );
-
-                                        return;
-
-                                    }
-
-
-                                    setEmployeeModalSelectedIds(
-                                        normalizedIds
+                                if (normalizedIds.length > MAX_PARTICIPANTS_PER_ITEM) {
+                                    message.warning(
+                                        `Mỗi hạng mục chỉ được chọn tối đa ${MAX_PARTICIPANTS_PER_ITEM} nhân viên.`
                                     );
+                                    return;
+                                }
 
-                                },
-
-                            getCheckboxProps:
-                                record => {
-
-                                    const recordId =
-                                        normalizeId(
-                                            record.idEmployee
-                                        );
-
-
-                                    const isAlreadySelected =
-                                        employeeModalSelectedIds.includes(
-                                            recordId
-                                        );
-
-
-                                    return {
-
-                                        disabled:
-
-                                            !isAlreadySelected &&
-
-                                            employeeModalSelectedIds.length >=
-                                            MAX_PARTICIPANTS_PER_ITEM,
-
-                                    };
-
-                                },
-
+                                setEmployeeModalSelectedIds(normalizedIds);
+                            },
                         }}
-
-                        columns={[
-
-                            {
-                                title:
-                                    'Mã nhân viên',
-
-                                key:
-                                    'code',
-
-                                width:
-                                    150,
-
-                                render:
-                                    (
-                                        _,
-                                        record
-                                    ) =>
-                                        getEmployeeCode(
-                                            record
-                                        ),
-
-                            },
-
-
-                            {
-                                title:
-                                    'Tên nhân viên',
-
-                                key:
-                                    'name',
-
-                                render:
-                                    (
-                                        _,
-                                        record
-                                    ) =>
-                                        getEmployeeName(
-                                            record
-                                        ),
-
-                            },
-
-
-                            {
-                                title:
-                                    'Chức vụ',
-
-                                key:
-                                    'position',
-
-                                width:
-                                    180,
-
-                                render:
-                                    (
-                                        _,
-                                        record
-                                    ) =>
-                                        getPositionName(
-                                            record.employee
-                                        ),
-
-                            },
-
-
-                            {
-                                title:
-                                    'Tay nghề',
-
-                                key:
-                                    'skillLevel',
-
-                                width:
-                                    150,
-
-                                render:
-                                    (
-                                        _,
-                                        record
-                                    ) =>
-                                        getSkillLevelName(
-                                            record.employee
-                                        ),
-
-                            },
-
-                        ]}
-
-                        pagination={{
-
-                            pageSize:
-                                10,
-
-                            showSizeChanger:
-                                true,
-
-                        }}
-
-                        size="middle"
-
                     />
-
-                </Modal>
-
-            </Spin>
-
-        </div>
-
+                </Spin>
+            </Modal>
+        </Spin>
     );
-
 };
 
-
-// =========================================================
-// RENDER
-// =========================================================
-
-ctx.render(
-    <App />
-);
+// Render entrypoint
+ctx.render(<EditExecutionPlanComponent />);
