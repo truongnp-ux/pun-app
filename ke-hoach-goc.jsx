@@ -3846,6 +3846,19 @@ const App = () => {
                     }
 
 
+                    const weightRatio =
+                        toNumber(
+                            masterData?.weightRatio
+                        );
+
+                    const childActualConsumptionRate =
+                        parentActualConsumptionRate *
+                        weightRatio;
+
+                    const childTotalAmount =
+                        parentTotalAmount *
+                        weightRatio;
+
                     const createdItem =
                         await createExecutionPlanItem({
 
@@ -3857,6 +3870,7 @@ const App = () => {
 
                             plannedQuantity:
                                 masterData.quantity,
+                            totalAmount: toNumber(childTotalAmount)
 
                         });
 
@@ -3885,18 +3899,6 @@ const App = () => {
                     // 4. PARTICIPANTS
                     // =================================================
 
-                    const weightRatio =
-                        toNumber(
-                            masterData?.weightRatio
-                        );
-
-                    const childActualConsumptionRate =
-                        parentActualConsumptionRate *
-                        weightRatio;
-
-                    const childTotalAmount =
-                        parentTotalAmount *
-                        weightRatio;
 
                     const employeeIds =
                         uniqueIds(

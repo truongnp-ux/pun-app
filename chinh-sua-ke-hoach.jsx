@@ -2113,10 +2113,15 @@ const EditExecutionPlanComponent = () => {
                     throw new Error(`Không tìm thấy hạng mục #${itemId}.`);
                 }
 
+                const weightRatio = toNumber(masterData?.weightRatio);
+                const childActualConsumptionRate = parentActualConsumptionRate * weightRatio;
+                const childTotalAmount = parentTotalAmount * weightRatio;
+
                 const createdItem = await createExecutionPlanItem({
                     idMasterDataApp: masterData.id,
                     idExecutionPlan: Number(currentPlanId),
                     plannedQuantity: masterData.quantity,
+                    totalAmount: toNumber(childTotalAmount),
                 });
 
                 const executionPlanItemId = createdItem?.id;
@@ -2128,9 +2133,7 @@ const EditExecutionPlanComponent = () => {
                 createdItems.push(createdItem);
 
                 // Participants Calculation
-                const weightRatio = toNumber(masterData?.weightRatio);
-                const childActualConsumptionRate = parentActualConsumptionRate * weightRatio;
-                const childTotalAmount = parentTotalAmount * weightRatio;
+
 
                 const employeeIds = uniqueIds(itemParticipants[itemId] || []).slice(
                     0,
