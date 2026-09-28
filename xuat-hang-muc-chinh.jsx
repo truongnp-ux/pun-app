@@ -13,6 +13,7 @@ const {
     Input,
     message,
     Flex,
+    Typography
 } = antd;
 
 const {
@@ -39,7 +40,37 @@ const PAGE_SIZE = 10;
 
 const SEARCH_DELAY = 1000;
 
+const formatNumber = (
+    value,
+    maximumFractionDigits = 2
+) => {
 
+    if (
+        value === null ||
+        value === undefined ||
+        value === ''
+    ) {
+        return '-';
+    }
+
+    const number =
+        Number(value);
+
+    if (
+        Number.isNaN(number)
+    ) {
+        return '-';
+    }
+
+    return number.toLocaleString(
+        'vi-VN',
+        {
+            maximumFractionDigits,
+            minimumFractionDigits: 0,
+        }
+    );
+
+};
 // =========================================================
 // MAIN COMPONENT
 // =========================================================
@@ -184,6 +215,10 @@ function MasterDataList() {
                         'itemCode',
                         'boqCode',
                         'parentId',
+                        'unit',
+                        'quantity',
+                        'allocatedQuantity',
+                        'remainingQuantity',
                     ],
 
                 },
@@ -477,6 +512,10 @@ function MasterDataList() {
                             'itemCode',
                             'boqCode',
                             'parentId',
+                            'allocatedQuantity',
+                            'quantity',
+                            'unit',
+                            'remainingQuantity',
                         ],
 
                     },
@@ -608,6 +647,15 @@ function MasterDataList() {
                         'Mã BOQ':
                             record.boqCode ?? '',
 
+                        'Số lượng':
+                            `${formatNumber(record.quantity, 0)} ${record.unit}`,
+
+                        'Số lượng đã phân bổ':
+                            `${formatNumber(record.allocatedQuantity, 0)} ${record.unit}`,
+
+                        'Số lượng còn lại':
+                            `${formatNumber(record.remainingQuantity, 0)} ${record.unit}`,
+
                     })
                 );
 
@@ -626,6 +674,18 @@ function MasterDataList() {
 
                 {
                     wch: 50,
+                },
+
+                {
+                    wch: 25,
+                },
+
+                {
+                    wch: 25,
+                },
+
+                {
+                    wch: 25,
                 },
 
                 {
@@ -696,26 +756,51 @@ function MasterDataList() {
     const columns = [
 
         {
-            title: 'Tên hạng mục',
+            title: 'Hạng mục',
 
             dataIndex: 'itemName',
 
             key: 'itemName',
 
-            ellipsis: true,
+            width: 220,
+
+            render: (value, record) => <Typography.Text>{value}{`(${record.itemCode})`}</Typography.Text>
         },
 
 
         {
-            title: 'Mã hạng mục',
+            title: 'Số lượng',
 
-            dataIndex: 'itemCode',
+            dataIndex: 'quantity',
 
-            key: 'itemCode',
+            key: 'quantity',
 
-            width: 220,
+            width: 100,
 
-            ellipsis: true,
+            render: (value, record) => <Typography.Text>{`${formatNumber(value, 0)} ${record.unit}`}</Typography.Text>
+        },
+
+        {
+            title: 'SL đã phân bổ',
+
+            dataIndex: 'allocatedQuantity',
+
+            key: 'allocatedQuantity',
+
+            width: 100,
+
+            render: (value, record) => <Typography.Text>{`${formatNumber(value, 0)} ${record.unit}`}</Typography.Text>
+        },
+        {
+            title: 'SL còn lại',
+
+            dataIndex: 'remainingQuantity',
+
+            key: 'remainingQuantity',
+
+            width: 100,
+
+            render: (value, record) => <Typography.Text>{`${formatNumber(value, 0)} ${record.unit}`}</Typography.Text>
         },
 
 
@@ -726,9 +811,8 @@ function MasterDataList() {
 
             key: 'boqCode',
 
-            width: 220,
+            width: 150,
 
-            ellipsis: true,
         },
 
     ];
