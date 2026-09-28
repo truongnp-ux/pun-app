@@ -33,6 +33,7 @@ const {
     ApartmentOutlined,
     CaretRightFilled,
     CloudDownloadOutlined,
+    CalendarOutlined
 } = antdIcons;
 
 const {
@@ -1204,7 +1205,7 @@ const App = () => {
             {
                 id: 1,
                 title: 'Nhân sự huy động',
-                icon: <TeamOutlined />,
+                icon: <TeamOutlined style={{ fontSize: 18 }} />,
                 value: todayPersonnel,
                 prevValue: `vs ${yesterdayPersonnel} người ngày hôm qua`,
                 trend: personnelTrend.trend,
@@ -1214,7 +1215,7 @@ const App = () => {
             {
                 id: 2,
                 title: 'Khu vực thi công',
-                icon: <EnvironmentOutlined />,
+                icon: <EnvironmentOutlined style={{ fontSize: 18 }} />,
                 value: todayAreas,
                 prevValue: `vs ${yesterdayAreas} khu vực ngày hôm qua`,
                 trend: areaTrend.trend,
@@ -1224,7 +1225,7 @@ const App = () => {
             {
                 id: 3,
                 title: 'Hạng mục thi công',
-                icon: <OrderedListOutlined />,
+                icon: <OrderedListOutlined style={{ fontSize: 18 }} />,
                 value: todayItems,
                 prevValue: `vs ${yesterdayItems} hạng mục ngày hôm qua`,
                 trend: itemTrend.trend,
@@ -1234,7 +1235,7 @@ const App = () => {
             {
                 id: 4,
                 title: 'Trị giá lắp đặt',
-                icon: <DollarOutlined />,
+                icon: <DollarOutlined style={{ fontSize: 18 }} />,
                 value: formatCurrency(todayInstallation),
                 prevValue: `vs ${formatCurrency(yesterdayInstallation)} ngày hôm qua`,
                 trend: installationTrend.trend,
@@ -1244,7 +1245,7 @@ const App = () => {
             {
                 id: 5,
                 title: 'Trị giá BOQ kế hoạch',
-                icon: <DollarOutlined />,
+                icon: <DollarOutlined style={{ fontSize: 18 }} />,
                 value: formatCurrency(todayBoq),
                 prevValue: `vs ${formatCurrency(yesterdayBoq)} ngày hôm qua`,
                 trend: boqTrend.trend,
@@ -1809,7 +1810,7 @@ function ProcessDistributionChart({
                             justifyContent: 'center',
                         }}
                     >
-                        <ApartmentOutlined />
+                        <ApartmentOutlined style={{ fontSize: 18 }} />
                     </div>
                     <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
                         Phân bổ nhân sự theo công đoạn
@@ -1995,7 +1996,7 @@ function MobilizationTrendChart({
                             justifyContent: 'center',
                         }}
                     >
-                        <BarChartOutlined />
+                        <BarChartOutlined style={{ fontSize: 18 }} />
                     </div>
                     <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
                         Xu hướng huy động nhân sự trong tuần
@@ -2236,7 +2237,7 @@ function InstallationPlanDetailCard({
             title: 'Khu Vực Thi Công',
             dataIndex: 'areaName',
             key: 'areaName',
-            width: 180,
+            width: 200,
             render: (_, record) => record.isParent ? (
                 <Tag
                     color="purple"
@@ -2478,7 +2479,7 @@ function InstallationPlanDetailCard({
                     <div
                         style={{
                             color: 'white',
-                            backgroundColor: '#722ed1',
+                            backgroundColor: '#029b16ff',
                             width: 28,
                             height: 28,
                             borderRadius: 6,
@@ -2487,7 +2488,7 @@ function InstallationPlanDetailCard({
                             justifyContent: 'center',
                         }}
                     >
-                        <ApartmentOutlined />
+                        <ApartmentOutlined style={{ fontSize: 18 }} />
                     </div>
                     <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
                         Chi tiết kế hoạch lắp đặt hằng ngày
@@ -2497,13 +2498,17 @@ function InstallationPlanDetailCard({
             extra={
                 <Flex align="center" gap={12}>
                     <Typography.Text style={{ color: '#1677ff', fontSize: 13, fontWeight: 500 }}>
-                        Ngày báo cáo: {reportDateStr} · {reportProjectStr}
+                        <CalendarOutlined /> {reportDateStr}{' • '}{reportProjectStr}
                     </Typography.Text>
                     <Button
-                        type="primary"
                         icon={<CloudDownloadOutlined />}
                         onClick={handleExportExcel}
                         loading={exportLoading}
+                        style={{
+                            backgroundColor: '#029b16ff',
+                            color: 'white',
+                            borderColor: '#029b16ff',
+                        }}
                     >
                         Xuất Excel
                     </Button>
