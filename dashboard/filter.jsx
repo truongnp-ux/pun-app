@@ -15,6 +15,7 @@ const {
     Typography,
     Spin,
     Tag,
+    Table,
     message,
 } = antd;
 
@@ -26,10 +27,12 @@ const {
     FallOutlined,
     DollarOutlined,
     OrderedListOutlined,
-    UserOutlined,
-    GlobalOutlined,
+    TeamOutlined,
+    EnvironmentOutlined,
     BarChartOutlined,
-    ApartmentOutlined
+    ApartmentOutlined,
+    CaretRightFilled,
+    CloudDownloadOutlined,
 } = antdIcons;
 
 const {
@@ -106,7 +109,7 @@ const formatCurrency = (
             minimumFractionDigits: 0,
             maximumFractionDigits: 2,
         }
-    )} đ`;
+    )}đ`;
 };
 
 // =========================================================
@@ -1201,7 +1204,7 @@ const App = () => {
             {
                 id: 1,
                 title: 'Nhân sự huy động',
-                icon: <UserOutlined />,
+                icon: <TeamOutlined />,
                 value: todayPersonnel,
                 prevValue: `vs ${yesterdayPersonnel} người ngày hôm qua`,
                 trend: personnelTrend.trend,
@@ -1211,7 +1214,7 @@ const App = () => {
             {
                 id: 2,
                 title: 'Khu vực thi công',
-                icon: <GlobalOutlined />,
+                icon: <EnvironmentOutlined />,
                 value: todayAreas,
                 prevValue: `vs ${yesterdayAreas} khu vực ngày hôm qua`,
                 trend: areaTrend.trend,
@@ -1487,6 +1490,16 @@ const App = () => {
                     loading={cardsLoading}
                 />
             </div>
+
+            {/* INSTALLATION PLAN DETAIL CARD */}
+            <InstallationPlanDetailCard
+                plans={todayExecutionPlans}
+                projects={projects}
+                form={form}
+                loading={cardsLoading}
+                selectedEmployeeId={selectedEmployeeId}
+                selectedMasterDataId={selectedMasterDataId}
+            />
         </Flex>
     );
 };
@@ -2002,8 +2015,526 @@ function MobilizationTrendChart({
 
 
 // =========================================================
+// INSTALLATION PLAN DETAIL CARD COMPONENT
+// =========================================================
+
+function InstallationPlanDetailCard({
+    plans,
+    projects,
+    form,
+    loading,
+    selectedEmployeeId,
+    selectedMasterDataId,
+}) {
+    const watchedPlanDate = Form.useWatch('planDate', form);
+    const watchedProjectId = Form.useWatch('projectId', form);
+
+    const reportDateStr = useMemo(() => {
+        const d = watchedPlanDate || form.getFieldValue('planDate') || dayjs();
+        return dayjs(d).format('DD/MM/YYYY');
+    }, [watchedPlanDate, form]);
+
+    const reportProjectStr = useMemo(() => {
+        const projId = watchedProjectId || form.getFieldValue('projectId');
+        if (!projId) return 'Tất cả dự án';
+        const proj = (projects || []).find(p => Number(p.id) === Number(projId));
+        return proj ? (proj.Name || proj.Project_definition || 'Dự án') : 'Tất cả dự án';
+    }, [watchedProjectId, projects, form]);
+
+    const groupedData = useMemo(() => {
+        const isSelectedEmp = (empId) => {
+            const id = normalizeId(empId);
+            if (id === null || isNaN(id)) return false;
+            return !selectedEmployeeId || id === selectedEmployeeId;
+        };
+
+        const isSelectedMasterData = (masterDataId) => {
+            const id = normalizeId(masterDataId);
+            if (id === null || isNaN(id)) return false;
+            return !selectedMasterDataId || id === selectedMasterDataId;
+        };
+
+        const result = [];
+
+        (plans || []).forEach((plan, planIdx) => {
+            const rawItems = plan.executionPlanItems || plan.items || [];
+
+            const validItems = rawItems.filter(item => {
+                const itemId = item.idMasterDataApp || item.masterDataApp?.id || plan.idBoqAreaMapping || plan.boqAreaMapping?.idMasterDataApp;
+                if (!isSelectedMasterData(itemId)) return false;
+
+                if (selectedEmployeeId) {
+                    const participants = item.executionPlanParticipants || [];
+                    const hasEmp = participants.some(part => {
+                        const empId = normalizeId(part.idEmployee || part.employeeId || part.employee?.id);
+                        return isSelectedEmp(empId);
+                    });
+                    if (!hasEmp) return false;
+                }
+                return true;
+            });
+
+            if (rawItems.length > 0 && validItems.length === 0) return;
+
+            const stt = String(planIdx + 1).padStart(2, '0');
+            const projectName = plan.project?.Name || plan.project?.Project_definition || 'DỰ ÁN';
+            const projectCode = plan.project?.Project_definition || plan.project?.code || '';
+            const areaName = plan.area?.fullName || plan.boqAreaMapping?.area?.fullName || 'Khu vực thi công';
+
+            const mainItemName = plan.boqAreaMapping?.itemName ||
+                plan.boqAreaMapping?.masterDataApp?.itemName ||
+                (validItems[0] ? (validItems[0].itemName || validItems[0].masterDataApp?.itemName) : 'HẠNG MỤC');
+
+            const mainQty = plan.boqAreaMapping?.quantity || validItems[0]?.quantity || validItems[0]?.masterDataApp?.quantity || '';
+            const mainUnit = plan.boqAreaMapping?.unit || validItems[0]?.unit || validItems[0]?.masterDataApp?.unit || 'Set';
+
+            const allPlanParticipantIds = new Set();
+            let mainTotalAmount = 0;
+
+            const processedItems = validItems.map(item => {
+                const subItemName = item.itemName || item.masterDataApp?.itemName || mainItemName;
+                const processTypeName = item.processType?.name || item.masterDataApp?.processType?.name || item.processType?.code || 'MỘC';
+                const itemQty = item.quantity || item.masterDataApp?.quantity || mainQty;
+                const itemUnit = item.unit || item.masterDataApp?.unit || mainUnit;
+
+                const itemUnitPrice = Number(item.unitPrice || item.masterDataApp?.unitPrice || plan.boqAreaMapping?.unitPrice || 0);
+                const itemTotalAmt = item.totalAmount != null ? Number(item.totalAmount) : (Number(itemQty || 0) * itemUnitPrice);
+
+                mainTotalAmount += itemTotalAmt;
+
+                const participants = (item.executionPlanParticipants || []).filter(part => {
+                    const empId = normalizeId(part.idEmployee || part.employeeId || part.employee?.id);
+                    return isSelectedEmp(empId);
+                });
+
+                const thoWorkers = [];
+                const phuWorkers = [];
+
+                participants.forEach(part => {
+                    const emp = part.employee || part;
+                    const empId = normalizeId(part.idEmployee || part.employeeId || emp?.id);
+                    if (empId !== null && !isNaN(empId)) {
+                        allPlanParticipantIds.add(empId);
+                        const empName = emp.name || `NV ${empId}`;
+                        const skillId = normalizeId(emp?.skillLevel?.id || emp?.idSkillLevel || part.idSkillLevel);
+                        const isTho = skillId === 1;
+
+                        const rawAmt = part.actualTotalAmount != null ? Number(part.actualTotalAmount) : null;
+
+                        if (isTho) {
+                            thoWorkers.push({ id: empId, name: empName, rawAmt, isTho: true });
+                        } else {
+                            phuWorkers.push({ id: empId, name: empName, rawAmt, isTho: false });
+                        }
+                    }
+                });
+
+                const thoCount = thoWorkers.length;
+                const phuCount = phuWorkers.length;
+                const totalWeight = thoCount * 1.15 + phuCount * 1.0;
+                const unitShare = totalWeight > 0 ? itemTotalAmt / totalWeight : 0;
+
+                const thoList = thoWorkers.map(w => ({
+                    ...w,
+                    amount: w.rawAmt !== null ? w.rawAmt : Math.round(unitShare * 1.15),
+                }));
+
+                const phuList = phuWorkers.map(w => ({
+                    ...w,
+                    amount: w.rawAmt !== null ? w.rawAmt : Math.round(unitShare * 1.0),
+                }));
+
+                return {
+                    id: item.id || Math.random(),
+                    subItemName,
+                    processTypeName: processTypeName.toUpperCase(),
+                    quantity: itemQty,
+                    unit: itemUnit,
+                    totalAmount: itemTotalAmt,
+                    workerCount: thoCount + phuCount,
+                    thoList,
+                    phuList,
+                };
+            });
+
+            result.push({
+                id: plan.id || planIdx,
+                stt,
+                projectName,
+                projectCode,
+                areaName,
+                mainItemName,
+                mainQty,
+                mainUnit,
+                mainTotalAmount: plan.boqAreaMapping?.totalAmount ? Number(plan.boqAreaMapping.totalAmount) : mainTotalAmount,
+                mainWorkerCount: allPlanParticipantIds.size,
+                subItems: processedItems,
+            });
+        });
+
+        return result;
+    }, [plans, selectedEmployeeId, selectedMasterDataId]);
+
+    const tableDataSource = useMemo(() => {
+        const rows = [];
+        groupedData.forEach(group => {
+            rows.push({
+                key: `main-${group.id}`,
+                isParent: true,
+                stt: group.stt,
+                projectName: group.projectName,
+                projectCode: group.projectCode,
+                areaName: group.areaName,
+                mainItemName: group.mainItemName,
+                mainQty: group.mainQty,
+                mainUnit: group.mainUnit,
+                mainTotalAmount: group.mainTotalAmount,
+                mainWorkerCount: group.mainWorkerCount,
+            });
+
+            group.subItems.forEach(sub => {
+                rows.push({
+                    key: `sub-${group.id}-${sub.id}`,
+                    isParent: false,
+                    projectCode: group.projectCode,
+                    areaName: group.areaName,
+                    subItemName: sub.subItemName,
+                    processTypeName: sub.processTypeName,
+                    quantity: sub.quantity,
+                    unit: sub.unit,
+                    totalAmount: sub.totalAmount,
+                    workerCount: sub.workerCount,
+                    thoList: sub.thoList,
+                    phuList: sub.phuList,
+                });
+            });
+        });
+        return rows;
+    }, [groupedData]);
+
+    const columns = [
+        {
+            title: 'STT',
+            dataIndex: 'stt',
+            key: 'stt',
+            width: 50,
+            align: 'center',
+            render: (_, record) => record.isParent ? <span style={{ color: '#595959', fontWeight: 600 }}>{record.stt}</span> : null,
+        },
+        {
+            title: 'Dự Án',
+            dataIndex: 'projectName',
+            key: 'projectName',
+            width: 140,
+            render: (_, record) => record.isParent ? (
+                <span style={{ color: '#1677ff', fontWeight: 'bold' }}>{record.projectName}</span>
+            ) : (
+                <span style={{ color: '#8c8c8c' }}>{record.projectCode}</span>
+            ),
+        },
+        {
+            title: 'Khu Vực Thi Công',
+            dataIndex: 'areaName',
+            key: 'areaName',
+            width: 180,
+            render: (_, record) => record.isParent ? (
+                <Tag
+                    color="purple"
+                    style={{
+                        borderRadius: 12,
+                        padding: '2px 8px',
+                        margin: 0,
+                        whiteSpace: 'normal',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontSize: 12
+                    }}
+                >
+                    <EnvironmentOutlined style={{ fontSize: 12 }} /> {record.areaName}
+                </Tag>
+            ) : (
+                <span style={{ color: '#595959' }}>{record.areaName}</span>
+            ),
+        },
+        {
+            title: 'Hạng Mục/Công Đoạn',
+            dataIndex: 'mainItemName',
+            key: 'mainItemName',
+            width: 240,
+            render: (_, record) => record.isParent ? (
+                <Flex align="start" gap={6}>
+                    <span style={{ fontWeight: 'bold', color: '#262626' }}>{record.mainItemName}</span>
+                </Flex>
+            ) : (
+                <Flex align="start" gap={4}>
+                    <CaretRightFilled style={{ fontSize: 12, color: '#232323ff', marginTop: 4 }} />
+                    <span style={{ color: '#262626' }}>{record.subItemName} - {record.processTypeName}</span>
+                </Flex>
+            ),
+        },
+        {
+            title: 'Công Đoạn',
+            dataIndex: 'processTypeName',
+            key: 'processTypeName',
+            width: 100,
+            align: 'center',
+            render: (_, record) => record.isParent ? null : (
+                <Tag style={{ borderRadius: 10, padding: '0 8px', fontWeight: 'bold', fontSize: 11, margin: 0 }}>
+                    {record.processTypeName}
+                </Tag>
+            ),
+        },
+        {
+            title: 'Khối Lượng',
+            dataIndex: 'quantity',
+            key: 'quantity',
+            width: 100,
+            render: (_, record) => {
+                if (!record.isParent) {
+                    return null;
+                }
+                return (
+                    <span style={{ fontWeight: 'bold', color: '#262626' }}>
+                        {record.mainQty} <span style={{ fontSize: 11, fontWeight: 'normal', color: '#8c8c8c' }}>{record.mainUnit}</span>
+                    </span>
+                );
+            },
+        },
+        {
+            title: 'Trị Giá Lắp Đặt KH',
+            dataIndex: 'totalAmount',
+            key: 'totalAmount',
+            width: 140,
+            render: (_, record) => record.isParent ? (
+                <span style={{ color: '#00bf03ff', fontWeight: 'bold' }}>
+                    {formatCurrency(record.mainTotalAmount)}
+                </span>
+            ) : (
+                <span style={{ color: '#00bf03ff', fontWeight: 600 }}>
+                    {formatCurrency(record.totalAmount)}
+                </span>
+            ),
+        },
+        {
+            title: 'SL nhân viên',
+            dataIndex: 'workerCount',
+            key: 'workerCount',
+            width: 110,
+            render: (_, record) => record.isParent ? (
+                <span style={{ color: '#1677ff', fontWeight: 'bold' }}>
+                    {record.mainWorkerCount} Người
+                </span>
+            ) : (
+                <span style={{ fontWeight: 600, color: '#262626' }}>
+                    {record.workerCount} Người
+                </span>
+            ),
+        },
+        {
+            title: 'Nhân viên thực hiện',
+            dataIndex: 'workers',
+            key: 'workers',
+            render: (_, record) => {
+                if (record.isParent) {
+                    return null;
+                }
+
+                return (
+                    <Flex wrap="wrap" gap={4} align="center">
+                        {(record.thoList || []).map((worker) => (
+                            <Tag key={worker.id} color="blue" size="small" style={{
+                                padding: 4,
+                                margin: 0,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                            }}>
+                                <Typography.Text strong style={{ fontSize: 10 }}>{worker.name.toUpperCase()}</Typography.Text>
+                                <Typography.Text type="secondary" style={{ fontSize: 10 }}>(THỢ)</Typography.Text>{' - '}
+                                <span style={{ fontWeight: 600, color: '#00bf03ff' }}>{formatCurrency(worker.amount)}</span>
+                            </Tag>
+                        ))}
+
+                        {(record.phuList || []).map((worker) => (
+                            <Tag
+                                key={worker.id}
+                                color="default"
+                                size="small"
+                                style={{
+                                    padding: 4,
+                                    margin: 0,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                }}
+                            >
+                                <Typography.Text strong style={{ fontSize: 10 }}>{worker.name.toUpperCase()}</Typography.Text>
+                                <Typography.Text type="secondary" style={{ fontSize: 10 }}>(PHỤ)</Typography.Text>{' - '}
+                                <span style={{ fontWeight: 600, color: '#00bf03ff' }}>{formatCurrency(worker.amount)}</span>
+                            </Tag>
+                        ))}
+                    </Flex>
+                )
+            },
+        },
+    ];
+
+    const [exportLoading, setExportLoading] = useState(false);
+
+    const handleExportExcel = async () => {
+        try {
+            setExportLoading(true);
+            const XLSX = await ctx.importAsync('xlsx@0.18.5');
+
+            if (!XLSX) {
+                message.error('Không thể tải thư viện xuất Excel.');
+                return;
+            }
+
+            const excelRows = [
+                ['BÁO CÁO CHI TIẾT KẾ HOẠCH LẮP ĐẶT HẰNG NGÀY'],
+                [`Ngày báo cáo: ${reportDateStr}`, `Dự án: ${reportProjectStr}`],
+                [],
+                [
+                    'STT',
+                    'Dự Án',
+                    'Khu Vực Thi Công',
+                    'Hạng Mục / Công Đoạn',
+                    'Công Đoạn',
+                    'Khối Lượng',
+                    'Trị Giá Lắp Đặt KH (VNĐ)',
+                    'SL Nhân Viên',
+                    'Nhân Viên Thực Hiện',
+                ],
+            ];
+
+            groupedData.forEach(group => {
+                excelRows.push([
+                    group.stt,
+                    group.projectName,
+                    group.areaName,
+                    group.mainItemName,
+                    '',
+                    `${group.mainQty} ${group.mainUnit}`,
+                    group.mainTotalAmount,
+                    `${group.mainWorkerCount} Người`,
+                    '',
+                ]);
+
+                group.subItems.forEach(sub => {
+                    const thoStr = (sub.thoList || []).map(w => `${w.name.toUpperCase()} (THỢ): ${formatCurrency(w.amount)}`).join('; ');
+                    const phuStr = (sub.phuList || []).map(w => `${w.name.toUpperCase()} (PHỤ): ${formatCurrency(w.amount)}`).join('; ');
+                    const workersStr = [thoStr, phuStr].filter(Boolean).join(' | ');
+
+                    excelRows.push([
+                        '',
+                        group.projectCode,
+                        group.areaName,
+                        `${sub.subItemName} - ${sub.processTypeName}`,
+                        sub.processTypeName,
+                        `${sub.quantity} ${sub.unit}`,
+                        sub.totalAmount,
+                        `${sub.workerCount} Người`,
+                        workersStr,
+                    ]);
+                });
+            });
+
+            const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
+
+            worksheet['!cols'] = [
+                { wch: 6 },
+                { wch: 20 },
+                { wch: 30 },
+                { wch: 40 },
+                { wch: 15 },
+                { wch: 15 },
+                { wch: 22 },
+                { wch: 15 },
+                { wch: 65 },
+            ];
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Chi tiết lắp đặt');
+
+            const fileName = `Ke_hoach_lap_dat_${reportDateStr.replace(/\//g, '-')}.xlsx`;
+            XLSX.writeFile(workbook, fileName);
+
+            message.success('Xuất file Excel thành công!');
+        } catch (error) {
+            console.error('Export Excel error:', error);
+            message.error('Có lỗi xảy ra khi xuất file Excel.');
+        } finally {
+            setExportLoading(false);
+        }
+    };
+
+    return (
+        <Card
+            size="small"
+            title={
+                <Flex align="center" gap={6} style={{ padding: '10px 0' }}>
+                    <div
+                        style={{
+                            color: 'white',
+                            backgroundColor: '#722ed1',
+                            width: 28,
+                            height: 28,
+                            borderRadius: 6,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                        }}
+                    >
+                        <ApartmentOutlined />
+                    </div>
+                    <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
+                        Chi tiết kế hoạch lắp đặt hằng ngày
+                    </Typography.Title>
+                </Flex>
+            }
+            extra={
+                <Flex align="center" gap={12}>
+                    <Typography.Text style={{ color: '#1677ff', fontSize: 13, fontWeight: 500 }}>
+                        Ngày báo cáo: {reportDateStr} · {reportProjectStr}
+                    </Typography.Text>
+                    <Button
+                        type="primary"
+                        icon={<CloudDownloadOutlined />}
+                        onClick={handleExportExcel}
+                        loading={exportLoading}
+                    >
+                        Xuất Excel
+                    </Button>
+                </Flex>
+            }
+            bordered
+            style={{ width: '100%', marginTop: '10px' }}
+        >
+            <Table
+                columns={columns}
+                dataSource={tableDataSource}
+                loading={loading}
+                pagination={false}
+                size="small"
+                bordered
+                scroll={{ x: 1100 }}
+                onRow={(record) => ({
+                    style: {
+                        backgroundColor: record.isParent ? '#ffffff' : '#fafafa',
+                    },
+                })}
+            />
+        </Card>
+    );
+}
+
+
+// =========================================================
 // RENDER
 // =========================================================
 
 ctx.render(<App />);
+
 
