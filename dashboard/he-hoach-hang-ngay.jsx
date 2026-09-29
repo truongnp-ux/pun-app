@@ -1210,7 +1210,8 @@ const App = () => {
                 prevValue: `vs ${yesterdayPersonnel} người ngày hôm qua`,
                 trend: personnelTrend.trend,
                 trendType: personnelTrend.trendType,
-                color: '#cfcfcfff',
+                color: '#06e8e4ff',
+                bgGradient: '',
             },
             {
                 id: 2,
@@ -1221,6 +1222,7 @@ const App = () => {
                 trend: areaTrend.trend,
                 trendType: areaTrend.trendType,
                 color: '#00a41eff',
+                bgGradient: '',
             },
             {
                 id: 3,
@@ -1231,6 +1233,7 @@ const App = () => {
                 trend: itemTrend.trend,
                 trendType: itemTrend.trendType,
                 color: '#0080ffff',
+                bgGradient: '',
             },
             {
                 id: 4,
@@ -1241,6 +1244,7 @@ const App = () => {
                 trend: installationTrend.trend,
                 trendType: installationTrend.trendType,
                 color: '#06c52cff',
+                bgGradient: '',
             },
             {
                 id: 5,
@@ -1251,6 +1255,7 @@ const App = () => {
                 trend: boqTrend.trend,
                 trendType: boqTrend.trendType,
                 color: '#feaf1cff',
+                bgGradient: '',
             },
         ];
     }, [todayExecutionPlans, yesterdayExecutionPlans, todayDeclarations, yesterdayDeclarations, selectedEmployeeId, selectedMasterDataId]);
@@ -1291,7 +1296,7 @@ const App = () => {
 
     return (
         <Flex
-            gap={10}
+            gap={16}
             flexDirection="row"
             align="center"
             wrap
@@ -1302,7 +1307,7 @@ const App = () => {
                 title={
                     <Flex align="center" gap={6}>
                         <FilterOutlined style={{ fontSize: 20 }} />
-                        <Typography.Title level={5} style={{ marginBottom: 0 }} strong>Bộ lọc</Typography.Title>
+                        <Typography.Title level={5} style={{ marginBottom: 0 }} strong>Bộ lọc tìm kiếm</Typography.Title>
                     </Flex>
                 }
                 size="small"
@@ -1343,12 +1348,13 @@ const App = () => {
                     }}
                 >
                     <div
-                        style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '12px' }}
+                        style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '16px' }}
                     >
                         {/* DỰ ÁN */}
                         <Form.Item
                             name="projectId"
                             label="Dự án"
+                            style={{ marginBottom: 0 }}
                         >
                             <Select
                                 showSearch
@@ -1371,6 +1377,7 @@ const App = () => {
                         <Form.Item
                             name="planDate"
                             label="Ngày lặp kế hoạch"
+                            style={{ marginBottom: 0 }}
                         >
                             <DatePicker
                                 format="DD/MM/YYYY"
@@ -1384,6 +1391,7 @@ const App = () => {
                         <Form.Item
                             name="areaId"
                             label="Khu vực thi công"
+                            style={{ marginBottom: 0 }}
                         >
                             <Select
                                 showSearch
@@ -1405,6 +1413,7 @@ const App = () => {
                         <Form.Item
                             name="masterDataId"
                             label="Hạng mục"
+                            style={{ marginBottom: 0 }}
                         >
                             <Select
                                 showSearch
@@ -1426,6 +1435,7 @@ const App = () => {
                         <Form.Item
                             name="employeeId"
                             label="Nhân viên"
+                            style={{ marginBottom: 0 }}
                         >
                             <Select
                                 showSearch
@@ -1448,7 +1458,7 @@ const App = () => {
 
             <Flex
                 wrap="wrap"
-                gap={10}
+                gap={16}
                 justify="space-between"
                 style={{ width: '100%' }}
             >
@@ -1463,6 +1473,7 @@ const App = () => {
                         trendType={card.trendType}
                         color={card.color}
                         cardsLoading={cardsLoading}
+                        bgGradient={card.bgGradient}
                     />
                 ))}
             </Flex>
@@ -1473,7 +1484,7 @@ const App = () => {
                     width: '100%',
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fit, minmax(450px, 1fr))',
-                    gap: '10px',
+                    gap: '16px',
                 }}
             >
                 <ProcessDistributionChart
@@ -1514,6 +1525,7 @@ const CardSummary = ({
     trendType,
     color,
     cardsLoading,
+    bgGradient,
 }) => {
     return (
         <Card
@@ -1539,7 +1551,7 @@ const CardSummary = ({
                     </Typography.Title>
                 </Flex>
             }
-            style={{ flex: 1 }}
+            style={{ flex: 1, boxShadow: 'none', background: bgGradient || '#ffffff' }}
         >
             <Spin spinning={cardsLoading} style={{ width: '100%' }}>
                 <Flex gap={4} align="end" wrap>
@@ -1787,6 +1799,14 @@ function ProcessDistributionChart({
 
         initChart();
 
+        const handleResize = () => {
+            if (chartInstance) {
+                chartInstance.resize();
+            }
+        };
+
+        window.addEventListener('resize', handleResize);
+
         return () => {
             isMounted = false;
             if (chartInstance) chartInstance.dispose();
@@ -1974,6 +1994,14 @@ function MobilizationTrendChart({
         }
 
         initChart();
+
+        const handleResize = () => {
+            if (chartInstance) {
+                chartInstance.resize();
+            }
+        };
+
+        window.addEventListener('resize', handleResize);
 
         return () => {
             if (chartInstance) chartInstance.dispose();

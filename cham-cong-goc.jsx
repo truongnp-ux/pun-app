@@ -17,6 +17,8 @@ const {
     Flex,
     Input,
     InputNumber,
+    Checkbox,
+    Tooltip,
 } = antd;
 
 const {
@@ -53,6 +55,9 @@ const EMPLOYEE_COLLECTION =
 const WORKING_HOURS_COLLECTION =
     'PUN_Working_Hours';
 
+const SYSTEM_CONFIG_COLLECTION =
+    'PUN_System_Configurations';
+
 
 // =========================================================
 // CONSTANT
@@ -69,6 +74,24 @@ const MAX_WORKING_HOURS =
 
 const MAX_DISPLAY_EMPLOYEES =
     5;
+
+
+// =========================================================
+// DAY TYPE
+// =========================================================
+
+const DAY_TYPE = {
+
+    NORMAL:
+        'NORMAL',
+
+    WEEKEND:
+        'WEEKEND',
+
+    HOLIDAY:
+        'HOLIDAY',
+
+};
 
 
 // =========================================================
@@ -203,6 +226,490 @@ const App = () => {
 
 
     // =======================================================
+    // SYSTEM CONFIGURATION
+    // =======================================================
+
+    const [
+        systemConfigurations,
+        setSystemConfigurations,
+    ] =
+        useState({
+
+            HOLIDAY:
+                null,
+
+            WEEKEND:
+                null,
+
+        });
+
+
+    const [
+        configurationLoading,
+        setConfigurationLoading,
+    ] =
+        useState(true);
+
+
+    // =======================================================
+    // GET CONFIG VALUE
+    // =======================================================
+
+    const getConfigurationValue = (
+        code
+    ) => {
+
+        const config =
+            systemConfigurations?.[
+            code
+            ];
+
+
+        if (
+            !config
+        ) {
+
+            return null;
+
+        }
+
+
+        const value =
+            Number(
+                config.value
+            );
+
+
+        if (
+            Number.isNaN(
+                value
+            )
+        ) {
+
+            return null;
+
+        }
+
+
+        return value;
+
+    };
+
+
+    // =======================================================
+    // LOAD SYSTEM CONFIGURATIONS
+    // =======================================================
+
+    const loadSystemConfigurations =
+        async () => {
+
+            try {
+
+                setConfigurationLoading(
+                    true
+                );
+
+
+                const response =
+                    await ctx.request({
+
+                        url:
+                            `${SYSTEM_CONFIG_COLLECTION}:list`,
+
+                        method:
+                            'get',
+
+                        params: {
+
+                            page:
+                                1,
+
+                            pageSize:
+                                100,
+
+                            fields: [
+
+                                'id',
+
+                                'code',
+
+                                'title',
+
+                                'value',
+
+                            ],
+
+                            filter:
+                                JSON.stringify({
+
+                                    code: {
+
+                                        $in: [
+
+                                            'HOLIDAY',
+
+                                            'WEEKEND',
+
+                                        ],
+
+                                    },
+
+                                }),
+
+                        },
+
+                    });
+
+
+                const data =
+                    response?.data?.data ||
+                    [];
+
+
+                const configurationMap = {
+
+                    HOLIDAY:
+                        null,
+
+                    WEEKEND:
+                        null,
+
+                };
+
+
+                data.forEach(
+                    item => {
+
+                        const code =
+                            String(
+                                item?.code ||
+                                ''
+                            )
+                                .trim()
+                                .toUpperCase();
+
+
+                        if (
+                            code ===
+                            'HOLIDAY'
+                        ) {
+
+                            configurationMap.HOLIDAY =
+                                item;
+
+                        }
+
+
+                        if (
+                            code ===
+                            'WEEKEND'
+                        ) {
+
+                            configurationMap.WEEKEND =
+                                item;
+
+                        }
+
+                    }
+                );
+
+
+                setSystemConfigurations(
+                    configurationMap
+                );
+
+
+                // =================================================
+                // VALIDATE CONFIGURATION
+                // =================================================
+
+                const holidayValue =
+                    Number(
+                        configurationMap
+                            .HOLIDAY
+                            ?.value
+                    );
+
+
+                const weekendValue =
+                    Number(
+                        configurationMap
+                            .WEEKEND
+                            ?.value
+                    );
+
+
+                if (
+                    !configurationMap.HOLIDAY
+                ) {
+
+                    console.warn(
+                        'Không tìm thấy cấu hình HOLIDAY trong PUN_System_Configurations.'
+                    );
+
+                } else if (
+                    Number.isNaN(
+                        holidayValue
+                    )
+                ) {
+
+                    console.warn(
+                        'Cấu hình HOLIDAY có value không hợp lệ.'
+                    );
+
+                }
+
+
+                if (
+                    !configurationMap.WEEKEND
+                ) {
+
+                    console.warn(
+                        'Không tìm thấy cấu hình WEEKEND trong PUN_System_Configurations.'
+                    );
+
+                } else if (
+                    Number.isNaN(
+                        weekendValue
+                    )
+                ) {
+
+                    console.warn(
+                        'Cấu hình WEEKEND có value không hợp lệ.'
+                    );
+
+                }
+
+            } catch (error) {
+
+                console.error(
+                    'Load system configurations error:',
+                    error
+                );
+
+
+                message.error(
+                    'Không thể tải cấu hình hệ số lương.'
+                );
+
+            } finally {
+
+                setConfigurationLoading(
+                    false
+                );
+
+            }
+
+        };
+
+
+    // =======================================================
+    // GET SALARY COEFFICIENT
+    // =======================================================
+
+    const getSalaryCoefficient = (
+        dayType
+    ) => {
+
+        if (
+            dayType ===
+            DAY_TYPE.HOLIDAY
+        ) {
+
+            return getConfigurationValue(
+                'HOLIDAY'
+            );
+
+        }
+
+
+        if (
+            dayType ===
+            DAY_TYPE.WEEKEND
+        ) {
+
+            return getConfigurationValue(
+                'WEEKEND'
+            );
+
+        }
+
+
+        return 1;
+
+    };
+
+
+    // =======================================================
+    // DAY TYPE STATE
+    // =======================================================
+
+    const [
+        dayType,
+        setDayType,
+    ] =
+        useState(
+            DAY_TYPE.NORMAL
+        );
+
+
+    // =======================================================
+    // CURRENT SALARY COEFFICIENT
+    // =======================================================
+
+    const salaryCoefficient =
+        useMemo(
+            () => {
+
+                return getSalaryCoefficient(
+                    dayType
+                );
+
+            },
+            [
+                dayType,
+                systemConfigurations,
+            ]
+        );
+
+
+    // =======================================================
+    // HANDLE HOLIDAY CHECKBOX
+    // =======================================================
+
+    const handleHolidayChange = (
+        checked
+    ) => {
+
+        if (
+            checked
+        ) {
+
+            setDayType(
+                DAY_TYPE.HOLIDAY
+            );
+
+        } else if (
+            dayType ===
+            DAY_TYPE.HOLIDAY
+        ) {
+
+            setDayType(
+                DAY_TYPE.NORMAL
+            );
+
+        }
+
+    };
+
+
+    // =======================================================
+    // HANDLE WEEKEND CHECKBOX
+    // =======================================================
+
+    const handleWeekendChange = (
+        checked
+    ) => {
+
+        if (
+            checked
+        ) {
+
+            setDayType(
+                DAY_TYPE.WEEKEND
+            );
+
+        } else if (
+            dayType ===
+            DAY_TYPE.WEEKEND
+        ) {
+
+            setDayType(
+                DAY_TYPE.NORMAL
+            );
+
+        }
+
+    };
+
+
+    // =======================================================
+    // HANDLE WORKING DATE CHANGE (AUTO WEEKEND CHECK)
+    // =======================================================
+
+    const handleWorkingDateChange = (
+        date
+    ) => {
+
+        if (
+            !date
+        ) {
+
+            setDayType(
+                DAY_TYPE.NORMAL
+            );
+
+            return;
+
+        }
+
+
+        let dayOfWeek;
+
+        if (
+            typeof date.day === 'function'
+        ) {
+
+            dayOfWeek =
+                date.day();
+
+        } else if (
+            typeof date.getDay === 'function'
+        ) {
+
+            dayOfWeek =
+                date.getDay();
+
+        } else if (
+            dayjs &&
+            typeof dayjs === 'function'
+        ) {
+
+            dayOfWeek =
+                dayjs(
+                    date
+                ).day();
+
+        } else {
+
+            dayOfWeek =
+                new Date(
+                    date
+                ).getDay();
+
+        }
+
+
+        if (
+            dayOfWeek === 0
+        ) {
+
+            setDayType(
+                DAY_TYPE.WEEKEND
+            );
+
+        } else {
+
+            setDayType(
+                DAY_TYPE.NORMAL
+            );
+
+        }
+
+    };
+
+
+    // =======================================================
     // DEFAULT DATE
     // =======================================================
 
@@ -213,14 +720,34 @@ const App = () => {
             typeof dayjs === 'function'
         ) {
 
+            const initialDate =
+                dayjs();
+
+
             form.setFieldsValue({
 
                 workingDate:
-                    dayjs(),
+                    initialDate,
 
             });
 
+
+            handleWorkingDateChange(
+                initialDate
+            );
+
         }
+
+    }, []);
+
+
+    // =======================================================
+    // INITIAL CONFIG LOAD
+    // =======================================================
+
+    useEffect(() => {
+
+        loadSystemConfigurations();
 
     }, []);
 
@@ -268,8 +795,7 @@ const App = () => {
 
                     idPosition: {
 
-                        $ne:
-                            1,
+                        $notIn: [1, 2, 7, 8, 9],
 
                     },
 
@@ -351,7 +877,7 @@ const App = () => {
                             1,
 
                         pageSize:
-                            10000,
+                            100000,
 
                         sort: [
 
@@ -428,7 +954,7 @@ const App = () => {
 
 
     // =======================================================
-    // INITIAL LOAD
+    // INITIAL EMPLOYEE LOAD
     // =======================================================
 
     useEffect(() => {
@@ -455,10 +981,6 @@ const App = () => {
                         .toLowerCase();
 
 
-                // =============================================
-                // KHÔNG CÓ TỪ KHÓA
-                // =============================================
-
                 if (
                     !keyword
                 ) {
@@ -467,10 +989,6 @@ const App = () => {
 
                 }
 
-
-                // =============================================
-                // FILTER THEO MÃ / TÊN
-                // =============================================
 
                 return employees.filter(
                     employee => {
@@ -572,8 +1090,9 @@ const App = () => {
         );
 
 
-        // Reset search khi mở Modal
-        setEmployeeSearchKeyword('');
+        setEmployeeSearchKeyword(
+            ''
+        );
 
 
         setEmployeeModalOpen(
@@ -638,8 +1157,9 @@ const App = () => {
         );
 
 
-        // Reset search sau khi xác nhận
-        setEmployeeSearchKeyword('');
+        setEmployeeSearchKeyword(
+            ''
+        );
 
 
         setEmployeeModalOpen(
@@ -752,6 +1272,7 @@ const App = () => {
 
                     })
                 )
+
         );
 
 
@@ -852,6 +1373,10 @@ const App = () => {
 
                             'workingHours',
 
+                            'dayType',
+
+                            'salaryCoefficient',
+
                         ],
 
                         filter:
@@ -939,6 +1464,14 @@ const App = () => {
                         row.workingHours
                     ),
 
+                dayType:
+                    dayType,
+
+                salaryCoefficient:
+                    Number(
+                        salaryCoefficient
+                    ),
+
             });
 
         }
@@ -972,14 +1505,98 @@ const App = () => {
             typeof dayjs === 'function'
         ) {
 
+            const initialDate =
+                dayjs();
+
+
             form.setFieldsValue({
 
                 workingDate:
-                    dayjs(),
+                    initialDate,
 
             });
 
+
+            handleWorkingDateChange(
+                initialDate
+            );
+
+        } else {
+
+            setDayType(
+                DAY_TYPE.NORMAL
+            );
+
         }
+
+    };
+
+
+    // =======================================================
+    // VALIDATE DAY TYPE / CONFIG
+    // =======================================================
+
+    const validateDayTypeConfiguration = () => {
+
+        if (
+            dayType ===
+            DAY_TYPE.NORMAL
+        ) {
+
+            return true;
+
+        }
+
+
+        const requiredCode =
+            dayType ===
+                DAY_TYPE.HOLIDAY
+                ? 'HOLIDAY'
+                : 'WEEKEND';
+
+
+        const config =
+            systemConfigurations?.[
+            requiredCode
+            ];
+
+
+        if (
+            !config
+        ) {
+
+            message.error(
+                `Chưa cấu hình hệ số ${requiredCode}.`
+            );
+
+            return false;
+
+        }
+
+
+        const coefficient =
+            Number(
+                config.value
+            );
+
+
+        if (
+            Number.isNaN(
+                coefficient
+            ) ||
+            coefficient <= 0
+        ) {
+
+            message.error(
+                `Giá trị cấu hình ${requiredCode} không hợp lệ.`
+            );
+
+            return false;
+
+        }
+
+
+        return true;
 
     };
 
@@ -1026,8 +1643,22 @@ const App = () => {
             );
 
 
+            const dayTypeLabel =
+                dayType ===
+                    DAY_TYPE.HOLIDAY
+
+                    ? 'Ngày lễ'
+
+                    : dayType ===
+                        DAY_TYPE.WEEKEND
+
+                        ? 'Ngày cuối tuần'
+
+                        : 'Ngày thường';
+
+
             message.success(
-                `Đã tạo chấm công cho ${rows.length} nhân viên ngày ${displayDate}.`
+                `Đã tạo chấm công cho ${rows.length} nhân viên ngày ${displayDate} - ${dayTypeLabel} - hệ số ×${salaryCoefficient}.`
             );
 
 
@@ -1073,10 +1704,6 @@ const App = () => {
 
     const validateWorkingRows = () => {
 
-        // ===================================================
-        // CHECK EMPTY
-        // ===================================================
-
         if (
             !Array.isArray(
                 workingRows
@@ -1092,10 +1719,6 @@ const App = () => {
 
         }
 
-
-        // ===================================================
-        // CHECK DUPLICATE EMPLOYEE
-        // ===================================================
 
         const employeeIds =
             workingRows.map(
@@ -1127,10 +1750,6 @@ const App = () => {
 
         }
 
-
-        // ===================================================
-        // CHECK EACH ROW
-        // ===================================================
 
         for (
             const row of workingRows
@@ -1235,6 +1854,36 @@ const App = () => {
             message.warning(
                 'Vui lòng chọn ngày công.'
             );
+
+            return;
+
+        }
+
+
+        // ===================================================
+        // VALIDATE CONFIGURATION
+        // ===================================================
+
+        if (
+            configurationLoading
+        ) {
+
+            message.warning(
+                'Hệ thống đang tải cấu hình hệ số lương. Vui lòng thử lại.'
+            );
+
+            return;
+
+        }
+
+
+        const isDayTypeValid =
+            validateDayTypeConfiguration();
+
+
+        if (
+            !isDayTypeValid
+        ) {
 
             return;
 
@@ -1557,7 +2206,56 @@ const App = () => {
                     'Xác nhận lưu chấm công',
 
                 content:
-                    `Bạn đang tạo chấm công cho ${rowsToCreate.length} nhân viên ngày ${displayDate}.`,
+
+                    <div>
+
+                        <Typography.Paragraph>
+
+                            Bạn đang tạo chấm công cho{' '}
+
+                            <Typography.Text strong>
+                                {rowsToCreate.length}
+                            </Typography.Text>{' '}
+
+                            nhân viên ngày{' '}
+
+                            <Typography.Text strong>
+                                {displayDate}
+                            </Typography.Text>.
+
+                        </Typography.Paragraph>
+
+
+                        <Typography.Paragraph
+                            style={{
+                                marginBottom:
+                                    0,
+                            }}
+                        >
+
+                            Loại ngày:{' '}
+
+                            <Typography.Text strong>
+
+                                {
+                                    dayType ===
+                                        DAY_TYPE.HOLIDAY
+
+                                        ? 'Ngày lễ'
+
+                                        : dayType ===
+                                            DAY_TYPE.WEEKEND
+
+                                            ? 'Ngày cuối tuần'
+
+                                            : 'Ngày thường'
+                                }
+
+                            </Typography.Text>
+
+                        </Typography.Paragraph>
+
+                    </div>,
 
                 okText:
                     'Lưu',
@@ -1599,10 +2297,6 @@ const App = () => {
             );
 
         } finally {
-
-            // ===================================================
-            // CHỈ KẾT THÚC LOADING SAU KHI KIỂM TRA
-            // ===================================================
 
             setLoading(
                 false
@@ -1745,7 +2439,7 @@ const App = () => {
                 'index',
 
             width:
-                70,
+                50,
 
             align:
                 'center',
@@ -1769,7 +2463,7 @@ const App = () => {
                 'code',
 
             width:
-                180,
+                120,
 
             render: (
                 _,
@@ -1805,6 +2499,9 @@ const App = () => {
             title:
                 'Nhân viên',
 
+            width:
+                180,
+
             key:
                 'employee',
 
@@ -1821,26 +2518,16 @@ const App = () => {
 
                 return (
 
-                    <Flex
-                        gap={8}
-                        align="center"
+                    <Typography.Text
+                        strong
                     >
 
-                        <UserOutlined />
+                        {
+                            employee?.name ||
+                            '-'
+                        }
 
-
-                        <Typography.Text
-                            strong
-                        >
-
-                            {
-                                employee?.name ||
-                                '-'
-                            }
-
-                        </Typography.Text>
-
-                    </Flex>
+                    </Typography.Text>
 
                 );
 
@@ -1852,13 +2539,13 @@ const App = () => {
         {
 
             title:
-                'Số giờ công',
+                'Giờ công',
 
             key:
                 'workingHours',
 
             width:
-                220,
+                100,
 
             render: (
                 _,
@@ -1909,13 +2596,16 @@ const App = () => {
         {
 
             title:
-                'Thao tác',
+                '',
 
             key:
                 'action',
 
+            fixed:
+                'right',
+
             width:
-                100,
+                50,
 
             align:
                 'center',
@@ -1925,19 +2615,24 @@ const App = () => {
                 record
             ) => (
 
-                <Button
-                    danger
-                    type="text"
-                    icon={
-                        <DeleteOutlined />
-                    }
+                <Tooltip
                     title="Xóa nhân viên"
-                    onClick={() =>
-                        removeEmployee(
-                            record.idEmployee
-                        )
-                    }
-                />
+                >
+
+                    <Button
+                        danger
+                        type="text"
+                        icon={
+                            <DeleteOutlined />
+                        }
+                        onClick={() =>
+                            removeEmployee(
+                                record.idEmployee
+                            )
+                        }
+                    />
+
+                </Tooltip>
 
             ),
 
@@ -1957,15 +2652,14 @@ const App = () => {
                 width:
                     '100%',
 
-                paddingBottom:
-                    16,
 
             }}
         >
 
             <Spin
                 spinning={
-                    loading
+                    loading ||
+                    configurationLoading
                 }
             >
 
@@ -1979,65 +2673,17 @@ const App = () => {
                     }
                 >
 
-                    {/* ============================================= */}
-                    {/* HEADER */}
-                    {/* ============================================= */}
-
-                    <Flex
-                        vertical
-                        gap={4}
-                        style={{
-                            marginBottom:
-                                20,
-                        }}
-                    >
-
-                        <Typography.Title
-                            level={4}
-                            style={{
-                                margin:
-                                    0,
-                            }}
-                        >
-
-                            Chấm công
-
-                        </Typography.Title>
-
-
-                        <Typography.Text
-                            type="secondary"
-                        >
-
-                            Chọn ngày công và nhân viên, sau đó nhập số giờ làm việc tương ứng.
-
-                        </Typography.Text>
-
-                    </Flex>
-
 
                     {/* ============================================= */}
                     {/* WORKING DATE */}
                     {/* ============================================= */}
 
-                    <div
-                        style={{
-
-                            display:
-                                'grid',
-
-                            gridTemplateColumns:
-                                'minmax(280px, 1fr)',
-
-                            gap:
-                                16,
-
-                            marginBottom:
-                                8,
-
-                        }}
+                    <Flex
+                        gap={12}
+                        align="end"
+                        justify="start"
+                        wrap="wrap"
                     >
-
                         <Form.Item
                             label="Ngày công"
                             name="workingDate"
@@ -2059,7 +2705,7 @@ const App = () => {
                             <DatePicker
                                 style={{
                                     width:
-                                        '100%',
+                                        300,
 
                                     maxWidth:
                                         400,
@@ -2070,21 +2716,81 @@ const App = () => {
                                 allowClear={
                                     false
                                 }
+                                onChange={(date) => {
+
+                                    handleWorkingDateChange(
+                                        date
+                                    );
+
+                                }}
                                 disabledDate={(current) => {
-                                    if (!current || !dayjs) {
+
+                                    if (
+                                        !current ||
+                                        !dayjs
+                                    ) {
+
                                         return false;
+
                                     }
+
 
                                     return current.isAfter(
                                         dayjs(),
                                         'day'
                                     );
+
                                 }}
                             />
 
                         </Form.Item>
+                        <Flex
+                            gap={24}
+                            wrap="wrap"
+                            align="center"
+                            style={{
+                                marginBottom:
+                                    20,
+                            }}
+                        >
 
-                    </div>
+                            <Checkbox
+                                checked={
+                                    dayType ===
+                                    DAY_TYPE.HOLIDAY
+                                }
+                                onChange={
+                                    event =>
+                                        handleHolidayChange(
+                                            event.target.checked
+                                        )
+                                }
+                            >
+
+                                Ngày lễ
+
+                            </Checkbox>
+
+
+                            <Checkbox
+                                checked={
+                                    dayType ===
+                                    DAY_TYPE.WEEKEND
+                                }
+                                onChange={
+                                    event =>
+                                        handleWeekendChange(
+                                            event.target.checked
+                                        )
+                                }
+                            >
+
+                                Ngày cuối tuần
+
+                            </Checkbox>
+
+                        </Flex>
+                    </Flex>
 
 
                     {/* ============================================= */}
@@ -2195,7 +2901,7 @@ const App = () => {
                         }
                         scroll={{
                             x:
-                                800,
+                                400,
                         }}
                         locale={{
 
@@ -2241,131 +2947,6 @@ const App = () => {
 
 
                     {/* ============================================= */}
-                    {/* TOTAL */}
-                    {/* ============================================= */}
-
-                    {
-                        workingRows.length > 0 &&
-                        (
-                            <Flex
-                                justify="space-between"
-                                align="center"
-                                wrap="wrap"
-                                gap={12}
-                                style={{
-
-                                    marginTop:
-                                        16,
-
-                                    padding:
-                                        16,
-
-                                    border:
-                                        '1px solid #f0f0f0',
-
-                                    borderRadius:
-                                        8,
-
-                                    background:
-                                        '#fafafa',
-
-                                }}
-                            >
-
-                                <Flex
-                                    gap={24}
-                                    wrap="wrap"
-                                >
-
-                                    <div>
-
-                                        <Typography.Text
-                                            type="secondary"
-                                        >
-
-                                            Số nhân viên
-
-                                        </Typography.Text>
-
-
-                                        <div>
-
-                                            <Typography.Text
-                                                strong
-                                            >
-
-                                                {
-                                                    workingRows.length
-                                                }
-
-                                            </Typography.Text>
-
-                                        </div>
-
-                                    </div>
-
-
-                                    <div>
-
-                                        <Typography.Text
-                                            type="secondary"
-                                        >
-
-                                            Tổng giờ công
-
-                                        </Typography.Text>
-
-
-                                        <div>
-
-                                            <Typography.Text
-                                                strong
-                                            >
-
-                                                {
-                                                    workingRows
-
-                                                        .reduce(
-
-                                                            (
-                                                                total,
-                                                                row
-                                                            ) =>
-
-                                                                total +
-                                                                toNumber(
-                                                                    row.workingHours
-                                                                ),
-
-                                                            0
-
-                                                        )
-
-                                                        .toLocaleString(
-                                                            'vi-VN',
-                                                            {
-
-                                                                maximumFractionDigits:
-                                                                    2,
-
-                                                            }
-                                                        )
-                                                } giờ
-
-                                            </Typography.Text>
-
-                                        </div>
-
-                                    </div>
-
-                                </Flex>
-
-                            </Flex>
-                        )
-                    }
-
-
-                    {/* ============================================= */}
                     {/* SAVE */}
                     {/* ============================================= */}
 
@@ -2387,7 +2968,8 @@ const App = () => {
                                 loading
                             }
                             disabled={
-                                workingRows.length === 0
+                                workingRows.length === 0 ||
+                                configurationLoading
                             }
                         >
 
@@ -2417,14 +2999,14 @@ const App = () => {
                     cancelText="Hủy"
                     onCancel={() => {
 
-                        // Khôi phục selection trước khi mở Modal
                         setSelectedEmployeeIds(
                             workingRowEmployeeIds
                         );
 
 
-                        // Reset search
-                        setEmployeeSearchKeyword('');
+                        setEmployeeSearchKeyword(
+                            ''
+                        );
 
 
                         setEmployeeModalOpen(
@@ -2480,11 +3062,10 @@ const App = () => {
 
                             width:
                                 '100%',
-
-                            marginBottom:
-                                16,
+                            marginBottom: 16
 
                         }}
+
                     />
 
 
