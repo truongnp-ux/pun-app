@@ -337,6 +337,7 @@ const App = () => {
 
         const conditions = [
             {
+                parentId: { $notEmpty: true },
                 declarationDate: {
                     $eq: dateStr,
                 },
@@ -1207,7 +1208,7 @@ const App = () => {
                 title: 'Nhân sự huy động',
                 icon: <TeamOutlined style={{ fontSize: 18 }} />,
                 value: todayPersonnel,
-                prevValue: `vs ${yesterdayPersonnel} người ngày hôm qua`,
+                prevValue: `vs ${yesterdayPersonnel} người ngày hôm trước`,
                 trend: personnelTrend.trend,
                 trendType: personnelTrend.trendType,
                 color: '#06e8e4ff',
@@ -1218,7 +1219,7 @@ const App = () => {
                 title: 'Khu vực thi công',
                 icon: <EnvironmentOutlined style={{ fontSize: 18 }} />,
                 value: todayAreas,
-                prevValue: `vs ${yesterdayAreas} khu vực ngày hôm qua`,
+                prevValue: `vs ${yesterdayAreas} khu vực ngày hôm trước`,
                 trend: areaTrend.trend,
                 trendType: areaTrend.trendType,
                 color: '#00a41eff',
@@ -1229,7 +1230,7 @@ const App = () => {
                 title: 'Hạng mục thi công',
                 icon: <OrderedListOutlined style={{ fontSize: 18 }} />,
                 value: todayItems,
-                prevValue: `vs ${yesterdayItems} hạng mục ngày hôm qua`,
+                prevValue: `vs ${yesterdayItems} hạng mục ngày hôm trước`,
                 trend: itemTrend.trend,
                 trendType: itemTrend.trendType,
                 color: '#0080ffff',
@@ -1240,7 +1241,7 @@ const App = () => {
                 title: 'Trị giá lắp đặt',
                 icon: <DollarOutlined style={{ fontSize: 18 }} />,
                 value: formatCurrency(todayInstallation),
-                prevValue: `vs ${formatCurrency(yesterdayInstallation)} ngày hôm qua`,
+                prevValue: `vs ${formatCurrency(yesterdayInstallation)} ngày hôm trước`,
                 trend: installationTrend.trend,
                 trendType: installationTrend.trendType,
                 color: '#06c52cff',
@@ -1251,7 +1252,7 @@ const App = () => {
                 title: 'Trị giá BOQ kế hoạch',
                 icon: <DollarOutlined style={{ fontSize: 18 }} />,
                 value: formatCurrency(todayBoq),
-                prevValue: `vs ${formatCurrency(yesterdayBoq)} ngày hôm qua`,
+                prevValue: `vs ${formatCurrency(yesterdayBoq)} ngày hôm trước`,
                 trend: boqTrend.trend,
                 trendType: boqTrend.trendType,
                 color: '#feaf1cff',
@@ -1537,8 +1538,8 @@ const CardSummary = ({
                             color: 'white',
                             backgroundColor: color,
                             borderRadius: '8px',
-                            width: 30,
-                            height: 30,
+                            width: 35,
+                            height: 35,
                             justifyContent: 'center',
                             alignItems: 'center',
                             display: 'flex',
@@ -1822,8 +1823,8 @@ function ProcessDistributionChart({
                         style={{
                             color: 'white',
                             backgroundColor: '#33beffff',
-                            width: 28,
-                            height: 28,
+                            width: 35,
+                            height: 35,
                             borderRadius: 6,
                             display: 'flex',
                             alignItems: 'center',
@@ -2016,8 +2017,8 @@ function MobilizationTrendChart({
                         style={{
                             color: 'white',
                             backgroundColor: '#04c217ff',
-                            width: 28,
-                            height: 28,
+                            width: 35,
+                            height: 35,
                             borderRadius: 6,
                             display: 'flex',
                             alignItems: 'center',
@@ -2298,7 +2299,7 @@ function InstallationPlanDetailCard({
             ) : (
                 <Flex align="start" gap={4}>
                     <CaretRightFilled style={{ fontSize: 12, color: '#232323ff', marginTop: 4 }} />
-                    <span style={{ color: '#262626' }}>{record.subItemName} - {record.processTypeName}</span>
+                    <span style={{ color: '#262626' }}>{record.subItemName}</span>
                 </Flex>
             ),
         },
@@ -2464,7 +2465,7 @@ function InstallationPlanDetailCard({
                         sub.processTypeName,
                         `${sub.quantity} ${sub.unit}`,
                         sub.totalAmount,
-                        `${sub.workerCount} Người`,
+                        `${sub.workerCount} người`,
                         workersStr,
                     ]);
                 });
@@ -2485,9 +2486,9 @@ function InstallationPlanDetailCard({
             ];
 
             const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, 'Chi tiết lắp đặt');
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'CHI TIẾT KẾ HOẠCH LẮP ĐẶT');
 
-            const fileName = `Ke_hoach_lap_dat_${reportDateStr.replace(/\//g, '-')}.xlsx`;
+            const fileName = `CHI_TIET_KE_HOACH_LAP_DAT_HANG_NGAY_${dayjs().format('DD-MM-YYYY')}_${dayjs().format('HH:mm:ss')}.xlsx`;
             XLSX.writeFile(workbook, fileName);
 
             message.success('Xuất file Excel thành công!');
@@ -2508,8 +2509,8 @@ function InstallationPlanDetailCard({
                         style={{
                             color: 'white',
                             backgroundColor: '#029b16ff',
-                            width: 28,
-                            height: 28,
+                            width: 35,
+                            height: 35,
                             borderRadius: 6,
                             display: 'flex',
                             alignItems: 'center',
@@ -2518,16 +2519,19 @@ function InstallationPlanDetailCard({
                     >
                         <ApartmentOutlined style={{ fontSize: 18 }} />
                     </div>
-                    <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
-                        Chi tiết kế hoạch lắp đặt hằng ngày
-                    </Typography.Title>
+                    <Flex vertical>
+                        <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
+                            Chi tiết kế hoạch lắp đặt hằng ngày
+                        </Typography.Title>
+                        <Typography.Text type="secondary" style={{ textTransform: 'uppercase' }}>
+                            <CalendarOutlined /> {reportDateStr}{' • '}{reportProjectStr}
+                        </Typography.Text>
+                    </Flex>
                 </Flex>
             }
             extra={
                 <Flex align="center" gap={12}>
-                    <Typography.Text style={{ color: '#1677ff', fontSize: 13, fontWeight: 500 }}>
-                        <CalendarOutlined /> {reportDateStr}{' • '}{reportProjectStr}
-                    </Typography.Text>
+
                     <Button
                         icon={<CloudDownloadOutlined />}
                         onClick={handleExportExcel}
