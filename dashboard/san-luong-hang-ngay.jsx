@@ -455,26 +455,6 @@ const App = () => {
                     onValuesChange={handleValuesChange}
                 >
                     <Flex gap={16} wrap align="center" style={{ width: '100%' }}>
-                        {/* DỰ ÁN */}
-                        <Form.Item
-                            name="projectId"
-                            label="Dự án"
-                            style={{ flex: 1, maxWidth: 300, marginBottom: 0 }}
-                        >
-                            <Select
-                                showSearch
-                                allowClear
-                                placeholder="Tất cả dự án"
-                                style={{ width: '100%' }}
-                                loading={projectLoading}
-                                filterOption={false}
-                                onSearch={handleProjectSearch}
-                                popupMatchSelectWidth={400}
-                                options={projectOptions}
-                                notFoundContent={projectLoading ? <Spin size="small" /> : null}
-                            />
-                        </Form.Item>
-
                         {/* KHOẢNG THỜI GIAN */}
                         <Form.Item
                             name="dateRange"
@@ -499,6 +479,25 @@ const App = () => {
                                 }}
                             />
                         </Form.Item>
+                        {/* DỰ ÁN */}
+                        <Form.Item
+                            name="projectId"
+                            label="Dự án"
+                            style={{ flex: 1, maxWidth: 300, marginBottom: 0 }}
+                        >
+                            <Select
+                                showSearch
+                                allowClear
+                                placeholder="Tất cả dự án"
+                                style={{ width: '100%' }}
+                                loading={projectLoading}
+                                filterOption={false}
+                                onSearch={handleProjectSearch}
+                                popupMatchSelectWidth={400}
+                                options={projectOptions}
+                                notFoundContent={projectLoading ? <Spin size="small" /> : null}
+                            />
+                        </Form.Item>
                     </Flex>
                 </Form>
             </Card>
@@ -507,7 +506,7 @@ const App = () => {
             <div
                 style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                    gridTemplateColumns: 'repeat(4, minmax(230px, 1fr))',
                     gap: '16px',
                     width: '100%',
                 }}
@@ -619,7 +618,7 @@ const CardSummary = ({ title, icon, value, color, bgGradient, loading }) => {
                         <Typography.Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
                             {title}
                         </Typography.Text>
-                        <Typography.Title level={1} style={{ margin: 0, fontWeight: 700, color: '#1f1f1f' }}>
+                        <Typography.Title level={3} style={{ margin: 0, fontWeight: 700, color: '#1f1f1f' }}>
                             {value}
                         </Typography.Title>
                     </Flex>
@@ -662,7 +661,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                     text: `Tổng sản lượng lắp đặt theo ngày`,
                     subtext: `Dự án: ${selectedProjectName ? selectedProjectName.toUpperCase() : 'TẤT CẢ DỰ ÁN'}`,
                     left: 'left',
-                    top: 10,
+                    // top: 10,
                     textStyle: {
                         fontSize: 14,
                         fontWeight: 'bold',
@@ -686,7 +685,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                     },
                 },
                 legend: {
-                    top: 10,
+                    top: 50,
                     right: 10,
                     icon: 'rect',
                     itemWidth: 12,

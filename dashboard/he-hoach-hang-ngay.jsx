@@ -1556,7 +1556,7 @@ const CardSummary = ({
         >
             <Spin spinning={cardsLoading} style={{ width: '100%' }}>
                 <Flex gap={4} align="end" wrap>
-                    <Typography.Title level={1} style={{ marginBottom: 0 }}>
+                    <Typography.Title level={3} style={{ marginBottom: 0 }}>
                         {value}
                     </Typography.Title>
                     <Tag
