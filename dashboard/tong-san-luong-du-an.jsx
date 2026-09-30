@@ -530,47 +530,63 @@ const App = () => {
             </Card>
 
             {/* 4 CARDS */}
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, minmax(230px, 1fr))',
-                    gap: '16px',
-                    width: '100%',
-                }}
-            >
-                <CardSummary
-                    title="Trị giá BOQ - Cost"
-                    icon={<DollarOutlined style={{ fontSize: 20 }} />}
-                    value={formatCurrency(totalBoqValue)}
-                    color="#1677ff"
-                    bgGradient="linear-gradient(135deg, #e6f4ff 0%, #ffffff 100%)"
-                    loading={dataLoading}
-                />
-                {/* <CardSummary
-                    title="Tổng trị giá lắp đặt"
-                    icon={<RiseOutlined style={{ fontSize: 20 }} />}
-                    value={formatCurrency(totalInstallationValue)}
-                    color="#52c41a"
-                    bgGradient="linear-gradient(135deg, #f6ffed 0%, #ffffff 100%)"
-                    loading={dataLoading}
-                /> */}
-                <CardSummary
-                    title="Trị giá lắp đặt(BOQ)"
-                    icon={<DollarOutlined style={{ fontSize: 20 }} />}
-                    value={formatCurrency(totalBoqInstallation)}
-                    color="#52c41a"
-                    bgGradient="linear-gradient(135deg, #f6ffed 0%, #ffffff 100%)"
-                    loading={dataLoading}
-                />
-                <CardSummary
-                    title="Trị giá lắp đặt(Non BOQ)"
-                    icon={<DollarOutlined style={{ fontSize: 20 }} />}
-                    value={formatCurrency(totalNonBoqInstallation)}
-                    color="#fa8c16"
-                    bgGradient="linear-gradient(135deg, #fff7e6 0%, #ffffff 100%)"
-                    loading={dataLoading}
-                />
-            </div>
+
+            <Flex justify='space-between' gap={16} wrap style={{ width: '100%' }}>
+                <div
+                    style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, minmax(230px, 1fr))',
+                        gap: '16px',
+                        flex: 1,
+                    }}
+                >
+                    <CardSummary
+                        title="Trị giá BOQ - Cost"
+                        icon={<DollarOutlined style={{ fontSize: 20 }} />}
+                        value={formatCurrency(totalBoqValue)}
+                        color="#1677ff"
+                        bgGradient="linear-gradient(135deg, #e6f4ff 0%, #ffffff 100%)"
+                        loading={dataLoading}
+                    />
+                    <CardSummary
+                        title="Tổng trị giá lắp đặt"
+                        icon={<RiseOutlined style={{ fontSize: 20 }} />}
+                        value={formatCurrency(totalInstallationValue)}
+                        color="#52c41a"
+                        bgGradient="linear-gradient(135deg, #f6ffed 0%, #ffffff 100%)"
+                        loading={dataLoading}
+                    />
+                    <CardSummary
+                        title="Trị giá lắp đặt(BOQ)"
+                        icon={<DollarOutlined style={{ fontSize: 20 }} />}
+                        value={formatCurrency(totalBoqInstallation)}
+                        color="#8310c1ff"
+                        bgGradient="linear-gradient(135deg, #efd9ffff 0%, #ffffff 100%)"
+                        loading={dataLoading}
+                    />
+                    <CardSummary
+                        title="Trị giá lắp đặt(Non BOQ)"
+                        icon={<DollarOutlined style={{ fontSize: 20 }} />}
+                        value={formatCurrency(totalNonBoqInstallation)}
+                        color="#fa8c16"
+                        bgGradient="linear-gradient(135deg, #fff7e6 0%, #ffffff 100%)"
+                        loading={dataLoading}
+                    />
+                </div>
+                <Card
+                    size="small"
+                    style={{ flex: 1, }}
+                >
+                    <Spin spinning={dataLoading}>
+                        <TreemapChart
+                            selectedProjectName={selectedProjectName}
+                            tableData={tableData}
+                            dateRangeStr={dateRangeStr}
+                            constructionCodes={constructionCodes}
+                        />
+                    </Spin>
+                </Card>
+            </Flex>
 
             {/* CHART CARD */}
             <Card
@@ -690,8 +706,10 @@ function ProductionTrendChart({ selectedProjectName, tableData, dateRangeStr, co
                 return `${v}`;
             };
 
-            const projectNames = (tableData || []).map((item, index) => `${index + 1}. ${(item.projectName || '').toUpperCase()}`);
-            const boqInstallationData = (tableData || []).map(item => item.boqInstallation || 0);
+            const top10ProjectHasTotalCumulativeValue = (tableData || []).filter(item => item.totalCumulative > 0).sort((a, b) => b.totalCumulative - a.totalCumulative).slice(0, 10);
+
+            const projectNames = (top10ProjectHasTotalCumulativeValue || []).map((item, index) => `${index + 1}. ${(item.projectName || '').toUpperCase()}`);
+            const boqInstallationData = (top10ProjectHasTotalCumulativeValue || []).map(item => item.boqInstallation || 0);
 
             // Rich palette of visually distinct, vibrant colors for construction codes
             const distinctColors = [
@@ -738,7 +756,7 @@ function ProductionTrendChart({ selectedProjectName, tableData, dateRangeStr, co
                 // Filter construction codes that have at least one project with amount > 0
                 const activeCodes = constructionCodes.filter(c => {
                     const cId = normalizeId(c.id);
-                    return (tableData || []).some(item => (item.nonBoqCodes?.[cId] || 0) > 0);
+                    return (top10ProjectHasTotalCumulativeValue || []).some(item => (item.nonBoqCodes?.[cId] || 0) > 0);
                 });
 
                 const targetCodes = activeCodes.length > 0 ? activeCodes : constructionCodes;
@@ -748,7 +766,7 @@ function ProductionTrendChart({ selectedProjectName, tableData, dateRangeStr, co
                     const codeColor = getCodeColor(idx);
                     const cId = normalizeId(codeObj.id);
 
-                    const codeData = (tableData || []).map(item => item.nonBoqCodes?.[cId] || 0);
+                    const codeData = (top10ProjectHasTotalCumulativeValue || []).map(item => item.nonBoqCodes?.[cId] || 0);
 
                     legendData.push(codeName);
                     seriesList.push({
@@ -773,8 +791,8 @@ function ProductionTrendChart({ selectedProjectName, tableData, dateRangeStr, co
 
             const option = {
                 title: {
-                    text: 'Sản Lượng Lắp Đặt BOQ / NON-BOQ',
-                    subtext: `Ngày xem: ${dateRangeStr} • Dự án: ${selectedProjectName || 'Tất cả dự án'}`,
+                    text: 'Top 10 Dự Án Có Sản Lượng Lắp Đặt BOQ và NON-BOQ Cao Nhất',
+                    subtext: `Ngày xem: ${dateRangeStr} • Dự án: ${selectedProjectName || 'Top 10 dự án'}`,
                     left: 'left',
                     textStyle: {
                         fontSize: 15,
@@ -880,6 +898,478 @@ function ProductionTrendChart({ selectedProjectName, tableData, dateRangeStr, co
     }, [tableData]);
 
     return <div ref={chartRef} style={{ width: '100%', height: chartHeight }} />;
+}
+
+// =========================================================
+// TREE MAP CHART COMPONENT
+// =========================================================
+
+function TreemapChart({
+    selectedProjectName,
+    tableData,
+    dateRangeStr,
+    constructionCodes,
+}) {
+    const chartRef = useRef(null);
+
+    useEffect(() => {
+        let chartInstance = null;
+        let isMounted = true;
+
+        async function initChart() {
+            if (!chartRef.current) return;
+
+            const echarts = await ctx.requireAsync(
+                'echarts@5/dist/echarts.min.js'
+            );
+
+            if (!isMounted || !chartRef.current) return;
+
+            chartInstance =
+                echarts.getInstanceByDom(chartRef.current) ||
+                echarts.init(chartRef.current);
+
+            // =========================================================
+            // FORMAT
+            // =========================================================
+
+            const formatCurrencyValue = (value) => {
+                const v = Number(value || 0);
+
+                return formatCurrency(v);
+            };
+
+            const formatCompact = (value) => {
+                const v = Number(value || 0);
+
+                if (!v) return '0';
+
+                if (v >= 1e9) {
+                    const n = v / 1e9;
+
+                    return `${n % 1 === 0 ? n.toFixed(0) : n.toFixed(1)}B`;
+                }
+
+                if (v >= 1e6) {
+                    const n = v / 1e6;
+
+                    return `${n % 1 === 0 ? n.toFixed(0) : n.toFixed(1)}M`;
+                }
+
+                if (v >= 1e3) {
+                    const n = v / 1e3;
+
+                    return `${n % 1 === 0 ? n.toFixed(0) : n.toFixed(1)}K`;
+                }
+
+                return v.toLocaleString('vi-VN');
+            };
+
+            // =========================================================
+            // COLORS
+            // =========================================================
+
+            const projectColors = [
+                '#5B8FF9',
+                '#61DDAA',
+                '#65789B',
+                '#F6BD16',
+                '#7262FD',
+                '#78D3F8',
+                '#9661BC',
+                '#F6903D',
+                '#008685',
+                '#F08BB4',
+            ];
+
+            const getProjectColor = (index) => {
+                return projectColors[index % projectColors.length];
+            };
+
+            // =========================================================
+            // TOP 10 PROJECT
+            // =========================================================
+
+            const top10Projects = (tableData || [])
+                .filter(
+                    (item) =>
+                        Number(item.totalCumulative || 0) > 0
+                )
+                .sort(
+                    (a, b) =>
+                        Number(b.totalCumulative || 0) -
+                        Number(a.totalCumulative || 0)
+                );
+
+            // =========================================================
+            // CONSTRUCTION CODES CÓ DỮ LIỆU
+            // =========================================================
+
+            const activeCodes = (constructionCodes || []).filter(
+                (code) => {
+                    const codeId = normalizeId(code.id);
+
+                    return top10Projects.some(
+                        (item) =>
+                            Number(
+                                item.nonBoqCodes?.[codeId] || 0
+                            ) > 0
+                    );
+                }
+            );
+
+            const targetCodes =
+                activeCodes.length > 0
+                    ? activeCodes
+                    : constructionCodes || [];
+
+            // =========================================================
+            // COLOR MAP
+            // =========================================================
+
+            const codeColorMap = {};
+
+            targetCodes.forEach((codeObj, index) => {
+                const codeId = normalizeId(codeObj.id);
+
+                codeColorMap[codeId] =
+                    getProjectColor(index);
+            });
+
+            // =========================================================
+            // BUILD TREEMAP
+            //
+            // Mỗi project = 1 node cấp 1
+            //
+            // Project
+            //   ├── BOQ
+            //   ├── Code 1
+            //   ├── Code 2
+            //   └── Code 3
+            // =========================================================
+
+            const treemapData = top10Projects.map((item, index) => {
+                const boqValue = Number(
+                    item.boqInstallation || 0
+                );
+
+                const details = [];
+
+                // BOQ
+                if (boqValue > 0) {
+                    details.push({
+                        name: 'Trị Giá Lắp Đặt BOQ',
+                        value: boqValue,
+                        color: '#722ed1',
+                    });
+                }
+
+                // NON-BOQ
+                targetCodes.forEach((codeObj, codeIndex) => {
+                    const codeId = normalizeId(codeObj.id);
+
+                    const value = Number(
+                        item.nonBoqCodes?.[codeId] || 0
+                    );
+
+                    if (value <= 0) return;
+
+                    details.push({
+                        name:
+                            codeObj.code ||
+                            `MÃ ${codeObj.id}`,
+
+                        value,
+
+                        color: codeColorMap[codeId],
+                    });
+                });
+
+                return {
+                    // TÊN HIỂN THỊ TRÊN Ô
+                    name:
+                        `${index + 1}. ` +
+                        String(
+                            item.projectName || 'Không xác định'
+                        ).toUpperCase(),
+
+                    // DIỆN TÍCH Ô = TOTAL PROJECT
+                    value: Number(
+                        item.totalCumulative || 0
+                    ),
+
+                    projectName:
+                        item.projectName || '',
+
+                    projectId:
+                        item.projectId ||
+                        item.id ||
+                        null,
+
+                    totalValue: Number(
+                        item.totalCumulative || 0
+                    ),
+
+                    // Dùng riêng cho tooltip
+                    details,
+
+                    itemStyle: {
+                        color: getProjectColor(index),
+                        borderColor: '#ffffff',
+                        borderWidth: 3,
+                        gapWidth: 3,
+                    },
+                };
+            });
+
+            // =========================================================
+            // OPTION
+            // =========================================================
+
+            const option = {
+                title: {
+                    text:
+                        'Sản Lượng Lắp Đặt BOQ và NON-BOQ Theo Dự Án',
+
+                    subtext:
+                        `Ngày xem: ${dateRangeStr} • ` +
+                        `Dự án: ${selectedProjectName ||
+                        'Tất cả dự án'
+                        }`,
+
+                    left: 20,
+                    top: 10,
+
+                    textStyle: {
+                        fontSize: 15,
+                        fontWeight: 'bold',
+                        color: '#1f1f1f',
+                    },
+
+                    subtextStyle: {
+                        fontSize: 12,
+                        color: '#8c8c8c',
+                    },
+                },
+
+                // =====================================================
+                // TOOLTIP
+                // =====================================================
+
+                tooltip: {
+                    trigger: 'item',
+
+                    backgroundColor: 'rgba(31, 31, 31, 0.96)',
+                    borderWidth: 0,
+                    padding: 12,
+
+                    textStyle: {
+                        color: '#ffffff',
+                        fontSize: 12,
+                    },
+
+                    formatter: (info) => {
+                        const data = info.data;
+
+                        if (!data) return '';
+
+                        let html = `
+            <div style="
+                font-size:14px;
+                font-weight:700;
+                margin-bottom:10px;
+            ">
+                ${data.projectName}
+            </div>
+        `;
+
+                        (data.details || []).forEach((item) => {
+                            html += `
+                <div style="
+                    display:flex;
+                    justify-content:space-between;
+                    align-items:center;
+                    gap:30px;
+                    margin-bottom:5px;
+                ">
+                    <span>
+                        <span style="
+                            display:inline-block;
+                            width:8px;
+                            height:8px;
+                            border-radius:50%;
+                            background:${item.color};
+                            margin-right:7px;
+                        "></span>
+
+                        ${item.name}
+                    </span>
+
+                    <strong style="
+                        white-space:nowrap;
+                    ">
+                        ${formatCurrency(item.value)}
+                    </strong>
+                </div>
+            `;
+                        });
+
+                        html += `
+            <div style="
+                border-top:1px solid rgba(255,255,255,0.2);
+                margin-top:9px;
+                padding-top:7px;
+
+                display:flex;
+                justify-content:space-between;
+                gap:30px;
+            ">
+                <strong>Tổng cộng</strong>
+
+                <strong style="
+                    color:#73d13d;
+                    white-space:nowrap;
+                ">
+                    ${formatCurrency(data.totalValue)}
+                </strong>
+            </div>
+        `;
+
+                        return html;
+                    },
+                },
+
+                // =====================================================
+                // TREEMAP
+                // =====================================================
+
+                series: [
+                    {
+                        type: 'treemap',
+
+                        data: treemapData,
+
+                        roam: false,
+
+                        nodeClick: false,
+
+                        breadcrumb: {
+                            show: false,
+                        },
+
+                        left: 20,
+                        right: 20,
+                        top: 75,
+                        bottom: 20,
+
+                        squareRatio: 1.15,
+
+                        label: {
+                            show: true,
+
+                            position: 'inside',
+
+                            formatter: (params) => {
+                                const value = Number(
+                                    params.value || 0
+                                );
+
+                                return (
+                                    `{name|${params.name}}\n` +
+                                    `{value|${formatCompact(value)}}`
+                                );
+                            },
+
+                            rich: {
+                                name: {
+                                    fontSize: 12,
+                                    fontWeight: 'bold',
+                                    color: '#ffffff',
+                                    lineHeight: 20,
+                                },
+
+                                value: {
+                                    fontSize: 11,
+                                    color: 'rgba(255,255,255,0.9)',
+                                    lineHeight: 17,
+                                },
+                            },
+                        },
+
+                        itemStyle: {
+                            borderColor: '#ffffff',
+                            borderWidth: 3,
+                            gapWidth: 3,
+                        },
+
+                        emphasis: {
+                            itemStyle: {
+                                borderColor: '#ffffff',
+                                borderWidth: 4,
+                                gapWidth: 5,
+                            },
+                        },
+                    },
+                ],
+            };
+
+            chartInstance.setOption(
+                option,
+                true
+            );
+        }
+
+        initChart();
+
+        // =============================================================
+        // RESIZE
+        // =============================================================
+
+        const handleResize = () => {
+            if (chartInstance) {
+                chartInstance.resize();
+            }
+        };
+
+        window.addEventListener(
+            'resize',
+            handleResize
+        );
+
+        // =============================================================
+        // CLEANUP
+        // =============================================================
+
+        return () => {
+            isMounted = false;
+            if (chartInstance) {
+                chartInstance.dispose();
+                chartInstance = null;
+            }
+        };
+    }, [
+        selectedProjectName,
+        tableData,
+        dateRangeStr,
+        constructionCodes,
+    ]);
+
+    // ===============================================================
+    // FIXED HEIGHT
+    // Vì luôn chỉ hiển thị Top 10
+    // ===============================================================
+
+    const chartHeight = 300;
+
+    return (
+        <div
+            ref={chartRef}
+            style={{
+                width: '100%',
+                height: chartHeight,
+            }}
+        />
+    );
 }
 
 // =========================================================
