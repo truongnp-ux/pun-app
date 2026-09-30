@@ -42,8 +42,10 @@ const {
 
 const PROJECT_COLLECTION = 'MD_Project';
 const PAYROLL_PERIOD_COLLECTION = 'PUN_Payroll_Periods';
-const SALARY_COLLECTION = 'PUN_Salaries';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_Construction_Declaration';
+const NON_BOQ_DECLARATION_COLLECTION = 'PUN_Construction_Declaration_Non_BOQ';
+const WORKING_HOURS_COLLECTION = 'PUN_Working_Hours';
+const SALARY_RATES_COLLECTION = 'PUN_Salary_Rates';
 
 const PAGE_SIZE = 200;
 const SEARCH_DEBOUNCE = 500;
@@ -81,13 +83,20 @@ const getResponseData = (response) => {
     return response?.data?.data || [];
 };
 
+const normalizeId = (val) => {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'object') return val.id ? String(val.id) : null;
+    return String(val);
+};
+
 const getEmployeeName = (record) => {
     if (!record) return '-';
+    if (typeof record === 'string') return record;
     if (typeof record.employee === 'string') return record.employee;
     if (record.employee && typeof record.employee === 'object') {
         return record.employee.name || record.employee.employeeName || record.employee.fullName || record.employee.label || record.employeeCode || '-';
     }
-    return record.employeeName || record.employeeCode || '-';
+    return record.name || record.employeeName || record.fullName || record.label || record.employeeCode || '-';
 };
 
 const getEmployeeCode = (record) => {
@@ -95,7 +104,7 @@ const getEmployeeCode = (record) => {
     if (typeof record.employee === 'object' && record.employee?.code) {
         return record.employee.code;
     }
-    return record.employeeCode || record.idEmployee || '-';
+    return record.code || record.employeeCode || record.idEmployee || '-';
 };
 
 const getProjectCode = (record) => {
@@ -104,6 +113,215 @@ const getProjectCode = (record) => {
         return record.project.Project_definition || record.project.code;
     }
     return record.projectCode || record.idProject || '-';
+};
+
+// =========================================================
+// SALARY COMPUTATION HELPER FROM DECLARATIONS & WORKING HOURS
+// =========================================================
+
+const calculateWorkerSalaries = (
+    boqList = [],
+    nonBoqList = [],
+    workingHoursList = [],
+    salaryRatesList = []
+) => {
+    const workerMap = new Map();
+    const workingHoursMap = new Map();
+
+    // Map PUN_Salary_Rates (rateType = SKILL_LEVEL, status = ACTIVE)
+    const salaryRatesBySkillId = new Map();
+    const salaryRatesBySkillName = new Map();
+
+    (salaryRatesList || []).forEach(r => {
+        const rateVal = Number(r.rate || 0);
+        const skillId = normalizeId(r.idSkillLevel || r.skillLevel?.id);
+        if (skillId) {
+            salaryRatesBySkillId.set(String(skillId), rateVal);
+        }
+        if (r.skillLevel?.name || r.skillLevel?.code) {
+            const nameKey = String(r.skillLevel.name || r.skillLevel.code).trim().toLowerCase();
+            salaryRatesBySkillName.set(nameKey, rateVal);
+        }
+    });
+
+    const getDailyRate = (empObj, w) => {
+        const skillId = normalizeId(w.idSkillLevel || w.skillLevel?.id || empObj.idSkillLevel || empObj.skillLevel?.id);
+        if (skillId && salaryRatesBySkillId.has(String(skillId))) {
+            return salaryRatesBySkillId.get(String(skillId));
+        }
+        const skillName = String(w.skillLevel || empObj.skillLevel || '').trim().toLowerCase();
+        if (skillName && salaryRatesBySkillName.has(skillName)) {
+            return salaryRatesBySkillName.get(skillName);
+        }
+        return Number(w.standardSalary || empObj.standardSalary || empObj.standard_salary || empObj.luongChuan || 0);
+    };
+
+    const getOrCreateWorker = (w) => {
+        const empObj = w.employee || {};
+        const empId = normalizeId(w.idEmployee || w.employeeId || empObj.id) || w.employeeCode || getEmployeeName(w);
+
+        if (!workerMap.has(empId)) {
+            const name = getEmployeeName(w);
+            const code = getEmployeeCode(w);
+            const position = w.position || empObj.position || empObj.chucVu || 'CÔNG NHÂN';
+            const skillLevel = w.skillLevel || empObj.skillLevel || empObj.tayNghe || 'THỢ';
+            const dailyRate = getDailyRate(empObj, w);
+
+            workerMap.set(empId, {
+                id: empId,
+                employee: empObj,
+                employeeName: name,
+                employeeCode: code,
+                position,
+                skillLevel,
+                dailyRate,
+                standardSalary: 0,
+                workingHours: 0,
+                workingDays: 0,
+                boqSalary: 0,
+                nonBoqSalary: 0,
+                totalOutputValue: 0,
+                productivityBonus: 0,
+                totalIncome: 0,
+            });
+        }
+        return workerMap.get(empId);
+    };
+
+    // 1. Track declaration dates per worker and overall
+    const workerDeclDatesMap = new Map();
+    const allDeclDatesSet = new Set();
+
+    const addDeclDate = (empId, dateVal) => {
+        if (!dateVal) return;
+        const dStr = dayjs(dateVal).format('YYYY-MM-DD');
+        allDeclDatesSet.add(dStr);
+        if (empId) {
+            if (!workerDeclDatesMap.has(empId)) {
+                workerDeclDatesMap.set(empId, new Set());
+            }
+            workerDeclDatesMap.get(empId).add(dStr);
+        }
+    };
+
+    // Process BOQ Declarations
+    (boqList || []).forEach(decl => {
+        const declDate = decl.declarationDate;
+        const workers = decl.employeeWorkers || [];
+        workers.forEach(w => {
+            const entry = getOrCreateWorker(w);
+            const empId = entry.id;
+            addDeclDate(empId, declDate);
+
+            const amount = Number(w.actualTotalAmount || w.totalAmount || w.amount || 0);
+            entry.boqSalary += amount;
+            entry.totalOutputValue += amount;
+        });
+    });
+
+    // Process Non-BOQ Declarations
+    (nonBoqList || []).forEach(decl => {
+        const declDate = decl.declarationDate;
+        const workers = decl.employeeWorkers || [];
+        workers.forEach(w => {
+            const entry = getOrCreateWorker(w);
+            const empId = entry.id;
+            addDeclDate(empId, declDate);
+
+            const amount = Number(w.actualTotalAmount || w.totalAmount || w.amount || 0);
+            entry.nonBoqSalary += amount;
+            entry.totalOutputValue += amount;
+        });
+    });
+
+    // 2. Process PUN_Working_Hours (chỉ lấy các ngày công có workingDate trùng với declarationDate)
+    (workingHoursList || []).forEach(wh => {
+        const empObj = wh.employee || {};
+        const empId = normalizeId(wh.idEmployee || wh.employeeId || empObj.id) || wh.employeeCode || getEmployeeName(wh);
+        if (!empId) return;
+
+        const whDateStr = wh.workingDate ? dayjs(wh.workingDate).format('YYYY-MM-DD') : null;
+        if (!whDateStr) return;
+
+        // Check if workingDate matches declarationDate
+        const hasWorkerDecl = workerDeclDatesMap.has(empId) && workerDeclDatesMap.get(empId).has(whDateStr);
+        const hasAnyDecl = allDeclDatesSet.has(whDateStr);
+
+        if (!hasWorkerDecl && !hasAnyDecl) {
+            // Skip working hours on dates without matching declarationDate
+            return;
+        }
+
+        const wHours = Number(wh.workingHours || 0);
+        const coef = wh.salaryCoefficient != null && wh.salaryCoefficient !== '' ? Number(wh.salaryCoefficient) : 1;
+        const weightedHours = wHours * coef;
+
+        workingHoursMap.set(empId, (workingHoursMap.get(empId) || 0) + weightedHours);
+
+        if (!workerMap.has(empId)) {
+            const name = getEmployeeName(wh);
+            const code = getEmployeeCode(wh);
+            const position = wh.position || empObj.position || empObj.chucVu || 'CÔNG NHÂN';
+            const skillLevel = wh.skillLevel || empObj.skillLevel || empObj.tayNghe || 'THỢ';
+            const dailyRate = getDailyRate(empObj, wh);
+
+            workerMap.set(empId, {
+                id: empId,
+                employee: empObj,
+                employeeName: name,
+                employeeCode: code,
+                position,
+                skillLevel,
+                dailyRate,
+                standardSalary: 0,
+                workingHours: 0,
+                workingDays: 0,
+                boqSalary: 0,
+                nonBoqSalary: 0,
+                totalOutputValue: 0,
+                productivityBonus: 0,
+                totalIncome: 0,
+            });
+        }
+    });
+
+    // 3. Finalize calculations for each worker
+    const results = Array.from(workerMap.values()).map(worker => {
+        const empId = worker.id;
+        const totalWeightedHours = workingHoursMap.get(empId) || 0;
+        const workingDays = totalWeightedHours / 8; // Ngày công
+
+        // Cột "Lương Chuẩn": = Ngày công * Đơn giá tiền lương (từ PUN_Salary_Rates)
+        const standardSalary = workingDays * (worker.dailyRate || 0);
+
+        const totalOut = Number(worker.totalOutputValue || 0);
+        const diff = totalOut - standardSalary;
+
+        let productivityBonus = 0;
+        let totalIncome = 0;
+
+        // Cột "Giá trị vượt năng xuất": Giá trị tạo ra - Lương chuẩn. Nếu nhỏ hơn 0 thì mặc định bằng 0.
+        // Cột "Tính Thu nhập sau thưởng": nếu "Giá trị vượt năng xuất" < 0 thì = Lương chuẩn. Ngược lại thì = (Giá trị vượt năng xuất*1.5) + Lương chuẩn.
+        if (diff < 0) {
+            productivityBonus = 0;
+            totalIncome = standardSalary;
+        } else {
+            productivityBonus = diff;
+            totalIncome = (productivityBonus * 1.5) + standardSalary;
+        }
+
+        return {
+            ...worker,
+            workingHours: totalWeightedHours,
+            workingDays,
+            standardSalary,
+            productivityBonus,
+            totalIncome,
+        };
+    });
+
+    results.sort((a, b) => b.totalOutputValue - a.totalOutputValue);
+    return results;
 };
 
 // =========================================================
@@ -123,7 +341,10 @@ const App = () => {
 
     const [salaries, setSalaries] = useState([]);
     const [boqDeclarations, setBoqDeclarations] = useState([]);
-    const [yearSalaries, setYearSalaries] = useState([]);
+    const [yearChartData, setYearChartData] = useState({
+        outputSeries: Array(12).fill(0),
+        salarySeries: Array(12).fill(0),
+    });
 
     const projectSearchTimerRef = useRef(null);
     const fetchRequestRef = useRef(0);
@@ -212,7 +433,7 @@ const App = () => {
         }
     }, [form]);
 
-    // Load Salary Data & BOQ Declarations for selected Payroll Period and Project
+    // Load Declarations, Working Hours & Salary Rates for selected Payroll Period and Project
     const loadDataForPeriod = useCallback(async (periodObj, projectId) => {
         if (!periodObj) {
             setSalaries([]);
@@ -220,34 +441,18 @@ const App = () => {
             return;
         }
 
-        const periodId = periodObj.id;
         const requestId = ++fetchRequestRef.current;
         setDataLoading(true);
 
         try {
-            // Build filter for PUN_Salaries
-            const salaryConditions = [
-                {
-                    $or: [
-                        { idPayrollPeriod: { $eq: Number(periodId) } },
-                        { idPayrollPeriod: { $eq: String(periodId) } },
-                    ],
-                },
-            ];
-            if (projectId) {
-                salaryConditions.push({
-                    $or: [
-                        { idProject: { $eq: Number(projectId) } },
-                        { 'project.id': { $eq: Number(projectId) } },
-                    ],
-                });
-            }
+            const startDateStr = periodObj.startDate ? dayjs(periodObj.startDate).format('YYYY-MM-DD') : null;
+            const endDateStr = periodObj.endDate ? dayjs(periodObj.endDate).format('YYYY-MM-DD') : null;
 
-            // Build filter for PUN_Construction_Declaration (Card "TỔNG TRỊ GIÁ BOQ")
-            const boqConditions = [];
-            if (periodObj.startDate && periodObj.endDate) {
-                const startDateStr = dayjs(periodObj.startDate).format('YYYY-MM-DD');
-                const endDateStr = dayjs(periodObj.endDate).format('YYYY-MM-DD');
+            // Build filter for PUN_Construction_Declaration
+            const boqConditions = [
+                { status: { $eq: 'CONFIRMED' } },
+            ];
+            if (startDateStr && endDateStr) {
                 boqConditions.push({
                     declarationDate: {
                         $dateBetween: [startDateStr, endDateStr],
@@ -258,56 +463,115 @@ const App = () => {
                 boqConditions.push({
                     $or: [
                         { 'masterDataApp.idProject': { $eq: Number(projectId) } },
-                        { idProject: { $eq: Number(projectId) } },
                     ],
                 });
             }
 
-            const [salariesRes, boqRes] = await Promise.all([
-                ctx.request({
-                    url: `${SALARY_COLLECTION}:list`,
-                    method: 'get',
-                    params: {
-                        page: 1,
-                        pageSize: 5000,
-                        sort: ['-totalOutputValue'],
-                        filter: JSON.stringify({ $and: salaryConditions }),
-                        fields: [
-                            'id',
-                            'idPayrollPeriod',
-                            'idEmployee',
-                            'workingDays',
-                            'boqSalary',
-                            'nonBoqSalary',
-                            'totalOutputValue',
-                            'productivityBonus',
-                            'totalIncome',
-                            'position',
-                            'skillLevel',
-                            'standardSalary',
-                            'projectCode',
-                            'projectName',
-                        ],
-                        appends: ['employee', 'payrollPeriod', 'project'],
+            // Build filter for PUN_Construction_Declaration_Non_BOQ
+            const nonBoqConditions = [
+                { status: { $eq: 'CONFIRMED' } },
+            ];
+            if (startDateStr && endDateStr) {
+                nonBoqConditions.push({
+                    declarationDate: {
+                        $dateBetween: [startDateStr, endDateStr],
                     },
-                }),
-                boqConditions.length > 0 ? ctx.request({
+                });
+            }
+            if (projectId) {
+                nonBoqConditions.push({
+                    $or: [
+                        { idProject: { $eq: Number(projectId) } },
+                        { 'project.id': { $eq: Number(projectId) } },
+                    ],
+                });
+            }
+
+            // Build filter for PUN_Working_Hours
+            const workingHoursConditions = [];
+            if (startDateStr && endDateStr) {
+                workingHoursConditions.push({
+                    workingDate: {
+                        $dateBetween: [startDateStr, endDateStr],
+                    },
+                });
+            }
+
+            const [boqRes, nonBoqRes, workingHoursRes, salaryRatesRes] = await Promise.all([
+                ctx.request({
                     url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
                     method: 'get',
                     params: {
                         page: 1,
                         pageSize: 50000,
-                        fields: ['id', 'declarationDate', 'productionAmount'],
-                        appends: ['masterDataApp'],
+                        sort: ['declarationDate', '-id'],
+                        fields: ['id', 'declarationDate', 'productionAmount', 'status', 'createdAt'],
+                        appends: [
+                            'employeeWorkers',
+                            'employeeWorkers.employee',
+                            'masterDataApp',
+                            'masterDataApp.project',
+                        ],
                         filter: JSON.stringify({ $and: boqConditions }),
                     },
-                }) : Promise.resolve({ data: { data: [] } }),
+                }),
+                ctx.request({
+                    url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        sort: ['declarationDate', '-id'],
+                        fields: ['id', 'idProject', 'idConstructionCode', 'declarationDate', 'status', 'createdAt', 'quantity', 'unit', 'itemName'],
+                        appends: [
+                            'employeeWorkers',
+                            'employeeWorkers.employee',
+                            'project',
+                        ],
+                        filter: JSON.stringify({ $and: nonBoqConditions }),
+                    },
+                }),
+                ctx.request({
+                    url: `${WORKING_HOURS_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        sort: ['workingDate', '-id'],
+                        fields: ['id', 'idEmployee', 'workingDate', 'workingHours', 'salaryCoefficient', 'dayType'],
+                        appends: ['employee'],
+                        filter: JSON.stringify(workingHoursConditions.length > 0 ? { $and: workingHoursConditions } : {}),
+                    },
+                }),
+                ctx.request({
+                    url: `${SALARY_RATES_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 1000,
+                        fields: ['id', 'idSkillLevel', 'rateType', 'rate', 'status'],
+                        appends: ['skillLevel'],
+                        filter: JSON.stringify({
+                            $and: [
+                                { rateType: { $eq: 'SKILL_LEVEL' } },
+                                { status: { $eq: 'ACTIVE' } },
+                            ],
+                        }),
+                    },
+                }),
             ]);
 
             if (requestId !== fetchRequestRef.current) return;
 
-            setSalaries(getResponseData(salariesRes));
-            setBoqDeclarations(getResponseData(boqRes));
+            const fetchedBoq = getResponseData(boqRes);
+            const fetchedNonBoq = getResponseData(nonBoqRes);
+            const fetchedWorkingHours = getResponseData(workingHoursRes);
+            const fetchedSalaryRates = getResponseData(salaryRatesRes);
+
+            setBoqDeclarations(fetchedBoq);
+
+            const workerSalaries = calculateWorkerSalaries(fetchedBoq, fetchedNonBoq, fetchedWorkingHours, fetchedSalaryRates);
+            setSalaries(workerSalaries);
         } catch (error) {
             console.error('Load data error:', error);
             if (requestId === fetchRequestRef.current) {
@@ -322,32 +586,80 @@ const App = () => {
         }
     }, []);
 
-    // Load 12-month Salaries for Current Year (independent of selected filter)
-    const loadYearSalaries = useCallback(async () => {
+    // Load 12-month Declarations for Current Year (for Chart 1)
+    const loadYearData = useCallback(async () => {
         setYearLoading(true);
         try {
-            const response = await ctx.request({
-                url: `${SALARY_COLLECTION}:list`,
-                method: 'get',
-                params: {
-                    page: 1,
-                    pageSize: 50000,
-                    sort: ['-id'],
-                    fields: [
-                        'id',
-                        'idPayrollPeriod',
-                        'totalOutputValue',
-                        'totalIncome',
-                        'boqSalary',
-                        'nonBoqSalary',
-                    ],
-                    appends: ['payrollPeriod'],
-                },
+            const currentYear = dayjs().year();
+            const yearStartDate = `${currentYear}-01-01`;
+            const yearEndDate = `${currentYear}-12-31`;
+
+            const [boqRes, nonBoqRes] = await Promise.all([
+                ctx.request({
+                    url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        fields: ['id', 'declarationDate', 'productionAmount', 'status'],
+                        appends: ['employeeWorkers'],
+                        filter: JSON.stringify({
+                            $and: [
+                                { status: { $eq: 'CONFIRMED' } },
+                                { declarationDate: { $dateBetween: [yearStartDate, yearEndDate] } },
+                            ],
+                        }),
+                    },
+                }),
+                ctx.request({
+                    url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        fields: ['id', 'declarationDate', 'status'],
+                        appends: ['employeeWorkers'],
+                        filter: JSON.stringify({
+                            $and: [
+                                { status: { $eq: 'CONFIRMED' } },
+                                { declarationDate: { $dateBetween: [yearStartDate, yearEndDate] } },
+                            ],
+                        }),
+                    },
+                }),
+            ]);
+
+            const yearBoq = getResponseData(boqRes);
+            const yearNonBoq = getResponseData(nonBoqRes);
+
+            const outputSeries = Array(12).fill(0);
+            const salarySeries = Array(12).fill(0);
+
+            yearBoq.forEach(item => {
+                if (!item.declarationDate) return;
+                const m = dayjs(item.declarationDate).month();
+                if (m >= 0 && m < 12) {
+                    outputSeries[m] += Number(item.productionAmount || 0);
+                    (item.employeeWorkers || []).forEach(w => {
+                        salarySeries[m] += Number(w.actualTotalAmount || w.totalAmount || w.amount || 0);
+                    });
+                }
             });
-            setYearSalaries(getResponseData(response));
+
+            yearNonBoq.forEach(item => {
+                if (!item.declarationDate) return;
+                const m = dayjs(item.declarationDate).month();
+                if (m >= 0 && m < 12) {
+                    (item.employeeWorkers || []).forEach(w => {
+                        salarySeries[m] += Number(w.actualTotalAmount || w.totalAmount || w.amount || 0);
+                    });
+                }
+            });
+
+            setYearChartData({ outputSeries, salarySeries });
         } catch (error) {
-            console.error('Load year salaries error:', error);
-            setYearSalaries([]);
+            console.error('Load year declarations error:', error);
+            setYearChartData({ outputSeries: Array(12).fill(0), salarySeries: Array(12).fill(0) });
         } finally {
             setYearLoading(false);
         }
@@ -357,8 +669,8 @@ const App = () => {
     useEffect(() => {
         loadProjects();
         loadPayrollPeriods();
-        loadYearSalaries();
-    }, [loadProjects, loadPayrollPeriods, loadYearSalaries]);
+        loadYearData();
+    }, [loadProjects, loadPayrollPeriods, loadYearData]);
 
     const handleProjectSearch = (value) => {
         if (projectSearchTimerRef.current) {
@@ -408,7 +720,7 @@ const App = () => {
         if (periodObj) {
             loadDataForPeriod(periodObj, projectId);
         }
-        loadYearSalaries();
+        loadYearData();
     };
 
     // Total BOQ Value from PUN_Construction_Declaration
@@ -420,7 +732,7 @@ const App = () => {
         return sum;
     }, [boqDeclarations]);
 
-    // Calculate aggregated metrics over ALL PUN_Salaries matching current filters
+    // Calculate aggregated metrics over calculated worker salaries matching current filters
     const {
         top1Worker,
         totalBoqInstallation,
@@ -456,42 +768,6 @@ const App = () => {
             avgOutputPerWorker: avgOutput,
         };
     }, [salaries]);
-
-    // Process 12 Months data for Chart 1
-    const yearChartData = useMemo(() => {
-        const currentYear = dayjs().year();
-        const outputSeries = Array(12).fill(0);
-        const salarySeries = Array(12).fill(0);
-
-        // Map period IDs to month (0 to 11)
-        const periodMonthMap = {};
-        (payrollPeriods || []).forEach(p => {
-            if (!p.startDate) return;
-            const d = dayjs(p.startDate);
-            if (d.year() === currentYear) {
-                periodMonthMap[String(p.id)] = d.month();
-            }
-        });
-
-        (yearSalaries || []).forEach(item => {
-            const periodId = String(item.idPayrollPeriod || item.payrollPeriod?.id || '');
-            let monthIdx = periodMonthMap[periodId];
-
-            if (monthIdx === undefined && item.payrollPeriod?.startDate) {
-                const d = dayjs(item.payrollPeriod.startDate);
-                if (d.year() === currentYear) {
-                    monthIdx = d.month();
-                }
-            }
-
-            if (monthIdx !== undefined && monthIdx >= 0 && monthIdx < 12) {
-                outputSeries[monthIdx] += Number(item.totalOutputValue || 0);
-                salarySeries[monthIdx] += Number(item.totalIncome || 0);
-            }
-        });
-
-        return { outputSeries, salarySeries };
-    }, [payrollPeriods, yearSalaries]);
 
     // Selected period display name
     const selectedPeriodId = Form.useWatch('payrollPeriodId', form);
@@ -630,13 +906,6 @@ const App = () => {
                             valueColor="#fa8c16"
                             loading={dataLoading}
                         />
-                        {/* <CardSummary
-                            title="TRỊ GIÁ BÌNH QUÂN TẠO RA / NGƯỜI"
-                            value={formatCurrency(avgOutputPerWorker)}
-                            subtext="Tổng GT tạo ra ÷ Số lượng công nhân"
-                            valueColor="#13c2c2"
-                            loading={dataLoading}
-                        /> */}
                     </div>
                 </div>
             </Flex>
@@ -652,7 +921,7 @@ const App = () => {
                 />
             </div>
 
-            {/* TABLE (TOP 3 WORKERS BY TOTAL OUTPUT VALUE) */}
+            {/* TABLE (TOP WORKERS BY TOTAL OUTPUT VALUE) */}
             <TopWorkersTable
                 salaries={salaries}
                 selectedPeriodName={selectedPeriodObj?.name}
@@ -699,6 +968,7 @@ const CardSummary = ({ title, value, subtext, valueColor = '#1f1f1f', loading })
 
 const Top1WorkerCard = ({ record, loading }) => {
     const name = getEmployeeName(record);
+    const code = getEmployeeCode(record);
     const outputVal = record?.totalOutputValue || 0;
 
     return (
@@ -740,21 +1010,17 @@ const Top1WorkerCard = ({ record, loading }) => {
                         </Typography.Text>
                     </Flex>
 
-                    <Typography.Title level={3} style={{
+                    <Typography.Title level={2} style={{
                         margin: '4px 0 0 0',
                         fontWeight: 800,
-                        color: '#873800',
-                        fontSize: 18,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
+                        color: '#fa9f00ff',
                     }}>
-                        {record ? name : 'Chưa có dữ liệu'}
+                        {record ? `${name} (${code})` : 'Chưa có dữ liệu'}
                     </Typography.Title>
 
-                    <Typography.Text style={{ color: '#2b6e13', fontWeight: 700, fontSize: 13 }}>
+                    <Typography.Title level={3} style={{ fontWeight: 700, fontSize: 16 }}>
                         Giá trị tạo ra: <span style={{ color: '#389e0d', fontWeight: 800 }}>{formatCurrency(outputVal)}</span>
-                    </Typography.Text>
+                    </Typography.Title>
                 </Flex>
             </Spin>
         </Card>
@@ -1055,11 +1321,11 @@ function BoqVsNonBoqChart({ totalBoqInstallation, totalNonBoqInstallation, loadi
 }
 
 // =========================================================
-// TOP WORKERS TABLE COMPONENT (TOP 3 BY TOTAL OUTPUT VALUE)
+// TOP WORKERS TABLE COMPONENT
 // =========================================================
 
 function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
-    const top3Salaries = useMemo(() => {
+    const sortedSalaries = useMemo(() => {
         const sorted = [...(salaries || [])].sort((a, b) => Number(b.totalOutputValue || 0) - Number(a.totalOutputValue || 0));
         return sorted;
     }, [salaries]);
@@ -1098,7 +1364,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
                             lineHeight: 1,
                         }}
                     >
-                        <span style={{ fontSize: 13 }}>{currentRank?.emoji}</span>
+                        {currentRank ? <span style={{ fontSize: 13 }}>{currentRank.emoji}</span> : null}
                         <span>{index + 1}</span>
                     </div>
                 );
@@ -1204,7 +1470,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
             width: 140,
             render: (_, record) => (
                 <Typography.Text strong style={{ color: '#52c41a', fontSize: 13 }}>
-                    +{formatCurrency(record.productivityBonus || 0).replace('đ', '').trim()}
+                    {record.productivityBonus > 0 ? `+${formatCurrency(record.productivityBonus).replace('đ', '').trim()}đ` : '0đ'}
                 </Typography.Text>
             ),
         },
@@ -1250,7 +1516,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
             }
         >
             <Table
-                dataSource={top3Salaries}
+                dataSource={sortedSalaries}
                 columns={columns}
                 loading={loading}
                 pagination={{
