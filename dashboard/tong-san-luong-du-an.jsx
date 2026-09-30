@@ -188,7 +188,7 @@ const App = () => {
         setDataLoading(true);
 
         try {
-            const { projectId, dateRange, productionType } = filterValues;
+            const { projectId, dateRange } = filterValues;
             const range = dateRange || getDefaultDateRange();
             const startDateStr = range[0] ? dayjs(range[0]).format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD');
             const endDateStr = range[1] ? dayjs(range[1]).format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD');
@@ -224,11 +224,8 @@ const App = () => {
                 });
             }
 
-            const fetchBoq = productionType !== 'NON_BOQ';
-            const fetchNonBoq = productionType !== 'BOQ';
-
             const [boqRes, nonBoqRes] = await Promise.all([
-                fetchBoq ? ctx.request({
+                ctx.request({
                     url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
                     method: 'get',
                     params: {
@@ -249,8 +246,8 @@ const App = () => {
                         ],
                         filter: JSON.stringify({ $and: boqConditions }),
                     },
-                }) : Promise.resolve({ data: { data: [] } }),
-                fetchNonBoq ? ctx.request({
+                }),
+                ctx.request({
                     url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
                     method: 'get',
                     params: {
@@ -261,7 +258,7 @@ const App = () => {
                         appends: ['employeeWorkers', 'area', 'constructionCode', 'project'],
                         filter: JSON.stringify({ $and: nonBoqConditions }),
                     },
-                }) : Promise.resolve({ data: { data: [] } }),
+                }),
             ]);
 
             if (requestId !== fetchRequestRef.current) return;
@@ -312,7 +309,6 @@ const App = () => {
         const defaultRange = getDefaultDateRange();
         const resetValues = {
             projectId: null,
-            productionType: null,
             dateRange: defaultRange,
         };
         form.setFieldsValue(resetValues);
@@ -348,7 +344,6 @@ const App = () => {
 
     // Selected project name for chart title
     const selectedProjectId = Form.useWatch('projectId', form);
-    const watchedProductionType = Form.useWatch('productionType', form);
     const selectedProjectName = useMemo(() => {
         if (!selectedProjectId) return null;
         const proj = projects.find(p => Number(p.id) === Number(selectedProjectId));
@@ -530,23 +525,6 @@ const App = () => {
                                 notFoundContent={projectLoading ? <Spin size="small" /> : null}
                             />
                         </Form.Item>
-
-                        {/* LOẠI SẢN LƯỢNG */}
-                        <Form.Item
-                            name="productionType"
-                            label="Loại sản lượng"
-                            style={{ flex: 1, maxWidth: 300, marginBottom: 0 }}
-                        >
-                            <Select
-                                allowClear
-                                placeholder="Tất cả loại sản lượng"
-                                style={{ width: '100%' }}
-                                options={[
-                                    { value: 'BOQ', label: 'BOQ' },
-                                    { value: 'NON_BOQ', label: 'NON BOQ' },
-                                ]}
-                            />
-                        </Form.Item>
                     </Flex>
                 </Form>
             </Card>
@@ -604,8 +582,8 @@ const App = () => {
                     <ProductionTrendChart
                         selectedProjectName={selectedProjectName}
                         tableData={tableData}
-                        productionType={watchedProductionType}
                         dateRangeStr={dateRangeStr}
+                        constructionCodes={constructionCodes}
                     />
                 </Spin>
             </Card>
@@ -684,9 +662,8 @@ const CardSummary = ({ title, icon, value, color, bgGradient, loading }) => {
 // PRODUCTION TREND HORIZONTAL GROUPED BAR CHART COMPONENT
 // =========================================================
 
-function ProductionTrendChart({ selectedProjectName, tableData, productionType, dateRangeStr }) {
+function ProductionTrendChart({ selectedProjectName, tableData, dateRangeStr, constructionCodes }) {
     const chartRef = useRef(null);
-    console.log('tableData', tableData);
 
     useEffect(() => {
         let chartInstance = null;
@@ -714,134 +691,91 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
             };
 
             const projectNames = (tableData || []).map((item, index) => `${index + 1}. ${(item.projectName || '').toUpperCase()}`);
-            const boqValueData = (tableData || []).map(item => item.boqValue || 0);
             const boqInstallationData = (tableData || []).map(item => item.boqInstallation || 0);
-            const nonBoqInstallationData = (tableData || []).map(item => item.nonBoqInstallation || 0);
+
+            // Rich palette of visually distinct, vibrant colors for construction codes
+            const distinctColors = [
+                '#fa8c16', '#52c41a', '#13c2c2', '#eb2f96', '#faad14',
+                '#2f54eb', '#a0d911', '#fa541c', '#722ed1', '#08979c',
+                '#389e0d', '#d4b106', '#10239e', '#871400', '#5b8c00',
+                '#006d75', '#700548', '#9254de', '#ff4d4f', '#36cfc9'
+            ];
+
+            const getCodeColor = (idx) => {
+                if (idx < distinctColors.length) {
+                    return distinctColors[idx];
+                }
+                // Golden ratio hue distribution for 100% unique distinct colors
+                const hue = Math.round((idx * 137.5) % 360);
+                return `hsl(${hue}, 75%, 45%)`;
+            };
 
             const seriesList = [];
             const legendData = [];
 
-            if (productionType === 'NON_BOQ') {
-                legendData.push('Trị Giá Lắp Đặt NON-BOQ');
-                seriesList.push({
-                    name: 'Trị Giá Lắp Đặt NON-BOQ',
-                    type: 'bar',
-                    itemStyle: {
-                        color: '#fa8c16',
-                        borderRadius: [0, 4, 4, 0],
-                    },
-                    label: {
-                        show: true,
-                        position: 'right',
-                        fontWeight: 'bold',
-                        fontSize: 11,
-                        color: '#fa8c16',
-                        formatter: (params) => formatBarLabel(params.value),
-                    },
-                    data: nonBoqInstallationData,
+            // 1. Trị Giá Lắp Đặt BOQ
+            legendData.push('Trị Giá Lắp Đặt BOQ');
+            seriesList.push({
+                name: 'Trị Giá Lắp Đặt BOQ',
+                type: 'bar',
+                stack: 'total',
+                itemStyle: {
+                    color: '#722ed1',
+                },
+                label: {
+                    show: true,
+                    position: 'inside',
+                    fontWeight: 'bold',
+                    fontSize: 10,
+                    color: '#ffffff',
+                    formatter: (params) => formatBarLabel(params.value),
+                },
+                data: boqInstallationData,
+            });
+
+            // 2. Construction Codes (Non-BOQ)
+            if (constructionCodes && constructionCodes.length > 0) {
+                // Filter construction codes that have at least one project with amount > 0
+                const activeCodes = constructionCodes.filter(c => {
+                    const cId = normalizeId(c.id);
+                    return (tableData || []).some(item => (item.nonBoqCodes?.[cId] || 0) > 0);
                 });
-            } else if (productionType === 'BOQ') {
-                legendData.push('Trị Giá BOQ - Cost', 'Trị Giá Lắp Đặt BOQ');
-                seriesList.push(
-                    {
-                        name: 'Trị Giá BOQ - Cost',
+
+                const targetCodes = activeCodes.length > 0 ? activeCodes : constructionCodes;
+
+                targetCodes.forEach((codeObj, idx) => {
+                    const codeName = codeObj.code || `MÃ ${codeObj.id}`;
+                    const codeColor = getCodeColor(idx);
+                    const cId = normalizeId(codeObj.id);
+
+                    const codeData = (tableData || []).map(item => item.nonBoqCodes?.[cId] || 0);
+
+                    legendData.push(codeName);
+                    seriesList.push({
+                        name: codeName,
                         type: 'bar',
+                        stack: 'total',
                         itemStyle: {
-                            color: '#1677ff',
-                            borderRadius: [0, 4, 4, 0],
+                            color: codeColor,
                         },
                         label: {
                             show: true,
-                            position: 'right',
+                            position: 'inside',
                             fontWeight: 'bold',
-                            fontSize: 11,
-                            color: '#1677ff',
+                            fontSize: 10,
+                            color: '#ffffff',
                             formatter: (params) => formatBarLabel(params.value),
                         },
-                        data: boqValueData,
-                    },
-                    {
-                        name: 'Trị Giá Lắp Đặt BOQ',
-                        type: 'bar',
-                        itemStyle: {
-                            color: '#722ed1',
-                            borderRadius: [0, 4, 4, 0],
-                        },
-                        label: {
-                            show: true,
-                            position: 'right',
-                            fontWeight: 'bold',
-                            fontSize: 11,
-                            color: '#722ed1',
-                            formatter: (params) => formatBarLabel(params.value),
-                        },
-                        data: boqInstallationData,
-                    }
-                );
-            } else {
-                // All / Default: show 3 series
-                legendData.push('Trị Giá BOQ - Cost', 'Trị Giá Lắp Đặt BOQ', 'Trị Giá Lắp Đặt NON-BOQ');
-                seriesList.push(
-                    {
-                        name: 'Trị Giá BOQ - Cost',
-                        type: 'bar',
-                        itemStyle: {
-                            color: '#1677ff',
-                            borderRadius: [0, 4, 4, 0],
-                        },
-                        label: {
-                            show: true,
-                            position: 'right',
-                            fontWeight: 'bold',
-                            fontSize: 11,
-                            color: '#1677ff',
-                            formatter: (params) => formatBarLabel(params.value),
-                        },
-                        data: boqValueData,
-                    },
-                    {
-                        name: 'Trị Giá Lắp Đặt BOQ',
-                        type: 'bar',
-                        itemStyle: {
-                            color: '#722ed1',
-                            borderRadius: [0, 4, 4, 0],
-                        },
-                        label: {
-                            show: true,
-                            position: 'right',
-                            fontWeight: 'bold',
-                            fontSize: 11,
-                            color: '#722ed1',
-                            formatter: (params) => formatBarLabel(params.value),
-                        },
-                        data: boqInstallationData,
-                    },
-                    {
-                        name: 'Trị Giá Lắp Đặt NON-BOQ',
-                        type: 'bar',
-                        itemStyle: {
-                            color: '#fa8c16',
-                            borderRadius: [0, 4, 4, 0],
-                        },
-                        label: {
-                            show: true,
-                            position: 'right',
-                            fontWeight: 'bold',
-                            fontSize: 11,
-                            color: '#fa8c16',
-                            formatter: (params) => formatBarLabel(params.value),
-                        },
-                        data: nonBoqInstallationData,
-                    }
-                );
+                        data: codeData,
+                    });
+                });
             }
 
             const option = {
                 title: {
-                    text: 'Trị Giá BOQ(Cost) & Sản Lượng Lắp Đặt BOQ / NON-BOQ',
-                    subtext: `Ngày xem: ${dateRangeStr} • Dự án: ${selectedProjectId ? selectedProjectName : 'Tất cả dự án'}`,
+                    text: 'Sản Lượng Lắp Đặt BOQ / NON-BOQ',
+                    subtext: `Ngày xem: ${dateRangeStr} • Dự án: ${selectedProjectName || 'Tất cả dự án'}`,
                     left: 'left',
-                    // top: 10,
                     textStyle: {
                         fontSize: 15,
                         fontWeight: 'bold',
@@ -857,15 +791,28 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
                     axisPointer: { type: 'shadow' },
                     formatter: (params) => {
                         if (!params || params.length === 0) return '';
-                        let res = `<strong>${params[0].name}</strong><br/>`;
+                        let res = `<div style="font-weight: bold; margin-bottom: 6px; font-size: 13px;">${params[0].name}</div>`;
+                        let total = 0;
                         params.forEach(item => {
-                            res += `${item.marker} ${item.seriesName}: <strong>${formatCurrency(item.value)}</strong><br/>`;
+                            const val = Number(item.value || 0);
+                            if (val > 0) {
+                                res += `<div style="display: flex; justify-content: space-between; gap: 16px; margin-bottom: 2px;">
+                                    <span>${item.marker} ${item.seriesName}</span>
+                                    <strong style="margin-left: 12px;">${formatCurrency(val)}</strong>
+                                </div>`;
+                                total += val;
+                            }
                         });
+                        res += `<div style="border-top: 1px solid rgba(255,255,255,0.2); margin-top: 6px; padding-top: 4px; display: flex; justify-content: space-between;">
+                            <strong>Tổng cộng:</strong>
+                            <strong style="color: #52c41a; margin-left: 12px;">${formatCurrency(total)}</strong>
+                        </div>`;
                         return res;
                     },
                 },
                 legend: {
-                    top: 50,
+                    type: 'scroll',
+                    top: 45,
                     right: 20,
                     icon: 'rect',
                     itemWidth: 12,
@@ -877,7 +824,7 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
                 grid: {
                     left: 20,
                     right: 70,
-                    top: 80,
+                    top: 90,
                     bottom: 20,
                     containLabel: true,
                 },
@@ -925,11 +872,11 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
 
         window.addEventListener('resize', handleResize);
 
-    }, [selectedProjectName, tableData, productionType]);
+    }, [selectedProjectName, tableData, dateRangeStr, constructionCodes]);
 
     const chartHeight = useMemo(() => {
         const count = (tableData || []).length;
-        return Math.max(380, count * 75 + 100);
+        return Math.max(380, count * 55 + 110);
     }, [tableData]);
 
     return <div ref={chartRef} style={{ width: '100%', height: chartHeight }} />;
