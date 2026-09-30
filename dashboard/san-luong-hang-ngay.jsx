@@ -512,7 +512,7 @@ const App = () => {
                 }}
             >
                 <CardSummary
-                    title="Trị giá BOQ"
+                    title="Trị giá BOQ - Cost"
                     icon={<DollarOutlined style={{ fontSize: 20 }} />}
                     value={formatCurrency(totalBoqValue)}
                     color="#1677ff"
@@ -693,9 +693,9 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                     itemGap: 16,
                     textStyle: { color: '#434343', fontSize: 12, fontWeight: 500 },
                     data: [
-                        'Tổng Sản Lượng Lắp Đặt BOQ Quy Tiền',
-                        'PUN Lắp Đặt (BOQ)',
-                        'PUN Phát Sinh (NON-BOQ)',
+                        'Trị Giá BOQ - Cost',
+                        'Trị Giá Lắp Đặt (BOQ)',
+                        'Trị Giá Lắp Đặt (NON-BOQ)',
                     ],
                 },
                 grid: {
@@ -719,7 +719,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                 yAxis: [
                     {
                         type: 'value',
-                        name: 'Giá Trị PUN (VNĐ)',
+                        name: 'Trị Giá Lắp Đặt(VNĐ)',
                         nameLocation: 'middle',
                         nameGap: 45,
                         nameTextStyle: { color: '#595959', fontWeight: 'bold', fontSize: 11 },
@@ -732,7 +732,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                     },
                     {
                         type: 'value',
-                        name: 'Tổng Sản Lượng Quy Tiền (VNĐ)',
+                        name: 'Trị Giá BOQ - Cost(VNĐ)',
                         nameLocation: 'middle',
                         nameGap: 50,
                         nameTextStyle: { color: '#595959', fontWeight: 'bold', fontSize: 11 },
@@ -746,7 +746,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                 ],
                 series: [
                     {
-                        name: 'PUN Lắp Đặt (BOQ)',
+                        name: 'Trị Giá Lắp Đặt (BOQ)',
                         type: 'bar',
                         stack: 'punStack',
                         yAxisIndex: 0,
@@ -765,7 +765,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                         data: boqInstallationData,
                     },
                     {
-                        name: 'PUN Phát Sinh (NON-BOQ)',
+                        name: 'Trị Giá Lắp Đặt (NON-BOQ)',
                         type: 'bar',
                         stack: 'punStack',
                         yAxisIndex: 0,
@@ -785,7 +785,7 @@ function ProductionTrendChart({ selectedProjectName, chartData }) {
                         data: nonBoqInstallationData,
                     },
                     {
-                        name: 'Tổng Sản Lượng Lắp Đặt BOQ Quy Tiền',
+                        name: 'Trị Giá BOQ - Cost',
                         type: 'line',
                         yAxisIndex: 1,
                         smooth: true,
@@ -866,8 +866,8 @@ function ProjectPivotTable({
                 'STT',
                 'Dự Án',
                 'Mã Dự Án',
-                'Trị Giá BOQ (Giá bán) (VNĐ)',
-                'Lắp Đặt BOQ (VNĐ)',
+                'Trị Giá BOQ - Cost (VNĐ)',
+                'Trị Giá Lắp Đặt BOQ (VNĐ)',
                 ...(constructionCodes || []).map(c => c.code || `MÃ ${c.id}`),
                 'Tổng Lắp Đặt Lũy Kế (VNĐ)',
             ];
@@ -1050,7 +1050,7 @@ function ProjectPivotTable({
                 ),
             },
             {
-                title: 'TRỊ GIÁ BOQ (GIÁ BÁN)',
+                title: 'TRỊ GIÁ BOQ - Cost',
                 dataIndex: 'boqValue',
                 key: 'boqValue',
                 align: 'right',
@@ -1062,7 +1062,7 @@ function ProjectPivotTable({
                 ),
             },
             {
-                title: 'LẮP ĐẶT BOQ',
+                title: 'TRỊ GIÁ LẮP ĐẶT(BOQ)',
                 dataIndex: 'boqInstallation',
                 key: 'boqInstallation',
                 align: 'right',
@@ -1478,7 +1478,7 @@ function ProjectAreaDetailModal({
             },
         },
         {
-            title: 'Trị giá khoán BOQ(Giá Giao)',
+            title: 'Trị giá BOQ - Cost',
             dataIndex: 'boqAmount',
             key: 'boqAmount',
             align: 'right',
@@ -1492,7 +1492,7 @@ function ProjectAreaDetailModal({
             ),
         },
         {
-            title: 'Thành Tiền NC PUN',
+            title: 'Trị Giá Lắp Đặt',
             dataIndex: 'ncPunMoney',
             key: 'ncPunMoney',
             align: 'right',
@@ -1561,7 +1561,7 @@ function ProjectAreaDetailModal({
                 'Công đoạn',
                 'Khối Lượng',
                 'Trị giá khoán BOQ(Giá Giao)',
-                'Thành Tiền NC PUN'
+                'Trị Giá Lắp Đặt'
             ];
 
             const excelRows = [

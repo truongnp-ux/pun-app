@@ -561,7 +561,7 @@ const App = () => {
                 }}
             >
                 <CardSummary
-                    title="Trị giá BOQ"
+                    title="Trị giá BOQ - Cost"
                     icon={<DollarOutlined style={{ fontSize: 20 }} />}
                     value={formatCurrency(totalBoqValue)}
                     color="#1677ff"
@@ -741,10 +741,10 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
                     data: nonBoqInstallationData,
                 });
             } else if (productionType === 'BOQ') {
-                legendData.push('Trị Giá BOQ (Giá Bán)', 'Trị Giá Lắp Đặt BOQ');
+                legendData.push('Trị Giá BOQ - Cost', 'Trị Giá Lắp Đặt BOQ');
                 seriesList.push(
                     {
-                        name: 'Trị Giá BOQ (Giá Bán)',
+                        name: 'Trị Giá BOQ - Cost',
                         type: 'bar',
                         itemStyle: {
                             color: '#1677ff',
@@ -780,10 +780,10 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
                 );
             } else {
                 // All / Default: show 3 series
-                legendData.push('Trị Giá BOQ (Giá Bán)', 'Trị Giá Lắp Đặt BOQ', 'Trị Giá Lắp Đặt NON-BOQ');
+                legendData.push('Trị Giá BOQ - Cost', 'Trị Giá Lắp Đặt BOQ', 'Trị Giá Lắp Đặt NON-BOQ');
                 seriesList.push(
                     {
-                        name: 'Trị Giá BOQ (Giá Bán)',
+                        name: 'Trị Giá BOQ - Cost',
                         type: 'bar',
                         itemStyle: {
                             color: '#1677ff',
@@ -838,7 +838,7 @@ function ProductionTrendChart({ selectedProjectName, tableData, productionType, 
 
             const option = {
                 title: {
-                    text: 'Trị Giá BOQ & Sản Lượng Lắp Đặt BOQ / NON-BOQ',
+                    text: 'Trị Giá BOQ(Cost) & Sản Lượng Lắp Đặt BOQ / NON-BOQ',
                     subtext: `Ngày xem: ${dateRangeStr} • Dự án: ${selectedProjectId ? selectedProjectName : 'Tất cả dự án'}`,
                     left: 'left',
                     // top: 10,
@@ -969,8 +969,8 @@ function ProjectPivotTable({
                 'STT',
                 'Dự Án',
                 'Mã Dự Án',
-                'Trị Giá BOQ (Giá bán) (VNĐ)',
-                'Lắp Đặt BOQ (VNĐ)',
+                'Trị Giá BOQ - Cost(VNĐ)',
+                'Trị Giá Lắp Đặt BOQ(VNĐ)',
                 ...(constructionCodes || []).map(c => c.code || `MÃ ${c.id}`),
                 'Tổng Lắp Đặt Lũy Kế (VNĐ)',
             ];
@@ -1153,7 +1153,7 @@ function ProjectPivotTable({
                 ),
             },
             {
-                title: 'TRỊ GIÁ BOQ (GIÁ BÁN)',
+                title: 'TRỊ GIÁ BOQ - COST (VNĐ)',
                 dataIndex: 'boqValue',
                 key: 'boqValue',
                 align: 'right',
@@ -1165,7 +1165,7 @@ function ProjectPivotTable({
                 ),
             },
             {
-                title: 'LẮP ĐẶT BOQ',
+                title: 'TRỊ GIÁ LẮP ĐẶT BOQ',
                 dataIndex: 'boqInstallation',
                 key: 'boqInstallation',
                 align: 'right',
@@ -1581,7 +1581,7 @@ function ProjectAreaDetailModal({
             },
         },
         {
-            title: 'Trị giá khoán BOQ(Giá Giao)',
+            title: 'Trị giá BOQ-Cost(VNĐ)',
             dataIndex: 'boqAmount',
             key: 'boqAmount',
             align: 'right',
@@ -1595,7 +1595,7 @@ function ProjectAreaDetailModal({
             ),
         },
         {
-            title: 'Thành Tiền NC PUN',
+            title: 'Trị Giá Lắp Đặt',
             dataIndex: 'ncPunMoney',
             key: 'ncPunMoney',
             align: 'right',
@@ -1663,8 +1663,8 @@ function ProjectAreaDetailModal({
                 'Nhóm NON-BOQ',
                 'Công đoạn',
                 'Khối Lượng',
-                'Trị giá khoán BOQ(Giá Giao)',
-                'Thành Tiền NC PUN'
+                'Trị giá BOQ-Cost(VNĐ)',
+                'Trị Giá Lắp Đặt'
             ];
 
             const excelRows = [

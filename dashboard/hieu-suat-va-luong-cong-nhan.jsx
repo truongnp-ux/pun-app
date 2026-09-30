@@ -971,9 +971,9 @@ const App = () => {
                         }}
                     >
                         <CardSummary
-                            title="Tổng trị giá BOQ"
+                            title="Tổng Trị giá BOQ - Cost"
                             value={formatCurrency(totalBoqValue)}
-                            subtext="Giá trị BOQ của công trình(Giá giao)"
+                            subtext="Tổng trị giá BOQ của công trình"
                             valueColor="#1677ff"
                             loading={dataLoading}
                         />
@@ -985,14 +985,14 @@ const App = () => {
                             loading={dataLoading}
                         />
                         <CardSummary
-                            title="Tổng trị giá BOQ"
+                            title="Tổng trị giá lắp đặt(BOQ)"
                             value={formatCurrency(totalBoqInstallation)}
                             subtext="Chi phí khoán BOQ"
                             valueColor="#722ed1"
                             loading={dataLoading}
                         />
                         <CardSummary
-                            title="Tổng trị giá Non-BOQ"
+                            title="Tổng trị giá lắp đặt(Non BOQ)"
                             value={formatCurrency(totalNonBoqInstallation)}
                             subtext="Chi phí phát sinh ngoài"
                             valueColor="#fa8c16"
@@ -1328,7 +1328,7 @@ function BoqVsNonBoqChart({ totalBoqInstallation, totalNonBoqInstallation, loadi
                     itemHeight: 12,
                     itemGap: 24,
                     textStyle: { color: '#434343', fontSize: 12, fontWeight: 600 },
-                    data: ['Trị Giá Lắp Đặt BOQ', 'Trị Giá Lắp Đặt NON-BOQ'],
+                    data: ['Trị Giá Lắp Đặt(BOQ)', 'Trị Giá Lắp Đặt(Non BOQ)'],
                 },
                 series: [
                     {
@@ -1359,12 +1359,12 @@ function BoqVsNonBoqChart({ totalBoqInstallation, totalNonBoqInstallation, loadi
                         data: [
                             {
                                 value: boqVal,
-                                name: 'Trị Giá Lắp Đặt BOQ',
+                                name: 'Trị Giá Lắp Đặt(BOQ)',
                                 itemStyle: { color: '#722ed1' },
                             },
                             {
                                 value: nonBoqVal,
-                                name: 'Trị Giá Lắp Đặt NON-BOQ',
+                                name: 'Trị Giá Lắp Đặt(Non BOQ)',
                                 itemStyle: { color: '#fa8c16' },
                             },
                         ],
@@ -1512,7 +1512,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
             ),
         },
         {
-            title: 'TRỊ GIÁ LẮP ĐẶT BOQ',
+            title: 'TRỊ GIÁ LẮP ĐẶT(BOQ)',
             key: 'boqSalary',
             align: 'right',
             width: 160,
@@ -1523,7 +1523,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
             ),
         },
         {
-            title: 'TRỊ GIÁ LẮP ĐẶT NON-BOQ',
+            title: 'TRỊ GIÁ LẮP ĐẶT(NON-BOQ)',
             key: 'nonBoqSalary',
             align: 'right',
             width: 180,
