@@ -939,7 +939,25 @@ const App = () => {
             <Flex gap={12} style={{ width: '100%' }}>
                 {/* LEFT 1/4: TOP 1 WORKER */}
                 <div style={{ flex: '0 0 25%', maxWidth: '25%' }}>
-                    <Top1WorkerCard record={top1Worker} loading={dataLoading} />
+                    <Flex vertical gap={12}>
+                        <Top1WorkerCard record={top1Worker} loading={dataLoading} />
+                        <CardSummary
+                            title={
+                                <Flex align="start" gap={8}>
+                                    <div style={{ width: 35, height: 35, flex: "none", borderRadius: 10, backgroundColor: '#dbffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '1px 1px 2px rgba(91, 116, 122, 0.1)' }}>
+                                        <PieChartOutlined style={{ fontSize: 20, color: '#13c2c2' }} />
+                                    </div>
+                                    <Flex vertical>
+                                        <Typography.Title level={5} style={{ marginBottom: 0 }}>Bình Quân Tạo Ra</Typography.Title>
+                                        <Typography.Text type="secondary" style={{ fontWeight: 400 }}>Tổng giá trị tạo ra / Số lượng công nhân</Typography.Text>
+                                    </Flex>
+                                </Flex>
+                            }
+                            value={formatCurrency(avgOutputPerWorker)}
+                            valueColor="#13c2c2"
+                            loading={dataLoading}
+                        />
+                    </Flex>
                 </div>
 
                 {/* RIGHT 3/4: 5 SUMMARY CARDS */}
@@ -1249,8 +1267,8 @@ function SalaryVsOutputYearChart({ yearData, loading }) {
                     <FundOutlined style={{ color: '#1890ff', fontSize: 20 }} />
                 </div>
                 <Flex vertical>
-                    <Typography.Text strong>So sánh Tổng Chi Phí Lương Phải Trả vs Trị Giá Lắp Đặt Tạo Ra</Typography.Text>
-                    <Typography.Text type='secondary'>Lấy từ dữ liệu thi công thực tế</Typography.Text>
+                    <Typography.Title level={5} style={{ marginBottom: 0 }}>So sánh Tổng Chi Phí Lương Phải Trả vs Trị Giá Lắp Đặt Tạo Ra</Typography.Title>
+                    <Typography.Text type='secondary' style={{ fontWeight: 400 }}>Lấy từ dữ liệu thi công thực tế</Typography.Text>
                 </Flex>
             </Flex>
         }
@@ -1376,8 +1394,8 @@ function BoqVsNonBoqChart({ totalBoqInstallation, totalNonBoqInstallation, loadi
                         <PieChartOutlined style={{ fontSize: 20, color: '#e97900ff' }} />
                     </div>
                     <Flex vertical>
-                        <Typography.Text strong>Cơ cấu Lương Khoán BOQ vs NON-BOQ</Typography.Text>
-                        <Typography.Text type='secondary'>Phân bổ nguồn lương khoán thực hiện tại công trường</Typography.Text>
+                        <Typography.Title level={5} style={{ marginBottom: 0 }}>Cơ cấu Lương Khoán BOQ vs NON-BOQ</Typography.Title>
+                        <Typography.Text type='secondary' style={{ fontWeight: 400 }}>Phân bổ nguồn lương khoán thực hiện tại công trường</Typography.Text>
                     </Flex>
                 </Flex>
             }
