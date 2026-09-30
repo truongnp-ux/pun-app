@@ -384,54 +384,153 @@ const App = () => {
         }
     }, []);
 
-    // Load Payroll Periods
-    const loadPayrollPeriods = useCallback(async () => {
+    // Load 12-month Declarations for Current Year (for Chart 1)
+    const loadYearData = useCallback(async (projectId = null) => {
+        setYearLoading(true);
         try {
-            setPeriodLoading(true);
-            const response = await ctx.request({
-                url: `${PAYROLL_PERIOD_COLLECTION}:list`,
-                method: 'get',
-                params: {
-                    page: 1,
-                    pageSize: 200,
-                    sort: ['-startDate', '-id'],
-                    fields: ['id', 'name', 'startDate', 'endDate', 'status'],
-                },
+            const currentYear = dayjs().year();
+            const yearStartDate = `${currentYear}-01-01`;
+            const yearEndDate = `${currentYear}-12-31`;
+
+            const yearBoqConditions = [
+                { status: { $eq: 'CONFIRMED' } },
+                { declarationDate: { $dateBetween: [yearStartDate, yearEndDate] } },
+            ];
+            if (projectId) {
+                yearBoqConditions.push({
+                    $or: [
+                        { 'masterDataApp.idProject': { $eq: Number(projectId) } },
+                    ],
+                });
+            }
+
+            const yearNonBoqConditions = [
+                { status: { $eq: 'CONFIRMED' } },
+                { declarationDate: { $dateBetween: [yearStartDate, yearEndDate] } },
+            ];
+            if (projectId) {
+                yearNonBoqConditions.push({
+                    $or: [
+                        { idProject: { $eq: Number(projectId) } },
+                        { 'project.id': { $eq: Number(projectId) } },
+                    ],
+                });
+            }
+
+            const [boqRes, nonBoqRes, workingHoursRes, salaryRatesRes] = await Promise.all([
+                ctx.request({
+                    url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        fields: ['id', 'declarationDate', 'productionAmount', 'status'],
+                        appends: ['employeeWorkers', 'employeeWorkers.employee', 'masterDataApp'],
+                        filter: JSON.stringify({ $and: yearBoqConditions }),
+                    },
+                }),
+                ctx.request({
+                    url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        fields: ['id', 'declarationDate', 'status'],
+                        appends: ['employeeWorkers', 'employeeWorkers.employee', 'project'],
+                        filter: JSON.stringify({ $and: yearNonBoqConditions }),
+                    },
+                }),
+                ctx.request({
+                    url: `${WORKING_HOURS_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 50000,
+                        fields: ['id', 'idEmployee', 'workingDate', 'workingHours', 'salaryCoefficient', 'dayType'],
+                        appends: ['employee'],
+                        filter: JSON.stringify({
+                            $and: [
+                                { workingDate: { $dateBetween: [yearStartDate, yearEndDate] } },
+                            ],
+                        }),
+                    },
+                }),
+                ctx.request({
+                    url: `${SALARY_RATES_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 1000,
+                        fields: ['id', 'idSkillLevel', 'rateType', 'rate', 'status'],
+                        appends: ['skillLevel'],
+                        filter: JSON.stringify({
+                            $and: [
+                                { rateType: { $eq: 'SKILL_LEVEL' } },
+                                { status: { $eq: 'ACTIVE' } },
+                            ],
+                        }),
+                    },
+                }),
+            ]);
+
+            const yearBoq = getResponseData(boqRes);
+            const yearNonBoq = getResponseData(nonBoqRes);
+            const yearWorkingHours = getResponseData(workingHoursRes);
+            const yearSalaryRates = getResponseData(salaryRatesRes);
+
+            const outputSeries = Array(12).fill(0);
+            const salarySeries = Array(12).fill(0);
+
+            const boqByMonth = Array.from({ length: 12 }, () => []);
+            const nonBoqByMonth = Array.from({ length: 12 }, () => []);
+            const workingHoursByMonth = Array.from({ length: 12 }, () => []);
+
+            yearBoq.forEach(item => {
+                if (!item.declarationDate) return;
+                const m = dayjs(item.declarationDate).month();
+                if (m >= 0 && m < 12) boqByMonth[m].push(item);
             });
 
-            const list = getResponseData(response);
-            setPayrollPeriods(list);
-
-            // Determine default payroll period for current month
-            const todayStr = dayjs().format('YYYY-MM-DD');
-            const currentMonthStr = dayjs().format('YYYY-MM');
-
-            let defaultPeriod = list.find(p => {
-                if (!p.startDate || !p.endDate) return false;
-                const start = dayjs(p.startDate).format('YYYY-MM-DD');
-                const end = dayjs(p.endDate).format('YYYY-MM-DD');
-                return todayStr >= start && todayStr <= end;
+            yearNonBoq.forEach(item => {
+                if (!item.declarationDate) return;
+                const m = dayjs(item.declarationDate).month();
+                if (m >= 0 && m < 12) nonBoqByMonth[m].push(item);
             });
 
-            if (!defaultPeriod) {
-                defaultPeriod = list.find(p => p.startDate && dayjs(p.startDate).format('YYYY-MM') === currentMonthStr);
+            yearWorkingHours.forEach(item => {
+                if (!item.workingDate) return;
+                const m = dayjs(item.workingDate).month();
+                if (m >= 0 && m < 12) workingHoursByMonth[m].push(item);
+            });
+
+            for (let m = 0; m < 12; m++) {
+                const monthSalaries = calculateWorkerSalaries(
+                    boqByMonth[m],
+                    nonBoqByMonth[m],
+                    workingHoursByMonth[m],
+                    yearSalaryRates
+                );
+
+                let monthOutputSum = 0;
+                let monthSalarySum = 0;
+
+                monthSalaries.forEach(w => {
+                    monthOutputSum += Number(w.totalOutputValue || 0);
+                    monthSalarySum += Number(w.totalIncome || 0);
+                });
+
+                outputSeries[m] = monthOutputSum;
+                salarySeries[m] = monthSalarySum;
             }
 
-            if (!defaultPeriod && list.length > 0) {
-                defaultPeriod = list[0];
-            }
-
-            if (defaultPeriod) {
-                form.setFieldsValue({ payrollPeriodId: defaultPeriod.id, projectId: null });
-                loadDataForPeriod(defaultPeriod, null);
-            }
+            setYearChartData({ outputSeries, salarySeries });
         } catch (error) {
-            console.error('Load payroll periods error:', error);
-            message.error('Không thể tải danh sách kỳ lương.');
+            console.error('Load year declarations error:', error);
+            setYearChartData({ outputSeries: Array(12).fill(0), salarySeries: Array(12).fill(0) });
         } finally {
-            setPeriodLoading(false);
+            setYearLoading(false);
         }
-    }, [form]);
+    }, []);
 
     // Load Declarations, Working Hours & Salary Rates for selected Payroll Period and Project
     const loadDataForPeriod = useCallback(async (periodObj, projectId) => {
@@ -572,6 +671,7 @@ const App = () => {
 
             const workerSalaries = calculateWorkerSalaries(fetchedBoq, fetchedNonBoq, fetchedWorkingHours, fetchedSalaryRates);
             setSalaries(workerSalaries);
+            loadYearData(projectId);
         } catch (error) {
             console.error('Load data error:', error);
             if (requestId === fetchRequestRef.current) {
@@ -584,92 +684,62 @@ const App = () => {
                 setDataLoading(false);
             }
         }
-    }, []);
+    }, [loadYearData]);
 
-    // Load 12-month Declarations for Current Year (for Chart 1)
-    const loadYearData = useCallback(async () => {
-        setYearLoading(true);
+    // Load Payroll Periods
+    const loadPayrollPeriods = useCallback(async () => {
         try {
-            const currentYear = dayjs().year();
-            const yearStartDate = `${currentYear}-01-01`;
-            const yearEndDate = `${currentYear}-12-31`;
-
-            const [boqRes, nonBoqRes] = await Promise.all([
-                ctx.request({
-                    url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-                    method: 'get',
-                    params: {
-                        page: 1,
-                        pageSize: 50000,
-                        fields: ['id', 'declarationDate', 'productionAmount', 'status'],
-                        appends: ['employeeWorkers'],
-                        filter: JSON.stringify({
-                            $and: [
-                                { status: { $eq: 'CONFIRMED' } },
-                                { declarationDate: { $dateBetween: [yearStartDate, yearEndDate] } },
-                            ],
-                        }),
-                    },
-                }),
-                ctx.request({
-                    url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
-                    method: 'get',
-                    params: {
-                        page: 1,
-                        pageSize: 50000,
-                        fields: ['id', 'declarationDate', 'status'],
-                        appends: ['employeeWorkers'],
-                        filter: JSON.stringify({
-                            $and: [
-                                { status: { $eq: 'CONFIRMED' } },
-                                { declarationDate: { $dateBetween: [yearStartDate, yearEndDate] } },
-                            ],
-                        }),
-                    },
-                }),
-            ]);
-
-            const yearBoq = getResponseData(boqRes);
-            const yearNonBoq = getResponseData(nonBoqRes);
-
-            const outputSeries = Array(12).fill(0);
-            const salarySeries = Array(12).fill(0);
-
-            yearBoq.forEach(item => {
-                if (!item.declarationDate) return;
-                const m = dayjs(item.declarationDate).month();
-                if (m >= 0 && m < 12) {
-                    outputSeries[m] += Number(item.productionAmount || 0);
-                    (item.employeeWorkers || []).forEach(w => {
-                        salarySeries[m] += Number(w.actualTotalAmount || w.totalAmount || w.amount || 0);
-                    });
-                }
+            setPeriodLoading(true);
+            const response = await ctx.request({
+                url: `${PAYROLL_PERIOD_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    page: 1,
+                    pageSize: 200,
+                    sort: ['-startDate', '-id'],
+                    fields: ['id', 'name', 'startDate', 'endDate', 'status'],
+                },
             });
 
-            yearNonBoq.forEach(item => {
-                if (!item.declarationDate) return;
-                const m = dayjs(item.declarationDate).month();
-                if (m >= 0 && m < 12) {
-                    (item.employeeWorkers || []).forEach(w => {
-                        salarySeries[m] += Number(w.actualTotalAmount || w.totalAmount || w.amount || 0);
-                    });
-                }
+            const list = getResponseData(response);
+            setPayrollPeriods(list);
+
+            // Determine default payroll period for current month
+            const todayStr = dayjs().format('YYYY-MM-DD');
+            const currentMonthStr = dayjs().format('YYYY-MM');
+
+            let defaultPeriod = list.find(p => {
+                if (!p.startDate || !p.endDate) return false;
+                const start = dayjs(p.startDate).format('YYYY-MM-DD');
+                const end = dayjs(p.endDate).format('YYYY-MM-DD');
+                return todayStr >= start && todayStr <= end;
             });
 
-            setYearChartData({ outputSeries, salarySeries });
+            if (!defaultPeriod) {
+                defaultPeriod = list.find(p => p.startDate && dayjs(p.startDate).format('YYYY-MM') === currentMonthStr);
+            }
+
+            if (!defaultPeriod && list.length > 0) {
+                defaultPeriod = list[0];
+            }
+
+            if (defaultPeriod) {
+                form.setFieldsValue({ payrollPeriodId: defaultPeriod.id, projectId: null });
+                loadDataForPeriod(defaultPeriod, null);
+            }
         } catch (error) {
-            console.error('Load year declarations error:', error);
-            setYearChartData({ outputSeries: Array(12).fill(0), salarySeries: Array(12).fill(0) });
+            console.error('Load payroll periods error:', error);
+            message.error('Không thể tải danh sách kỳ lương.');
         } finally {
-            setYearLoading(false);
+            setPeriodLoading(false);
         }
-    }, []);
+    }, [form, loadDataForPeriod]);
 
     // Initial Load
     useEffect(() => {
         loadProjects();
         loadPayrollPeriods();
-        loadYearData();
+        loadYearData(null);
     }, [loadProjects, loadPayrollPeriods, loadYearData]);
 
     const handleProjectSearch = (value) => {
@@ -686,6 +756,8 @@ const App = () => {
         const periodObj = payrollPeriods.find(p => String(p.id) === String(payrollPeriodId));
         if (periodObj) {
             loadDataForPeriod(periodObj, projectId);
+        } else {
+            loadYearData(projectId);
         }
     };
 
@@ -711,6 +783,8 @@ const App = () => {
         if (defaultPeriod) {
             form.setFieldsValue({ payrollPeriodId: defaultPeriod.id, projectId: null });
             loadDataForPeriod(defaultPeriod, null);
+        } else {
+            loadYearData(null);
         }
     };
 
@@ -720,7 +794,7 @@ const App = () => {
         if (periodObj) {
             loadDataForPeriod(periodObj, projectId);
         }
-        loadYearData();
+        loadYearData(projectId);
     };
 
     // Total BOQ Value from PUN_Construction_Declaration
