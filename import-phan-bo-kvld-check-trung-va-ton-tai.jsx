@@ -89,7 +89,7 @@ const parseQuantity = (value) => {
     }
 
     let text =
-        String(value)
+        String(value);
 
     if (
         text.includes(',') &&
@@ -470,57 +470,6 @@ const prepareRows =
     };
 
 
-/* =========================================================
- * REMOVE DUPLICATE ROWS
- * ========================================================= */
-
-const removeExcelDuplicate =
-    (rows) => {
-
-        const seen =
-            new Set();
-
-        return rows.map(
-            (row) => {
-
-                if (
-                    !row.itemName ||
-                    !row.areaName
-                ) {
-                    return row;
-                }
-
-                const key = [
-                    normalizeKey(
-                        row.itemName
-                    ),
-                    normalizeKey(
-                        row.areaName
-                    ),
-                ].join('|');
-
-                if (
-                    seen.has(key)
-                ) {
-
-                    return {
-                        ...row,
-
-                        status:
-                            'DUPLICATE',
-
-                        message:
-                            'Trùng hạng mục + khu vực trong file Excel.',
-                    };
-                }
-
-                seen.add(key);
-
-                return row;
-            }
-        );
-    };
-
 
 /* =========================================================
  * RESOLVE MASTER DATA
@@ -809,6 +758,9 @@ const resolveMasterData =
  * Hiển thị:
  *
  * area.Project.Name
+ *
+ * Không loại trừ các khu vực đã từng
+ * được phân bổ trong PUN_BOQ_Area_Mapping.
  * ========================================================= */
 
 const resolveAreas =
@@ -848,6 +800,14 @@ const resolveAreas =
             '[IMPORT] Area filter:',
             filter
         );
+
+        /*
+         * Chỉ load Khu vực.
+         *
+         * KHÔNG load PUN_BOQ_Area_Mapping
+         * để kiểm tra hoặc loại trừ các khu vực
+         * đã được phân bổ.
+         */
 
         const areas =
             await listRecords(
@@ -921,8 +881,15 @@ const resolveAreas =
                         )
                     );
 
-                console.log('row.areaName', row.areaName);
-                console.log('area', area);
+                console.log(
+                    'row.areaName',
+                    row.areaName
+                );
+
+                console.log(
+                    'area',
+                    area
+                );
 
                 if (!area) {
 
@@ -1110,185 +1077,6 @@ const validateProject =
 
 
 /* =========================================================
- * CHECK EXISTING MAPPING
- *
- * appends masterDataApp
- * ========================================================= */
-
-const checkExistingMappings =
-    async (rows) => {
-
-        const validRows =
-            rows.filter(
-                (row) => {
-
-                    return (
-                        row.status !==
-                        'DUPLICATE' &&
-
-                        row.status !==
-                        'ERROR' &&
-
-                        row.idMasterDataApp &&
-
-                        row.idArea &&
-
-                        row.masterProjectId !==
-                        null &&
-
-                        row.areaProjectId !==
-                        null &&
-
-                        Number(
-                            row.masterProjectId
-                        ) ===
-                        Number(
-                            row.areaProjectId
-                        )
-                    );
-                }
-            );
-
-        if (
-            validRows.length === 0
-        ) {
-            return rows;
-        }
-
-        const filters =
-            validRows.map(
-                (row) => ({
-                    $and: [
-                        {
-                            idMasterDataApp: {
-                                $eq:
-                                    row.idMasterDataApp,
-                            },
-                        },
-                        {
-                            idArea: {
-                                $eq:
-                                    row.idArea,
-                            },
-                        },
-                    ],
-                })
-            );
-
-        const filter = {
-            $or:
-                filters,
-        };
-
-        console.log(
-            '[IMPORT] Existing Mapping filter:',
-            filter
-        );
-
-        const existing =
-            await listRecords(
-                CONFIG.MAPPING_COLLECTION,
-                {
-                    fields: [
-                        'id',
-                        'idMasterDataApp',
-                        'idArea',
-                        'quantity',
-                    ],
-
-                    appends: [
-                        'masterDataApp',
-                    ],
-
-                    filter:
-                        JSON.stringify(
-                            filter
-                        ),
-                }
-            );
-
-        console.log(
-            '[IMPORT] Existing Mapping:',
-            existing
-        );
-
-        const existingSet =
-            new Set();
-
-        existing.forEach(
-            (item) => {
-
-                existingSet.add(
-                    `${item.idMasterDataApp}|${item.idArea}`
-                );
-            }
-        );
-
-        return rows.map(
-            (row) => {
-
-                if (
-                    row.status ===
-                    'DUPLICATE' ||
-                    row.status ===
-                    'ERROR'
-                ) {
-                    return row;
-                }
-
-                if (
-                    Number(
-                        row.masterProjectId
-                    ) !==
-                    Number(
-                        row.areaProjectId
-                    )
-                ) {
-
-                    return {
-                        ...row,
-
-                        status:
-                            'ERROR',
-
-                        message:
-                            `Hạng mục thuộc dự án "${row.masterProjectName || '-'}", nhưng khu vực thuộc dự án "${row.areaProjectName || '-'}". Không thể import.`,
-                    };
-                }
-
-                const key =
-                    `${row.idMasterDataApp}|${row.idArea}`;
-
-                if (
-                    existingSet.has(key)
-                ) {
-
-                    return {
-                        ...row,
-
-                        status:
-                            'EXISTING',
-
-                        message:
-                            'Hạng mục và khu vực đã được phân bổ.',
-                    };
-                }
-
-                return {
-                    ...row,
-
-                    status:
-                        'NEW',
-
-                    message:
-                        '',
-                };
-            }
-        );
-    };
-
-
-/* =========================================================
  * VALIDATE TOTAL QUANTITY BY MASTER
  * ========================================================= */
 
@@ -1298,7 +1086,8 @@ const validateMasterTotalQuantity =
         const validRows =
             rows.filter(
                 (row) =>
-                    row.status === 'NEW'
+                    row.status ===
+                    'NEW'
             );
 
         const groups =
@@ -1389,7 +1178,8 @@ const validateMasterTotalQuantity =
             (row) => {
 
                 if (
-                    row.status !== 'NEW'
+                    row.status !==
+                    'NEW'
                 ) {
                     return row;
                 }
@@ -1453,21 +1243,14 @@ const validateRows =
                 rawRows
             );
 
-        result =
-            removeExcelDuplicate(
-                result
-            );
+
+        /*
+         * Validate dữ liệu cơ bản
+         */
 
         result =
             result.map(
                 (row) => {
-
-                    if (
-                        row.status ===
-                        'DUPLICATE'
-                    ) {
-                        return row;
-                    }
 
                     if (
                         !row.itemName
@@ -1536,25 +1319,74 @@ const validateRows =
                 }
             );
 
+        /*
+         * Resolve Master Data
+         */
+
         result =
             await resolveMasterData(
                 result
             );
+
+        /*
+         * Resolve Khu vực
+         *
+         * Không loại trừ khu vực đã
+         * từng được phân bổ.
+         */
 
         result =
             await resolveAreas(
                 result
             );
 
+        /*
+         * Kiểm tra cùng dự án
+         */
+
         result =
             validateProject(
                 result
             );
 
+        /*
+         * Các dòng hợp lệ sau khi
+         * kiểm tra Project sẽ trở thành NEW.
+         *
+         * Không kiểm tra:
+         *
+         * Hạng mục + Khu vực đã tồn tại
+         * trong PUN_BOQ_Area_Mapping.
+         */
+
         result =
-            await checkExistingMappings(
-                result
+            result.map(
+                (row) => {
+
+                    if (
+                        row.status ===
+                        'PENDING'
+                    ) {
+
+                        return {
+                            ...row,
+
+                            status:
+                                'NEW',
+
+                            message:
+                                '',
+                        };
+                    }
+
+                    return row;
+                }
             );
+
+        /*
+         * Kiểm tra tổng số lượng
+         * theo Hạng mục
+         */
 
         result =
             validateMasterTotalQuantity(
@@ -1700,6 +1532,10 @@ const importRows =
 
             try {
 
+                /*
+                 * Kiểm tra Project lần cuối
+                 */
+
                 if (
                     Number(
                         row.masterProjectId
@@ -1714,6 +1550,10 @@ const importRows =
                     );
                 }
 
+                /*
+                 * Validate Master
+                 */
+
                 if (
                     !row.idMasterDataApp
                 ) {
@@ -1722,6 +1562,10 @@ const importRows =
                         'Thiếu idMasterDataApp.'
                     );
                 }
+
+                /*
+                 * Validate Area
+                 */
 
                 if (
                     !row.idArea
@@ -1732,6 +1576,10 @@ const importRows =
                     );
                 }
 
+                /*
+                 * Validate Quantity
+                 */
+
                 if (
                     !row.quantity ||
                     row.quantity <= 0
@@ -1741,6 +1589,19 @@ const importRows =
                         'Số lượng phải lớn hơn 0.'
                     );
                 }
+
+                /*
+                 * CREATE MAPPING
+                 *
+                 * Không kiểm tra:
+                 *
+                 * idMasterDataApp + idArea
+                 *
+                 * đã tồn tại hay chưa.
+                 *
+                 * Nếu đã tồn tại thì vẫn tạo
+                 * bản ghi phân bổ mới.
+                 */
 
                 await createMapping({
 
@@ -1825,20 +1686,6 @@ const statusConfig = {
             'Sẽ import',
         color:
             'blue',
-    },
-
-    EXISTING: {
-        text:
-            'Đã tồn tại',
-        color:
-            'orange',
-    },
-
-    DUPLICATE: {
-        text:
-            'Trùng file',
-        color:
-            'gold',
     },
 
     ERROR: {
@@ -2016,13 +1863,6 @@ const App = () => {
                             'NEW'
                     ).length;
 
-                const existingCount =
-                    checkedRows.filter(
-                        (x) =>
-                            x.status ===
-                            'EXISTING'
-                    ).length;
-
                 const errorCount =
                     checkedRows.filter(
                         (x) =>
@@ -2030,12 +1870,6 @@ const App = () => {
                             'ERROR'
                     ).length;
 
-                const duplicateCount =
-                    checkedRows.filter(
-                        (x) =>
-                            x.status ===
-                            'DUPLICATE'
-                    ).length;
 
                 console.log(
                     '[IMPORT] Validation result:',
@@ -2044,8 +1878,6 @@ const App = () => {
                             checkedRows.length,
 
                         newCount,
-
-                        existingCount,
 
                         errorCount,
 
@@ -2245,6 +2077,7 @@ const App = () => {
                         },
                         500
                     );
+
                 } catch (
                 error
                 ) {
@@ -2292,13 +2125,6 @@ const App = () => {
                 'NEW'
         ).length;
 
-    const existingCount =
-        rows.filter(
-            (x) =>
-                x.status ===
-                'EXISTING'
-        ).length;
-
     const duplicateCount =
         rows.filter(
             (x) =>
@@ -2321,7 +2147,6 @@ const App = () => {
      *
      * Hiển thị:
      *
-     * EXISTING
      * DUPLICATE
      * ERROR
      * IMPORT_ERROR
@@ -2331,15 +2156,10 @@ const App = () => {
         rows.filter(
             (row) =>
                 row.status ===
-                'EXISTING' ||
-                row.status ===
-                'DUPLICATE' ||
-                row.status ===
                 'ERROR' ||
                 row.status ===
                 'IMPORT_ERROR'
         );
-
 
     /* =======================================================
      * DETAIL TABLE COLUMNS
@@ -2556,38 +2376,6 @@ const App = () => {
                         ),
         },
 
-        // {
-        //     title:
-        //         'Tổng SL trong file',
-
-        //     dataIndex:
-        //         'groupTotalQuantity',
-
-        //     key:
-        //         'groupTotalQuantity',
-
-        //     width:
-        //         140,
-
-        //     align:
-        //         'right',
-
-        //     render:
-        //         (value) =>
-        //             value === null ||
-        //                 value === undefined
-        //                 ? '-'
-        //                 : Number(
-        //                     value
-        //                 ).toLocaleString(
-        //                     'vi-VN',
-        //                     {
-        //                         maximumFractionDigits:
-        //                             6,
-        //                     }
-        //                 ),
-        // },
-
         {
             title:
                 'Chi tiết lỗi',
@@ -2605,26 +2393,11 @@ const App = () => {
                 'right',
 
             render:
-                (value, record) => {
-
-                    if (
-                        record.status ===
-                        'EXISTING'
-                    ) {
-
-                        return (
-                            <Text type="warning">
-                                Khu vực và Hạng mục đã được phân bổ.
-                            </Text>
-                        );
-                    }
-
-                    return (
-                        <Text type="danger">
-                            {value || '-'}
-                        </Text>
-                    );
-                },
+                (value) => (
+                    <Text type="danger">
+                        {value || '-'}
+                    </Text>
+                ),
         },
     ];
 
@@ -2719,10 +2492,10 @@ const App = () => {
 
                                 <br />
 
-                                • Hạng mục và khu vực đã được phân bổ sẽ được
+                                • Khu vực đã được phân bổ trước đó
                                 <b>
                                     {' '}
-                                    bỏ qua
+                                    vẫn có thể được import lại
                                 </b>.
 
                                 <br />
@@ -3021,14 +2794,6 @@ const App = () => {
                                 Hợp lệ: {newCount}
                             </Tag>
 
-                            <Tag color="orange">
-                                Đã tồn tại: {existingCount}
-                            </Tag>
-
-                            <Tag color="gold">
-                                Trùng: {duplicateCount}
-                            </Tag>
-
                             <Tag color="red">
                                 Lỗi: {errorCount}
                             </Tag>
@@ -3242,12 +3007,6 @@ const App = () => {
                 >
 
                     <Space wrap>
-
-                        {existingCount > 0 && (
-                            <Tag color="orange">
-                                Đã tồn tại: {existingCount}
-                            </Tag>
-                        )}
 
                         {duplicateCount > 0 && (
                             <Tag color="gold">
