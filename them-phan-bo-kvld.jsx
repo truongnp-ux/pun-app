@@ -511,7 +511,8 @@ const App = () => {
 
                 ],
                 appends: [
-                    'prodGroup'
+                    'prodGroup',
+                    'productGroupIPO'
                 ],
 
                 filter:
@@ -2572,11 +2573,13 @@ const App = () => {
                 160,
 
             render: (
-                value
+                value,
+                record
             ) => {
+                const productGroupName = record?.sourceType === 'MD_IPO' && !!record?.idProductGroupIPO ? record?.productGroupIPO?.name : value?.name;
 
                 return (
-                    value?.name || '-'
+                    productGroupName
                 );
 
             },
