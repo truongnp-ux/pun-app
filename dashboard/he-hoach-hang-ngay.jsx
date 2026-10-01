@@ -1129,34 +1129,8 @@ const App = () => {
         const yesterdayItems = getItemCount(yesterdayExecutionPlans);
         const itemTrend = calculateTrend(todayItems, yesterdayItems);
 
-        // 4. Installation Value (Trị giá lắp đặt) from employeeWorkers.actualTotalAmount of PUN_Construction_Declaration
-        const getInstallationValue = (declList) => {
-            let total = 0;
-            declList.forEach(decl => {
-                const declMasterDataId = decl.idMasterDataApp || decl.masterDataApp?.id;
-                if (isSelectedMasterData(declMasterDataId)) {
-                    const workers = decl.employeeWorkers || [];
-                    if (workers.length > 0) {
-                        workers.forEach(w => {
-                            const empId = normalizeId(w.idEmployee || w.employeeId || w.employee?.id);
-                            if (empId !== null && isSelectedEmp(empId)) {
-                                total += Number(w.actualTotalAmount || 0);
-                            }
-                        });
-                    } else if (!selectedEmployeeId) {
-                        total += Number(decl.actualTotalAmount || decl.totalAmount || 0);
-                    }
-                }
-            });
-            return total;
-        };
-
-        const todayInstallation = getInstallationValue(todayDeclarations);
-        const yesterdayInstallation = getInstallationValue(yesterdayDeclarations);
-        const installationTrend = calculateTrend(todayInstallation, yesterdayInstallation);
-
-        // 5. Planned BOQ Value (Trị giá BOQ kế hoạch) from executionPlanParticipants.actualTotalAmount
-        const getBoqValue = (planList) => {
+        // 4. Installation Value (Trị giá lắp đặt) 
+        const getInstallationValue = (planList) => {
             let total = 0;
             planList.forEach(p => {
                 let planParticipantTotal = 0;
@@ -1193,6 +1167,24 @@ const App = () => {
                             total += qty * rate * price;
                         }
                     }
+                }
+            });
+            return total;
+        };
+
+        const todayInstallation = getInstallationValue(todayExecutionPlans);
+        const yesterdayInstallation = getInstallationValue(yesterdayExecutionPlans);
+        const installationTrend = calculateTrend(todayInstallation, yesterdayInstallation);
+
+        // 5. Planned BOQ Value (Trị giá BOQ kế hoạch) from executionPlanParticipants.actualTotalAmount
+        const getBoqValue = (planList) => {
+            let total = 0;
+            planList.forEach(p => {
+                const boq = p?.boqAreaMapping;
+                if (boq) {
+                    const qty = Number(boq.quantity || 0);
+                    const price = Number(boq.masterDataApp?.costPrice || 0);
+                    total += qty * price;
                 }
             });
             return total;
@@ -1249,7 +1241,7 @@ const App = () => {
             },
             {
                 id: 5,
-                title: 'Trị giá BOQ kế hoạch',
+                title: 'Trị giá BOQ KH - Cost',
                 icon: <DollarOutlined style={{ fontSize: 18 }} />,
                 value: formatCurrency(todayBoq),
                 prevValue: `vs ${formatCurrency(yesterdayBoq)} ngày hôm trước`,
