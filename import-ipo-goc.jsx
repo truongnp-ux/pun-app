@@ -41,7 +41,7 @@ const MASTER_DATA_COLLECTION =
 const PAGE_SIZE = 5;
 
 const workflowKey =
-    '1bgi9rdgvjr';
+    'aizm44fb7vy';
 
 // Số lượng bắt đầu hiển thị cảnh báo
 const WARNING_SELECTION_COUNT =
@@ -501,6 +501,9 @@ const App = () => {
                     'PS',
 
             },
+            Status_IPO: {
+                $includes: '1 - Approve'
+            }
 
         });
 
