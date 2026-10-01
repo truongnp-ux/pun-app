@@ -50,7 +50,7 @@ const {
 // CONFIG
 // =========================================================
 
-const PROJECT_COLLECTION = 'MD_Project';
+const PROJECT_COLLECTION = 'PUN_Projects';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_Construction_Declaration';
 const NON_BOQ_DECLARATION_COLLECTION = 'PUN_Construction_Declaration_Non_BOQ';
 const CONSTRUCTION_CODE_COLLECTION = 'PUN_Construction_Codes';
@@ -504,13 +504,46 @@ const App = () => {
 
             {/* 4 CARDS */}
             <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, minmax(230px, 1fr))',
-                    gap: '16px',
-                    width: '100%',
-                }}
+                className='responsive-grid'
             >
+                <>
+                    <style>{`
+    .responsive-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      width: 100%;
+    }
+
+    /* Laptop / màn hình nhỏ */
+    @media (max-width: 1400px) {
+      .responsive-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    /* Tablet */
+    @media (max-width: 1100px) {
+      .responsive-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 768px) {
+      .responsive-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    /* Mobile */
+    @media (max-width: 480px) {
+      .responsive-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  `}</style>
+
+                </>
                 <CardSummary
                     title="Trị giá BOQ - Cost"
                     icon={<DollarOutlined style={{ fontSize: 20 }} />}
@@ -1172,7 +1205,9 @@ function ProjectPivotTable({
                 dataSource={tableData}
                 columns={columns}
                 loading={loading}
-                pagination={false}
+                pagination={{
+                    pageSize: 10
+                }}
                 size="small"
                 bordered
                 scroll={{ x: 'max-content' }}

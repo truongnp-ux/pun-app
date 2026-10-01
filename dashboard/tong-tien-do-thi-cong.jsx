@@ -27,15 +27,14 @@ const {
     RiseOutlined,
     FallOutlined,
     BarChartOutlined,
-    PieChartOutlined,
-    ApartmentOutlined,
     EnvironmentOutlined,
     CloudDownloadOutlined,
     CalendarOutlined,
     CheckCircleOutlined,
     ExclamationCircleOutlined,
     HomeOutlined,
-    MinusOutlined,
+    PieChartOutlined,
+    QuestionCircleOutlined,
 } = antdIcons;
 
 const {
@@ -48,21 +47,25 @@ const {
 
 
 // =========================================================
-// COLLECTIONS (Matching khoi-luong-cong-viec.jsx & PUN_Area_Periods)
+// COLLECTIONS
 // =========================================================
 
-const PROJECTS_COLLECTION = 'MD_Project';
+const PROJECTS_COLLECTION = 'PUN_Projects';
 const ALLOCATED_AREAS_COLLECTION = 'PUN_Allocated_Areas';
 
-// Collection lưu thời gian thi công từng khu vực (id, idArea, startDate, endDate)
+// Thời gian thi công từng khu vực (id, idArea, startDate, endDate)
 const AREA_PERIODS_COLLECTION = 'PUN_Area_Periods';
 
-// Master Data Phân bổ & Khai báo thi công (Khoi Luong Cong Viec Logic)
+// Master Data Phân bổ & Khai báo thi công
 const ALLOCATED_MASTER_DATA_COLLECTION = 'PUN_Allocated_Master_Data';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_Master_Data_Construction_Declaration';
 
-const PAGE_SIZE = 200;
+// Danh mục loại Master Data (thay cho BUILT-IN / FITOUT / LOOSE & DOOR cố định)
+const MASTER_DATA_TYPES_COLLECTION = 'PUN_Master_Data_Types';
+
+const PAGE_SIZE = 100000;
 const SEARCH_DEBOUNCE = 500;
+const NA = 'N/A';
 
 
 // =========================================================
@@ -82,12 +85,51 @@ const normalizeId = (value) => {
     return isNaN(num) ? null : num;
 };
 
-const normalizePackageName = (name) => {
-    if (!name) return 'FITOUT';
-    const upper = String(name).toUpperCase().trim();
-    if (upper.includes('LOOSE') || upper.includes('DOOR')) return 'LOOSE & DOOR';
-    if (upper.includes('BUILT')) return 'BUILT-IN';
-    return 'FITOUT';
+// ID của PUN_Master_Data_Types là chuỗi (vd: "B001-BUILTIN") nên KHÔNG ép về số
+const normalizeTypeId = (value) => {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value === 'object') {
+        const inner = value.id;
+        return inner === null || inner === undefined || inner === '' ? null : String(inner).trim();
+    }
+    return String(value).trim();
+};
+
+// Tên hiển thị của 1 loại master data (PUN_Master_Data_Types.title)
+const getTypeName = (rec) => {
+    if (!rec) return null;
+    return rec.title || rec.name || rec.Name || rec.typeName || rec.TypeName || rec.code || null;
+};
+
+const isValidDate = (value) => {
+    if (!value) return false;
+    return dayjs(value).isValid();
+};
+
+const fmtPct = (v) => (v === null || v === undefined || isNaN(v) ? NA : `${Number(v).toFixed(1)}%`);
+
+const fmtDiff = (d) => {
+    if (d === null || d === undefined || isNaN(d)) return NA;
+    return d > 0 ? `+${d.toFixed(1)}%` : `${d.toFixed(1)}%`;
+};
+
+const fmtDate = (v) => (isValidDate(v) ? dayjs(v).format('DD/MM/YYYY') : NA);
+
+// Trung bình, làm tròn 1 chữ số; mảng rỗng -> null
+const avgOf = (arr) => {
+    if (!arr || arr.length === 0) return null;
+    const sum = arr.reduce((a, b) => a + b, 0);
+    return Math.round((sum / arr.length) * 10) / 10;
+};
+
+const TAG_COLORS = ['blue', 'purple', 'orange', 'green', 'cyan', 'magenta', 'gold', 'geekblue', 'volcano', 'lime'];
+const pickTagColor = (key) => {
+    let h = 0;
+    const s = String(key || '');
+    for (let i = 0; i < s.length; i++) {
+        h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    }
+    return TAG_COLORS[h % TAG_COLORS.length];
 };
 
 
@@ -97,12 +139,11 @@ const normalizePackageName = (name) => {
 
 /**
  * % Dự kiến = MAX(0, MIN(100, (Ngày đánh giá – Ngày bắt đầu) / (Ngày bàn giao – Ngày bắt đầu) × 100))
- * Số ngày đã qua = MAX(0, Ngày đánh giá - Ngày bắt đầu)
- * Tổng ngày KH = Ngày bàn giao - Ngày bắt đầu
+ * Nếu thiếu startDate hoặc endDate -> trả về null (hiển thị N/A)
  */
 const calculatePlannedProgress = (startDateStr, endDateStr, evalDateObj) => {
-    if (!startDateStr || !endDateStr) {
-        return { plannedProgress: 0, elapsedDays: 0, totalDays: 0 };
+    if (!isValidDate(startDateStr) || !isValidDate(endDateStr)) {
+        return { hasPeriod: false, plannedProgress: null, elapsedDays: null, totalDays: null };
     }
 
     const evalDate = dayjs(evalDateObj || dayjs()).startOf('day');
@@ -126,6 +167,7 @@ const calculatePlannedProgress = (startDateStr, endDateStr, evalDateObj) => {
     }
 
     return {
+        hasPeriod: true,
         plannedProgress: Math.round(plannedProgress * 10) / 10,
         elapsedDays,
         totalDays,
@@ -134,11 +176,22 @@ const calculatePlannedProgress = (startDateStr, endDateStr, evalDateObj) => {
 
 /**
  * Cảnh báo:
- * Nếu Chênh lệch < 0 -> CHẬM TIẾN ĐỘ
- * Nếu Chênh lệch >= 0 -> ĐẠT
- * Nếu Chênh lệch >= +5% -> VƯỢT TIẾN ĐỘ
+ * diff === null (không có ngày) -> N/A
+ * diff < 0  -> CHẬM TIẾN ĐỘ
+ * diff >= 0 -> ĐẠT
+ * diff >= 5 -> VƯỢT TIẾN ĐỘ
  */
 const getWarningStatusInfo = (diffPercent) => {
+    if (diffPercent === null || diffPercent === undefined || isNaN(diffPercent)) {
+        return {
+            status: 'NA',
+            text: NA,
+            color: '#8c8c8c',
+            bg: '#fafafa',
+            border: '#d9d9d9',
+            barColor: '#1890ff',
+        };
+    }
     const diff = Number(diffPercent) || 0;
     if (diff < 0) {
         return {
@@ -147,7 +200,7 @@ const getWarningStatusInfo = (diffPercent) => {
             color: '#cf1322',
             bg: '#fff1f0',
             border: '#ffa39e',
-            barColor: '#faad14', // yellow/orange bar for delayed
+            barColor: '#faad14',
         };
     } else if (diff >= 5.0) {
         return {
@@ -156,7 +209,7 @@ const getWarningStatusInfo = (diffPercent) => {
             color: '#096dd9',
             bg: '#e6f7ff',
             border: '#91d5ff',
-            barColor: '#52c41a', // green bar
+            barColor: '#52c41a',
         };
     } else {
         return {
@@ -165,112 +218,35 @@ const getWarningStatusInfo = (diffPercent) => {
             color: '#389e0d',
             bg: '#f6ffed',
             border: '#b7eb8f',
-            barColor: '#52c41a', // green bar
+            barColor: '#52c41a',
         };
     }
 };
 
-// Baseline data matching design specification
+// Tổng hợp một nhóm item (area / project / toàn bộ)
+// - planned: chỉ tính trên các item có đủ startDate & endDate
+// - actual : tính trên tất cả item
+// - diff   : null nếu không có item nào có thời gian
+const aggregateItems = (items) => {
+    const withPeriod = items.filter((i) => i.plannedProgress !== null && i.plannedProgress !== undefined);
+    const planned = avgOf(withPeriod.map((i) => i.plannedProgress));
+    const actual = avgOf(items.map((i) => i.actualProgress));
+    const actualWithPeriod = avgOf(withPeriod.map((i) => i.actualProgress));
+    const diff = planned === null ? null : Math.round((actualWithPeriod - planned) * 10) / 10;
+    return { planned, actual, diff, info: getWarningStatusInfo(diff) };
+};
+
+// Dữ liệu mẫu (dùng khi chưa có dữ liệu thật)
 const SAMPLE_BASELINE_DATA = [
-    {
-        idProject: 1,
-        projectCode: 'AT225-026',
-        projectName: 'MINI HOTEL BUILT-IN',
-        idArea: 101,
-        areaName: 'Block 1 Tầng 2 P.201',
-        packageName: 'BUILT-IN',
-        startDate: '2026-07-01',
-        endDate: '2026-10-15',
-        actualProgress: 87.5,
-    },
-    {
-        idProject: 1,
-        projectCode: 'AT225-026',
-        projectName: 'MINI HOTEL BUILT-IN',
-        idArea: 101,
-        areaName: 'Block 1 Tầng 2 P.201',
-        packageName: 'FITOUT',
-        startDate: '2026-07-15',
-        endDate: '2026-10-15',
-        actualProgress: 60.0,
-    },
-    {
-        idProject: 1,
-        projectCode: 'AT225-026',
-        projectName: 'MINI HOTEL BUILT-IN',
-        idArea: 101,
-        areaName: 'Block 1 Tầng 2 P.201',
-        packageName: 'LOOSE & DOOR',
-        startDate: '2026-08-01',
-        endDate: '2026-10-15',
-        actualProgress: 45.0,
-    },
-    {
-        idProject: 1,
-        projectCode: 'AT225-026',
-        projectName: 'MINI HOTEL BUILT-IN',
-        idArea: 102,
-        areaName: 'Block 1 Tầng 2 P.202',
-        packageName: 'BUILT-IN',
-        startDate: '2026-07-05',
-        endDate: '2026-10-10',
-        actualProgress: 95.0,
-    },
-    {
-        idProject: 1,
-        projectCode: 'AT225-026',
-        projectName: 'MINI HOTEL BUILT-IN',
-        idArea: 102,
-        areaName: 'Block 1 Tầng 2 P.202',
-        packageName: 'FITOUT',
-        startDate: '2026-07-20',
-        endDate: '2026-10-10',
-        actualProgress: 72.0,
-    },
-    {
-        idProject: 1,
-        projectCode: 'AT225-026',
-        projectName: 'MINI HOTEL BUILT-IN',
-        idArea: 102,
-        areaName: 'Block 1 Tầng 2 P.202',
-        packageName: 'LOOSE & DOOR',
-        startDate: '2026-08-10',
-        endDate: '2026-10-10',
-        actualProgress: 30.0,
-    },
-    {
-        idProject: 2,
-        projectCode: 'AT225-027',
-        projectName: 'KHÁCH SẠN SUNSET',
-        idArea: 201,
-        areaName: 'Tòa A Tầng 5 P.501',
-        packageName: 'LOOSE & DOOR',
-        startDate: '2026-08-01',
-        endDate: '2026-10-30',
-        actualProgress: 60.0,
-    },
-    {
-        idProject: 2,
-        projectCode: 'AT225-027',
-        projectName: 'KHÁCH SẠN SUNSET',
-        idArea: 201,
-        areaName: 'Tòa A Tầng 5 P.501',
-        packageName: 'FITOUT',
-        startDate: '2026-07-10',
-        endDate: '2026-10-30',
-        actualProgress: 55.0,
-    },
-    {
-        idProject: 2,
-        projectCode: 'AT225-027',
-        projectName: 'KHÁCH SẠN SUNSET',
-        idArea: 201,
-        areaName: 'Tòa A Tầng 5 P.501',
-        packageName: 'BUILT-IN',
-        startDate: '2026-07-01',
-        endDate: '2026-10-30',
-        actualProgress: 88.0,
-    },
+    { idProject: 1, projectCode: 'AT225-026', projectName: 'MINI HOTEL BUILT-IN', idArea: 101, areaName: 'Block 1 Tầng 2 P.201', typeId: 1, typeName: 'BUILT-IN', startDate: '2026-07-01', endDate: '2026-10-15', actualProgress: 87.5 },
+    { idProject: 1, projectCode: 'AT225-026', projectName: 'MINI HOTEL BUILT-IN', idArea: 101, areaName: 'Block 1 Tầng 2 P.201', typeId: 2, typeName: 'FITOUT', startDate: '2026-07-01', endDate: '2026-10-15', actualProgress: 60.0 },
+    { idProject: 1, projectCode: 'AT225-026', projectName: 'MINI HOTEL BUILT-IN', idArea: 101, areaName: 'Block 1 Tầng 2 P.201', typeId: 3, typeName: 'LOOSE & DOOR', startDate: '2026-07-01', endDate: '2026-10-15', actualProgress: 45.0 },
+    { idProject: 1, projectCode: 'AT225-026', projectName: 'MINI HOTEL BUILT-IN', idArea: 102, areaName: 'Block 1 Tầng 2 P.202', typeId: 1, typeName: 'BUILT-IN', startDate: null, endDate: null, actualProgress: 95.0 },
+    { idProject: 1, projectCode: 'AT225-026', projectName: 'MINI HOTEL BUILT-IN', idArea: 102, areaName: 'Block 1 Tầng 2 P.202', typeId: 2, typeName: 'FITOUT', startDate: null, endDate: null, actualProgress: 72.0 },
+    { idProject: 1, projectCode: 'AT225-026', projectName: 'MINI HOTEL BUILT-IN', idArea: 102, areaName: 'Block 1 Tầng 2 P.202', typeId: 3, typeName: 'LOOSE & DOOR', startDate: null, endDate: null, actualProgress: 30.0 },
+    { idProject: 2, projectCode: 'AT225-027', projectName: 'KHÁCH SẠN SUNSET', idArea: 201, areaName: 'Tòa A Tầng 5 P.501', typeId: 3, typeName: 'LOOSE & DOOR', startDate: '2026-08-01', endDate: '2026-10-30', actualProgress: 60.0 },
+    { idProject: 2, projectCode: 'AT225-027', projectName: 'KHÁCH SẠN SUNSET', idArea: 201, areaName: 'Tòa A Tầng 5 P.501', typeId: 2, typeName: 'FITOUT', startDate: '2026-08-01', endDate: '2026-10-30', actualProgress: 55.0 },
+    { idProject: 2, projectCode: 'AT225-027', projectName: 'KHÁCH SẠN SUNSET', idArea: 201, areaName: 'Tòa A Tầng 5 P.501', typeId: 1, typeName: 'BUILT-IN', startDate: '2026-08-01', endDate: '2026-10-30', actualProgress: 88.0 },
 ];
 
 
@@ -329,7 +305,7 @@ const App = () => {
     }, []);
 
     // =======================================================
-    // LOAD KHOI LUONG CONG VIEC & PUN_Area_Periods DATA
+    // LOAD DATA
     // =======================================================
 
     const loadData = useCallback(async (filterValues = {}) => {
@@ -337,13 +313,13 @@ const App = () => {
         try {
             const { projectId } = filterValues;
 
-            // 1. Fetch Projects list
+            // 1. Danh sách dự án
             const projectsRes = await ctx.request({
                 url: `${PROJECTS_COLLECTION}:list`,
                 method: 'get',
                 params: {
                     page: 1,
-                    pageSize: 1000,
+                    pageSize: PAGE_SIZE,
                     fields: ['id', 'Project_definition', 'Name'],
                     ...(projectId ? { filter: JSON.stringify({ id: { $eq: Number(projectId) } }) } : {}),
                 },
@@ -357,19 +333,20 @@ const App = () => {
                 return;
             }
 
-            // 2. Parallel fetch: PUN_Allocated_Areas, PUN_Area_Periods, Allocated Master Data, Construction Declarations
+            // 2. Fetch song song
             const [
                 allocatedAreasRes,
                 areaPeriodsRes,
                 allocatedMasterDataRes,
                 declarationsRes,
+                masterTypesRes,
             ] = await Promise.all([
                 ctx.request({
                     url: `${ALLOCATED_AREAS_COLLECTION}:list`,
                     method: 'get',
                     params: {
                         page: 1,
-                        pageSize: 10000,
+                        pageSize: PAGE_SIZE,
                         fields: ['id', 'idArea', 'fullName', 'idProject'],
                         filter: JSON.stringify({ idProject: { $in: projectIds } }),
                     },
@@ -380,7 +357,7 @@ const App = () => {
                     method: 'get',
                     params: {
                         page: 1,
-                        pageSize: 10000,
+                        pageSize: PAGE_SIZE,
                         fields: ['id', 'idArea', 'startDate', 'endDate'],
                     },
                 }).catch(() => null),
@@ -390,7 +367,7 @@ const App = () => {
                     method: 'get',
                     params: {
                         page: 1,
-                        pageSize: 10000,
+                        pageSize: PAGE_SIZE,
                         fields: ['ID', 'idProject', 'idArea', 'masterDataProductGroup', 'masterDataProductGroupId', 'masterDataTypeId'],
                         filter: JSON.stringify({ idProject: { $in: projectIds } }),
                     },
@@ -401,8 +378,20 @@ const App = () => {
                     method: 'get',
                     params: {
                         page: 1,
-                        pageSize: 10000,
+                        pageSize: PAGE_SIZE,
                         fields: ['id', 'idProject', 'idMasterData', 'idArea', 'masterDataProductGroup', 'masterDataProductGroupId', 'masterDataTypeId'],
+                        filter: JSON.stringify({ idProject: { $in: projectIds } }),
+                    },
+                }).catch(() => null),
+
+                // Loại master data: { id: "B001-BUILTIN", title: "B001 - BUILT IN", idProject }
+                ctx.request({
+                    url: `${MASTER_DATA_TYPES_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: PAGE_SIZE,
+                        fields: ['id', 'title', 'idProject'],
                         filter: JSON.stringify({ idProject: { $in: projectIds } }),
                     },
                 }).catch(() => null),
@@ -412,8 +401,19 @@ const App = () => {
             const areaPeriodsList = getResponseData(areaPeriodsRes);
             const allocatedDataList = getResponseData(allocatedMasterDataRes);
             const declarationsList = getResponseData(declarationsRes);
+            const masterTypesList = getResponseData(masterTypesRes);
 
-            // Build Area Periods Map (idArea -> { startDate, endDate })
+            // Map loại master data: `${idProject}|${typeId}` -> { id, idProject, name }
+            const typeMap = {};
+            masterTypesList.forEach((t) => {
+                const tId = normalizeTypeId(t.id);
+                const tProj = normalizeId(t.idProject);
+                if (tId && tProj) {
+                    typeMap[`${tProj}|${tId}`] = { id: tId, idProject: tProj, name: getTypeName(t) || tId };
+                }
+            });
+
+            // Map thời gian khu vực: idArea -> { startDate, endDate }
             const areaPeriodsMap = {};
             areaPeriodsList.forEach(ap => {
                 const aId = normalizeId(ap.idArea);
@@ -425,44 +425,56 @@ const App = () => {
                 }
             });
 
-            // Build Progress Map (khoi-luong-cong-viec logic: allocatedIds vs declaredIds)
-            const progressMap = {};
+            // Map masterDataId -> typeId (dùng khi bản khai báo không có masterDataTypeId)
+            const allocatedTypeById = {};
             allocatedDataList.forEach(rec => {
-                const pId = normalizeId(rec.idProject);
-                const aId = normalizeId(rec.idArea);
-                const pkg = normalizePackageName(rec.masterDataProductGroup || rec.masterDataProductGroupId);
                 const mId = normalizeId(rec.ID || rec.id);
+                const tId = normalizeTypeId(rec.masterDataTypeId);
+                if (mId && tId) allocatedTypeById[mId] = tId;
+            });
 
-                if (!pId || !aId || !mId) return;
-
-                const key = `${pId}|${aId}|${pkg}`;
+            // Map tiến độ: key = project|area|type
+            const progressMap = {};
+            const ensureKey = (key) => {
                 if (!progressMap[key]) {
                     progressMap[key] = { allocatedIds: new Set(), declaredIds: new Set() };
                 }
-                progressMap[key].allocatedIds.add(mId);
+                return progressMap[key];
+            };
+
+            allocatedDataList.forEach(rec => {
+                const pId = normalizeId(rec.idProject);
+                const aId = normalizeId(rec.idArea);
+                const tId = normalizeTypeId(rec.masterDataTypeId);
+                const mId = normalizeId(rec.ID || rec.id);
+
+                if (!pId || !aId || !tId || !mId) return;
+                ensureKey(`${pId}|${aId}|${tId}`).allocatedIds.add(mId);
             });
 
             declarationsList.forEach(rec => {
                 const pId = normalizeId(rec.idProject);
                 const aId = normalizeId(rec.idArea);
-                const pkg = normalizePackageName(rec.masterDataProductGroup || rec.masterDataProductGroupId);
                 const mId = normalizeId(rec.idMasterData || rec.id);
+                const tId = normalizeTypeId(rec.masterDataTypeId) || allocatedTypeById[mId];
 
-                if (!pId || !aId || !mId) return;
-
-                const key = `${pId}|${aId}|${pkg}`;
-                if (!progressMap[key]) {
-                    progressMap[key] = { allocatedIds: new Set(), declaredIds: new Set() };
-                }
-                progressMap[key].declaredIds.add(mId);
+                if (!pId || !aId || !tId || !mId) return;
+                ensureKey(`${pId}|${aId}|${tId}`).declaredIds.add(mId);
             });
 
-            // If real allocated areas exist, map items for packages (FITOUT, BUILT-IN, LOOSE & DOOR)
-            const mappedItems = [];
-            const packages = ['BUILT-IN', 'FITOUT', 'LOOSE & DOOR'];
+            // Bổ sung loại xuất hiện trong dữ liệu nhưng không có trong PUN_Master_Data_Types
+            Object.keys(progressMap).forEach((key) => {
+                const [pId, , tId] = key.split('|');
+                if (pId && tId && !typeMap[`${pId}|${tId}`]) {
+                    typeMap[`${pId}|${tId}`] = { id: tId, idProject: Number(pId), name: tId };
+                }
+            });
+            const typeList = Object.values(typeMap)
+                .sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
-            if (allocatedAreasList && allocatedAreasList.length > 0) {
-                // Map project lookup
+            const mappedItems = [];
+
+            if (allocatedAreasList && allocatedAreasList.length > 0 && typeList.length > 0) {
                 const projectMap = {};
                 projectList.forEach(p => {
                     projectMap[Number(p.id)] = p;
@@ -477,32 +489,35 @@ const App = () => {
                     const areaId = normalizeId(areaRec.idArea || areaRec.id) || 100;
                     const areaName = areaRec.fullName || `Khu vực ${areaId}`;
 
+                    // Không có thời gian -> để null (hiển thị N/A)
                     const period = areaPeriodsMap[areaId] || {};
-                    const startDate = period.startDate || '2026-07-01';
-                    const endDate = period.endDate || '2026-10-15';
+                    const startDate = isValidDate(period.startDate) ? period.startDate : null;
+                    const endDate = isValidDate(period.endDate) ? period.endDate : null;
 
-                    packages.forEach(pkgName => {
-                        const pKey = `${projId}|${areaId}|${pkgName}`;
-                        const pData = progressMap[pKey];
+                    // Chỉ lấy các loại có dữ liệu ở khu vực này; nếu không có loại nào thì hiện tất cả với 0%
+                    const projectTypes = typeList.filter((t) => Number(t.idProject) === Number(projId));
+                    let areaTypes = projectTypes.filter((t) => progressMap[`${projId}|${areaId}|${t.id}`]);
+                    if (areaTypes.length === 0) areaTypes = projectTypes;
+
+                    areaTypes.forEach((t) => {
+                        const pData = progressMap[`${projId}|${areaId}|${t.id}`];
 
                         let actualProg = 0;
                         if (pData && pData.allocatedIds.size > 0) {
                             actualProg = Math.min(100, Math.round((pData.declaredIds.size / pData.allocatedIds.size) * 1000) / 10);
-                        } else {
-                            // Default progress if no allocated master data yet
-                            actualProg = pkgName === 'BUILT-IN' ? 85.0 : pkgName === 'FITOUT' ? 65.0 : 45.0;
                         }
 
                         mappedItems.push({
-                            id: `${projId}-${areaId}-${pkgName}`,
+                            id: `${projId}-${areaId}-${t.id}`,
                             idProject: projId,
                             projectCode: projCode,
                             projectName: projName,
                             idArea: areaId,
                             areaName: areaName,
-                            packageName: pkgName,
-                            startDate: startDate,
-                            endDate: endDate,
+                            typeId: t.id,
+                            typeName: t.name,
+                            startDate,
+                            endDate,
                             actualProgress: actualProg,
                         });
                     });
@@ -512,11 +527,11 @@ const App = () => {
             if (mappedItems.length > 0) {
                 setRawPlanItems(mappedItems);
             } else {
-                setRawPlanItems(SAMPLE_BASELINE_DATA);
+                setRawPlanItems([]);
             }
         } catch (error) {
             console.error('Load data error:', error);
-            setRawPlanItems(SAMPLE_BASELINE_DATA);
+            setRawPlanItems([]);
         } finally {
             setDataLoading(false);
         }
@@ -525,7 +540,7 @@ const App = () => {
     // Initial load
     useEffect(() => {
         const initialValues = {
-            evalDate: dayjs('2026-09-15'), // Baseline evaluation date matching screenshots
+            evalDate: dayjs(),
             projectId: null,
             statusFilter: null,
         };
@@ -565,7 +580,6 @@ const App = () => {
         loadData(form.getFieldsValue());
     };
 
-    // Project Options
     const projectOptions = useMemo(() => {
         return projects.map((p) => ({
             value: Number(p.id),
@@ -575,7 +589,7 @@ const App = () => {
 
 
     // =======================================================
-    // PROCESSED & FILTERED DATA COMPUTATION
+    // PROCESSED & FILTERED DATA
     // =======================================================
 
     const watchedEvalDate = Form.useWatch('evalDate', form);
@@ -586,22 +600,30 @@ const App = () => {
     const selectedProjectId = watchedProjectId ? Number(watchedProjectId) : null;
     const selectedStatusFilter = watchedStatusFilter || null;
 
-    // Process Level 3 Gói Thầu Items
+    const selectedProject = useMemo(() => {
+        return projects.find((p) => Number(p.id) === selectedProjectId);
+    }, [projects, selectedProjectId]);
+
+    // Cấp 3: Loại master data
     const processedLevel3Items = useMemo(() => {
         return (rawPlanItems || []).map((item, idx) => {
             const plannedInfo = calculatePlannedProgress(item.startDate, item.endDate, evalDate);
             const actualProgress = Number(item.actualProgress) || 0;
-            const diffPercent = Math.round((actualProgress - plannedInfo.plannedProgress) * 10) / 10;
+            const diffPercent = plannedInfo.hasPeriod
+                ? Math.round((actualProgress - plannedInfo.plannedProgress) * 10) / 10
+                : null;
             const warningInfo = getWarningStatusInfo(diffPercent);
 
             return {
                 ...item,
                 uid: item.id || `item-${idx}`,
+                hasPeriod: plannedInfo.hasPeriod,
                 plannedProgress: plannedInfo.plannedProgress,
                 elapsedDays: plannedInfo.elapsedDays,
                 totalDays: plannedInfo.totalDays,
-                diffPercent: diffPercent,
-                diffPercentStr: diffPercent > 0 ? `+${diffPercent.toFixed(1)}%` : `${diffPercent.toFixed(1)}%`,
+                actualProgress,
+                diffPercent,
+                diffPercentStr: fmtDiff(diffPercent),
                 status: warningInfo.status,
                 statusText: warningInfo.text,
                 warningColor: warningInfo.color,
@@ -612,7 +634,6 @@ const App = () => {
         });
     }, [rawPlanItems, evalDate]);
 
-    // Apply Project & Status Filters
     const filteredLevel3Items = useMemo(() => {
         return processedLevel3Items.filter((item) => {
             if (selectedProjectId && Number(item.idProject) !== selectedProjectId) {
@@ -626,87 +647,68 @@ const App = () => {
     }, [processedLevel3Items, selectedProjectId, selectedStatusFilter]);
 
     // =======================================================
-    // SUMMARY CARDS DATA
+    // SUMMARY CARDS
     // =======================================================
 
     const summaryCards = useMemo(() => {
         const items = filteredLevel3Items;
-        const totalCount = items.length;
-
-        if (totalCount === 0) {
-            return {
-                avgPlanned: '0.0%',
-                avgActual: '0.0%',
-                avgDiff: '0.0%',
-                avgDiffNum: 0,
-                datCount: 0,
-                chamCount: 0,
-            };
-        }
-
-        const sumPlanned = items.reduce((acc, curr) => acc + curr.plannedProgress, 0);
-        const sumActual = items.reduce((acc, curr) => acc + curr.actualProgress, 0);
-
-        const avgPlannedNum = sumPlanned / totalCount;
-        const avgActualNum = sumActual / totalCount;
-        const avgDiffNum = Math.round((avgActualNum - avgPlannedNum) * 10) / 10;
-
-        const datCount = items.filter((i) => i.status === 'DAT' || i.status === 'VUOT').length;
-        const chamCount = items.filter((i) => i.status === 'CHAM').length;
+        const agg = aggregateItems(items);
 
         return {
-            avgPlanned: `${avgPlannedNum.toFixed(1)}%`,
-            avgActual: `${avgActualNum.toFixed(1)}%`,
-            avgDiff: avgDiffNum > 0 ? `+${avgDiffNum.toFixed(1)}%` : `${avgDiffNum.toFixed(1)}%`,
-            avgDiffNum: avgDiffNum,
-            datCount: datCount,
-            chamCount: chamCount,
+            avgPlanned: fmtPct(agg.planned),
+            avgActual: fmtPct(agg.actual),
+            avgDiff: fmtDiff(agg.diff),
+            avgDiffNum: agg.diff,
+            datCount: items.filter((i) => i.status === 'DAT' || i.status === 'VUOT').length,
+            chamCount: items.filter((i) => i.status === 'CHAM').length,
+            naCount: items.filter((i) => i.status === 'NA').length,
         };
     }, [filteredLevel3Items]);
 
     // =======================================================
-    // CHART LEFT: GÓI THẦU COMPARISON DATA
+    // CHART LEFT: SO SÁNH THEO LOẠI MASTER DATA
     // =======================================================
 
     const chartLeftData = useMemo(() => {
-        const categories = ['FITOUT', 'BUILT-IN', 'LOOSE & DOOR'];
+        // Gộp các loại trùng id (ở nhiều dự án) thành 1 cột; nhãn lấy title đầu tiên gặp
+        const groups = new Map();
+        filteredLevel3Items.forEach((i) => {
+            const gKey = String(i.typeId ?? i.typeName);
+            if (!groups.has(gKey)) groups.set(gKey, { label: i.typeName, items: [] });
+            groups.get(gKey).items.push(i);
+        });
+
+        const categories = [];
         const plannedVals = [];
         const actualVals = [];
 
-        categories.forEach((pkg) => {
-            const pkgItems = filteredLevel3Items.filter((i) => i.packageName === pkg);
-            if (pkgItems.length === 0) {
-                plannedVals.push(0);
-                actualVals.push(0);
-            } else {
-                const sumPlanned = pkgItems.reduce((a, b) => a + b.plannedProgress, 0);
-                const sumActual = pkgItems.reduce((a, b) => a + b.actualProgress, 0);
-                plannedVals.push(Math.round((sumPlanned / pkgItems.length) * 10) / 10);
-                actualVals.push(Math.round((sumActual / pkgItems.length) * 10) / 10);
-            }
+        groups.forEach((g) => {
+            const agg = aggregateItems(g.items);
+            categories.push(g.label);
+            plannedVals.push(agg.planned); // null nếu không có ngày -> không vẽ cột
+            actualVals.push(agg.actual);
         });
 
         return { categories, plannedVals, actualVals };
     }, [filteredLevel3Items]);
 
     // =======================================================
-    // CHART RIGHT: STATUS DISTRIBUTION DATA
+    // CHART RIGHT: PHÂN BỔ TRẠNG THÁI
     // =======================================================
 
     const chartRightData = useMemo(() => {
-        const cham = filteredLevel3Items.filter((i) => i.status === 'CHAM').length;
-        const dat = filteredLevel3Items.filter((i) => i.status === 'DAT').length;
-        const vuot = filteredLevel3Items.filter((i) => i.status === 'VUOT').length;
+        const count = (st) => filteredLevel3Items.filter((i) => i.status === st).length;
 
         return [
-            { name: 'CHẬM TIẾN ĐỘ', value: cham, itemStyle: { color: '#ff4d4f' } },
-            { name: 'ĐẠT', value: dat, itemStyle: { color: '#52c41a' } },
-            { name: 'VƯỢT TIẾN ĐỘ', value: vuot, itemStyle: { color: '#1890ff' } },
+            { name: 'CHẬM TIẾN ĐỘ', value: count('CHAM'), itemStyle: { color: '#ff4d4f' } },
+            { name: 'ĐẠT', value: count('DAT'), itemStyle: { color: '#52c41a' } },
+            { name: 'VƯỢT TIẾN ĐỘ', value: count('VUOT'), itemStyle: { color: '#1890ff' } },
+            { name: NA, value: count('NA'), itemStyle: { color: '#bfbfbf' } },
         ];
     }, [filteredLevel3Items]);
 
     // =======================================================
-    // TABLE HIERARCHICAL DATA TREE
+    // TABLE TREE (Dự án -> Khu vực -> Loại)
     // =======================================================
 
     const tableTreeData = useMemo(() => {
@@ -745,57 +747,51 @@ const App = () => {
                 const aItems = area.items;
                 projItems.push(...aItems);
 
-                const sumAPlanned = aItems.reduce((s, i) => s + i.plannedProgress, 0);
-                const sumAActual = aItems.reduce((s, i) => s + i.actualProgress, 0);
-                const aPlanned = Math.round((sumAPlanned / aItems.length) * 10) / 10;
-                const aActual = Math.round((sumAActual / aItems.length) * 10) / 10;
-                const aDiff = Math.round((aActual - aPlanned) * 10) / 10;
-                const aStatus = getWarningStatusInfo(aDiff);
+                const agg = aggregateItems(aItems);
+
+                // Các loại trong cùng khu vực dùng chung thời gian của khu vực
+                const first = aItems[0] || {};
+                const areaHasPeriod = !!first.hasPeriod;
 
                 areaRows.push({
                     key: `area-${proj.idProject}-${area.idArea}`,
                     level: 2,
                     nameLabel: area.areaName,
-                    startDate: '—',
-                    endDate: '—',
-                    elapsedDays: '—',
-                    totalDays: '—',
-                    plannedProgress: aPlanned,
-                    actualProgress: aActual,
-                    diffPercent: aDiff,
-                    diffPercentStr: aDiff > 0 ? `+${aDiff.toFixed(1)}%` : `${aDiff.toFixed(1)}%`,
-                    statusText: aStatus.text,
-                    warningColor: aStatus.color,
-                    warningBg: aStatus.bg,
-                    warningBorder: aStatus.border,
+                    startDate: areaHasPeriod ? fmtDate(first.startDate) : NA,
+                    endDate: areaHasPeriod ? fmtDate(first.endDate) : NA,
+                    elapsedDays: areaHasPeriod ? first.elapsedDays : NA,
+                    totalDays: areaHasPeriod ? first.totalDays : NA,
+                    plannedProgress: agg.planned,
+                    actualProgress: agg.actual,
+                    diffPercent: agg.diff,
+                    diffPercentStr: fmtDiff(agg.diff),
+                    statusText: agg.info.text,
+                    warningColor: agg.info.color,
+                    warningBg: agg.info.bg,
+                    warningBorder: agg.info.border,
                     barColor: '#1890ff',
-                    children: aItems.map((pkgItem) => ({
-                        key: `item-${pkgItem.uid}`,
+                    children: aItems.map((typeItem) => ({
+                        key: `item-${typeItem.uid}`,
                         level: 3,
-                        nameLabel: pkgItem.packageName,
-                        startDate: dayjs(pkgItem.startDate).format('DD/MM/YYYY'),
-                        endDate: dayjs(pkgItem.endDate).format('DD/MM/YYYY'),
-                        elapsedDays: pkgItem.elapsedDays,
-                        totalDays: pkgItem.totalDays,
-                        plannedProgress: pkgItem.plannedProgress,
-                        actualProgress: pkgItem.actualProgress,
-                        diffPercent: pkgItem.diffPercent,
-                        diffPercentStr: pkgItem.diffPercentStr,
-                        statusText: pkgItem.statusText,
-                        warningColor: pkgItem.warningColor,
-                        warningBg: pkgItem.warningBg,
-                        warningBorder: pkgItem.warningBorder,
-                        barColor: pkgItem.barColor,
+                        nameLabel: typeItem.typeName,
+                        startDate: typeItem.hasPeriod ? fmtDate(typeItem.startDate) : NA,
+                        endDate: typeItem.hasPeriod ? fmtDate(typeItem.endDate) : NA,
+                        elapsedDays: typeItem.hasPeriod ? typeItem.elapsedDays : NA,
+                        totalDays: typeItem.hasPeriod ? typeItem.totalDays : NA,
+                        plannedProgress: typeItem.plannedProgress,
+                        actualProgress: typeItem.actualProgress,
+                        diffPercent: typeItem.diffPercent,
+                        diffPercentStr: typeItem.diffPercentStr,
+                        statusText: typeItem.statusText,
+                        warningColor: typeItem.warningColor,
+                        warningBg: typeItem.warningBg,
+                        warningBorder: typeItem.warningBorder,
+                        barColor: typeItem.barColor,
                     })),
                 });
             });
 
-            const sumPPlanned = projItems.reduce((s, i) => s + i.plannedProgress, 0);
-            const sumPActual = projItems.reduce((s, i) => s + i.actualProgress, 0);
-            const pPlanned = Math.round((sumPPlanned / projItems.length) * 10) / 10;
-            const pActual = Math.round((sumPActual / projItems.length) * 10) / 10;
-            const pDiff = Math.round((pActual - pPlanned) * 10) / 10;
-            const pStatus = getWarningStatusInfo(pDiff);
+            const pAgg = aggregateItems(projItems);
 
             treeRows.push({
                 key: `proj-${proj.idProject}`,
@@ -805,15 +801,15 @@ const App = () => {
                 endDate: '—',
                 elapsedDays: '—',
                 totalDays: '—',
-                plannedProgress: pPlanned,
-                actualProgress: pActual,
-                diffPercent: pDiff,
-                diffPercentStr: pDiff > 0 ? `+${pDiff.toFixed(1)}%` : `${pDiff.toFixed(1)}%`,
-                statusText: pStatus.text,
-                warningColor: pStatus.color,
-                warningBg: pStatus.bg,
-                warningBorder: pStatus.border,
-                barColor: pStatus.barColor,
+                plannedProgress: pAgg.planned,
+                actualProgress: pAgg.actual,
+                diffPercent: pAgg.diff,
+                diffPercentStr: fmtDiff(pAgg.diff),
+                statusText: pAgg.info.text,
+                warningColor: pAgg.info.color,
+                warningBg: pAgg.info.bg,
+                warningBorder: pAgg.info.border,
+                barColor: pAgg.info.barColor,
                 children: areaRows,
             });
         });
@@ -823,7 +819,7 @@ const App = () => {
 
 
     // =======================================================
-    // RENDER MAIN VIEW
+    // RENDER
     // =======================================================
 
     return (
@@ -838,8 +834,8 @@ const App = () => {
             {/* FILTER SECTION */}
             <Card
                 title={
-                    <Flex align="center" gap={8}>
-                        <FilterOutlined style={{ fontSize: 18, color: '#1677ff' }} />
+                    <Flex align="center" gap={8} style={{ padding: '12px 0' }}>
+                        <FilterOutlined style={{ fontSize: 20 }} />
                         <Typography.Title level={5} style={{ marginBottom: 0 }} strong>
                             Bộ lọc tìm kiếm
                         </Typography.Title>
@@ -873,7 +869,6 @@ const App = () => {
                             gap: '16px',
                         }}
                     >
-                        {/* NGÀY ĐÁNH GIÁ */}
                         <Form.Item
                             name="evalDate"
                             label="Ngày đánh giá"
@@ -887,7 +882,6 @@ const App = () => {
                             />
                         </Form.Item>
 
-                        {/* DỰ ÁN */}
                         <Form.Item
                             name="projectId"
                             label="Dự án"
@@ -907,7 +901,6 @@ const App = () => {
                             />
                         </Form.Item>
 
-                        {/* TRẠNG THÁI */}
                         <Form.Item
                             name="statusFilter"
                             label="Trạng thái"
@@ -921,6 +914,7 @@ const App = () => {
                                     { value: 'CHAM', label: 'Chậm tiến độ' },
                                     { value: 'DAT', label: 'Đạt tiến độ' },
                                     { value: 'VUOT', label: 'Vượt tiến độ' },
+                                    { value: 'NA', label: 'N/A (chưa có thời gian thi công)' },
                                 ]}
                             />
                         </Form.Item>
@@ -928,90 +922,134 @@ const App = () => {
                 </Form>
             </Card>
 
-            {/* SUMMARY CARDS SECTION */}
+            {/* SUMMARY CARDS */}
             <Flex
-                wrap="wrap"
                 gap={16}
                 justify="space-between"
                 style={{ width: '100%' }}
             >
-                <SummaryCard
-                    title="% Dự kiến trung bình"
-                    icon={<CalendarOutlined style={{ fontSize: 18 }} />}
-                    value={summaryCards.avgPlanned}
-                    subtitle="Trung bình theo các gói thầu"
-                    color="#1677ff"
-                    loading={dataLoading}
-                />
-                <SummaryCard
-                    title="% Thực tế trung bình"
-                    icon={<BarChartOutlined style={{ fontSize: 18 }} />}
-                    value={summaryCards.avgActual}
-                    subtitle="Nghiệm thu thực tế trung bình"
-                    color="#52c41a"
-                    loading={dataLoading}
-                />
-                <SummaryCard
-                    title="Chênh lệch trung bình"
-                    icon={summaryCards.avgDiffNum >= 0 ? <RiseOutlined style={{ fontSize: 18 }} /> : <FallOutlined style={{ fontSize: 18 }} />}
-                    value={summaryCards.avgDiff}
-                    valueColor={summaryCards.avgDiffNum >= 0 ? '#52c41a' : '#ff4d4f'}
-                    subtitle="% Thực tế - % Dự kiến"
-                    color="#fa8c16"
-                    loading={dataLoading}
-                />
-                <SummaryCard
-                    title="Số hạng mục đạt"
-                    icon={<CheckCircleOutlined style={{ fontSize: 18 }} />}
-                    value={`${summaryCards.datCount} Hạng mục`}
-                    subtitle="Bao gồm ĐẠT & VƯỢT tiến độ"
-                    color="#52c41a"
-                    loading={dataLoading}
-                />
-                <SummaryCard
-                    title="Số hạng mục chậm tiến độ"
-                    icon={<ExclamationCircleOutlined style={{ fontSize: 18 }} />}
-                    value={`${summaryCards.chamCount} Hạng mục`}
-                    valueColor="#ff4d4f"
-                    subtitle="Cần đẩy nhanh tiến độ"
-                    color="#ff4d4f"
-                    loading={dataLoading}
-                />
+                <div className="progress-grid">
+                    <>
+                        <style>{`
+    .progress-grid {
+      width: 65%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    /* Tablet */
+    @media (max-width: 1024px) {
+      .progress-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    /* Mobile */
+    @media (max-width: 768px) {
+      .progress-grid {
+        width: 100%;
+        grid-template-columns: 1fr;
+      }
+    }
+  `}</style>
+
+                    </>
+                    <SummaryCard
+                        title="% Dự kiến trung bình"
+                        icon={<CalendarOutlined style={{ fontSize: 18 }} />}
+                        value={summaryCards.avgPlanned}
+                        subtitle="Trung bình theo các loại (có thời gian)"
+                        color="#1677ff"
+                        loading={dataLoading}
+                    />
+                    <SummaryCard
+                        title="% Thực tế trung bình"
+                        icon={<BarChartOutlined style={{ fontSize: 18 }} />}
+                        value={summaryCards.avgActual}
+                        subtitle="Nghiệm thu thực tế trung bình"
+                        color="#52c41a"
+                        loading={dataLoading}
+                    />
+                    <SummaryCard
+                        title="Chênh lệch trung bình"
+                        icon={summaryCards.avgDiffNum !== null && summaryCards.avgDiffNum < 0
+                            ? <FallOutlined style={{ fontSize: 18 }} />
+                            : <RiseOutlined style={{ fontSize: 18 }} />}
+                        value={summaryCards.avgDiff}
+                        valueColor={
+                            summaryCards.avgDiffNum === null
+                                ? '#8c8c8c'
+                                : summaryCards.avgDiffNum >= 0 ? '#52c41a' : '#ff4d4f'
+                        }
+                        subtitle="% Thực tế - % Dự kiến"
+                        color="#fa8c16"
+                        loading={dataLoading}
+                    />
+                    <SummaryCard
+                        title="Số hạng mục đạt"
+                        icon={<CheckCircleOutlined style={{ fontSize: 18 }} />}
+                        value={`${summaryCards.datCount}`}
+                        subtitle="Bao gồm ĐẠT & VƯỢT tiến độ"
+                        color="#52c41a"
+                        loading={dataLoading}
+                    />
+                    <SummaryCard
+                        title="Số hạng mục chậm tiến độ"
+                        icon={<ExclamationCircleOutlined style={{ fontSize: 18 }} />}
+                        value={`${summaryCards.chamCount}`}
+                        valueColor="#ff4d4f"
+                        subtitle="Cần đẩy nhanh tiến độ"
+                        color="#ff4d4f"
+                        loading={dataLoading}
+                    />
+                    <SummaryCard
+                        title="Số hạng mục chưa có ngày đánh giá"
+                        icon={<QuestionCircleOutlined style={{ fontSize: 18 }} />}
+                        value={`${summaryCards.naCount}`}
+                        valueColor="#8c8c8c"
+                        subtitle="Chưa có ngày đánh giá"
+                        color="#8c8c8c"
+                        loading={dataLoading}
+                    />
+                </div>
+                <div style={{ width: '35%' }}>
+                    <StatusDistributionChart
+                        chartData={chartRightData}
+                        loading={dataLoading}
+                    />
+                </div>
             </Flex>
 
-            {/* CHARTS SECTION */}
+            {/* CHARTS */}
             <div
                 style={{
                     width: '100%',
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
                     gap: '16px',
                 }}
             >
-                <PackageComparisonChart
+                <TypeComparisonChart
                     chartData={chartLeftData}
-                    loading={dataLoading}
-                />
-                <StatusDistributionChart
-                    chartData={chartRightData}
                     loading={dataLoading}
                 />
             </div>
 
-            {/* TABLE SECTION */}
+            {/* TABLE */}
             <ProgressTable
                 treeData={tableTreeData}
-                rawItems={filteredLevel3Items}
                 evalDateStr={dayjs(evalDate).format('DD/MM/YYYY')}
                 loading={dataLoading}
+                selectedProject={selectedProject}
             />
-        </Flex>
+        </Flex >
     );
 };
 
 
 // =========================================================
-// SUMMARY CARD COMPONENT
+// SUMMARY CARD
 // =========================================================
 
 const SummaryCard = ({
@@ -1029,14 +1067,14 @@ const SummaryCard = ({
             style={{ flex: 1, minWidth: 200, boxShadow: 'none' }}
         >
             <Spin spinning={loading}>
-                <Flex gap={12} align="center">
+                <Flex gap={12} align="start">
                     <div
                         style={{
                             color: 'white',
                             backgroundColor: color,
                             borderRadius: '8px',
-                            width: 42,
-                            height: 42,
+                            width: 35,
+                            height: 35,
                             justifyContent: 'center',
                             alignItems: 'center',
                             display: 'flex',
@@ -1046,11 +1084,11 @@ const SummaryCard = ({
                         {icon}
                     </div>
                     <Flex vertical style={{ flex: 1 }}>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <Typography.Title level={5} >
                             {title}
-                        </Typography.Text>
+                        </Typography.Title>
                         <Typography.Title
-                            level={4}
+                            level={3}
                             style={{
                                 marginBottom: 0,
                                 marginTop: 2,
@@ -1072,15 +1110,16 @@ const SummaryCard = ({
 
 
 // =========================================================
-// CHART LEFT: PACKAGE COMPARISON CHART (GROUPED BAR)
+// CHART LEFT: SO SÁNH THEO LOẠI MASTER DATA (GROUPED BAR)
 // =========================================================
 
-function PackageComparisonChart({ chartData, loading }) {
+function TypeComparisonChart({ chartData, loading }) {
     const chartRef = useRef(null);
 
     useEffect(() => {
         let chartInstance = null;
         let isMounted = true;
+        let handleResize = null;
 
         async function initChart() {
             if (!chartRef.current) return;
@@ -1096,7 +1135,8 @@ function PackageComparisonChart({ chartData, loading }) {
                     formatter: (params) => {
                         let res = `<strong>${params[0].name}</strong><br/>`;
                         params.forEach((item) => {
-                            res += `${item.marker} ${item.seriesName}: <strong>${item.value}%</strong><br/>`;
+                            const hasVal = item.value !== null && item.value !== undefined && !isNaN(item.value);
+                            res += `${item.marker} ${item.seriesName}: <strong>${hasVal ? `${item.value}%` : 'N/A'}</strong><br/>`;
                         });
                         return res;
                     },
@@ -1126,6 +1166,8 @@ function PackageComparisonChart({ chartData, loading }) {
                         color: '#262626',
                         fontWeight: 'bold',
                         fontSize: 12,
+                        interval: 0,          // luôn hiện tất cả nhãn
+                        hideOverlap: false,   // không ẩn nhãn chồng nhau
                     },
                 },
                 yAxis: {
@@ -1154,7 +1196,7 @@ function PackageComparisonChart({ chartData, loading }) {
                         label: {
                             show: true,
                             position: 'top',
-                            formatter: '{c}%',
+                            formatter: (p) => (p.value === null || p.value === undefined ? 'N/A' : `${p.value}%`),
                             color: '#1890ff',
                             fontWeight: 'bold',
                             fontSize: 11,
@@ -1172,7 +1214,7 @@ function PackageComparisonChart({ chartData, loading }) {
                         label: {
                             show: true,
                             position: 'top',
-                            formatter: '{c}%',
+                            formatter: (p) => (p.value === null || p.value === undefined ? 'N/A' : `${p.value}%`),
                             color: '#52c41a',
                             fontWeight: 'bold',
                             fontSize: 11,
@@ -1182,15 +1224,14 @@ function PackageComparisonChart({ chartData, loading }) {
             };
 
             chartInstance.setOption(option, true);
+
+            handleResize = () => {
+                if (chartInstance) chartInstance.resize();
+            };
+            window.addEventListener('resize', handleResize);
         }
 
         initChart();
-
-        const handleResize = () => {
-            if (chartInstance) chartInstance.resize();
-        };
-
-        window.addEventListener('resize', handleResize);
 
     }, [chartData]);
 
@@ -1198,13 +1239,27 @@ function PackageComparisonChart({ chartData, loading }) {
         <Card
             size="small"
             title={
-                <Flex vertical style={{ padding: '4px 0' }}>
-                    <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
-                        So sánh % Dự kiến vs % Thực tế theo Gói thầu
-                    </Typography.Title>
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                        FITOUT / BUILT-IN / LOOSE & DOOR — trung bình các dự án đang lọc
-                    </Typography.Text>
+                <Flex align="center" gap={4} style={{ padding: '12px 0' }}>
+                    <div style={{
+                        color: 'white',
+                        backgroundColor: '#1890ff',
+                        borderRadius: '8px',
+                        width: 35,
+                        height: 35,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        display: 'flex',
+                    }}>
+                        <BarChartOutlined style={{ fontSize: 20 }} />
+                    </div>
+                    <Flex vertical style={{ flex: 1 }}>
+                        <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
+                            Biểu đồ tiến độ theo Loại
+                        </Typography.Title>
+                        <Typography.Text type="secondary" style={{ fontWeight: 400 }}>
+                            So sánh % Dự kiến vs % Thực tế theo Loại
+                        </Typography.Text>
+                    </Flex>
                 </Flex>
             }
             bordered
@@ -1219,7 +1274,7 @@ function PackageComparisonChart({ chartData, loading }) {
 
 
 // =========================================================
-// CHART RIGHT: STATUS DISTRIBUTION CHART (DONUT CHART)
+// CHART RIGHT: PHÂN BỔ TRẠNG THÁI (DONUT)
 // =========================================================
 
 function StatusDistributionChart({ chartData, loading }) {
@@ -1228,6 +1283,7 @@ function StatusDistributionChart({ chartData, loading }) {
     useEffect(() => {
         let chartInstance = null;
         let isMounted = true;
+        let handleResize = null;
 
         async function initChart() {
             if (!chartRef.current) return;
@@ -1248,7 +1304,7 @@ function StatusDistributionChart({ chartData, loading }) {
                     itemWidth: 12,
                     itemHeight: 12,
                     textStyle: { color: '#595959', fontSize: 12 },
-                    data: ['CHẬM TIẾN ĐỘ', 'ĐẠT', 'VƯỢT TIẾN ĐỘ'],
+                    data: ['CHẬM TIẾN ĐỘ', 'ĐẠT', 'VƯỢT TIẾN ĐỘ', 'N/A'],
                 },
                 series: [
                     {
@@ -1265,7 +1321,7 @@ function StatusDistributionChart({ chartData, loading }) {
                         label: {
                             show: true,
                             position: 'inside',
-                            formatter: '{c} Hạng mục',
+                            formatter: (p) => (p.value > 0 ? `${p.value} Hạng mục` : ''),
                             color: '#ffffff',
                             fontWeight: 'bold',
                             fontSize: 11,
@@ -1277,28 +1333,42 @@ function StatusDistributionChart({ chartData, loading }) {
             };
 
             chartInstance.setOption(option, true);
+
+            handleResize = () => {
+                if (chartInstance) chartInstance.resize();
+            };
+            window.addEventListener('resize', handleResize);
         }
 
         initChart();
 
-        const handleResize = () => {
-            if (chartInstance) chartInstance.resize();
-        };
-
-        window.addEventListener('resize', handleResize);
     }, [chartData]);
 
     return (
         <Card
             size="small"
             title={
-                <Flex vertical style={{ padding: '4px 0' }}>
-                    <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
-                        Phân bổ trạng thái tiến độ
-                    </Typography.Title>
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                        Số lượng hạng mục ĐẠT / CHẬM / VƯỢT
-                    </Typography.Text>
+                <Flex align="center" gap={4} style={{ padding: '12px 0' }}>
+                    <div style={{
+                        color: 'white',
+                        backgroundColor: '#bfffc6ff',
+                        borderRadius: '8px',
+                        width: 35,
+                        height: 35,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        display: 'flex',
+                    }}>
+                        <PieChartOutlined style={{ fontSize: 20, color: '#01db17ff' }} />
+                    </div>
+                    <Flex vertical style={{ flex: 1 }}>
+                        <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
+                            Phân bổ trạng thái tiến độ
+                        </Typography.Title>
+                        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                            Số lượng hạng mục ĐẠT / CHẬM / VƯỢT / N/A
+                        </Typography.Text>
+                    </Flex>
                 </Flex>
             }
             bordered
@@ -1313,10 +1383,10 @@ function StatusDistributionChart({ chartData, loading }) {
 
 
 // =========================================================
-// PROGRESS TABLE COMPONENT (3-LEVEL HIERARCHY)
+// PROGRESS TABLE (3 CẤP: DỰ ÁN -> KHU VỰC -> LOẠI)
 // =========================================================
 
-function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
+function ProgressTable({ treeData, evalDateStr, loading, selectedProject }) {
 
     const [exportLoading, setExportLoading] = useState(false);
 
@@ -1331,11 +1401,11 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             }
 
             const excelRows = [
-                ['BẢNG TIẾN ĐỘ THEO DỰ ÁN → KHU VỰC → GÓI THẦU (FITOUT / BUILT-IN / LOOSE)'],
+                ['BẢNG TIẾN ĐỘ THEO DỰ ÁN → KHU VỰC → LOẠI MASTER DATA'],
                 [`Ngày đánh giá: ${evalDateStr}`],
                 [],
                 [
-                    'DỰ ÁN / KHU VỰC / GÓI THẦU',
+                    'DỰ ÁN / KHU VỰC / LOẠI',
                     'NGÀY BẮT ĐẦU',
                     'NGÀY BÀN GIAO',
                     'SỐ NGÀY ĐÃ QUA',
@@ -1347,44 +1417,26 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
                 ],
             ];
 
-            treeData.forEach((projRow) => {
+            const pushRow = (row, indent) => {
                 excelRows.push([
-                    projRow.nameLabel,
-                    '—',
-                    '—',
-                    '—',
-                    '—',
-                    `${projRow.plannedProgress}%`,
-                    `${projRow.actualProgress}%`,
-                    projRow.diffPercentStr,
-                    projRow.statusText,
+                    `${indent}${row.nameLabel}`,
+                    row.startDate,
+                    row.endDate,
+                    row.elapsedDays,
+                    row.totalDays,
+                    fmtPct(row.plannedProgress),
+                    fmtPct(row.actualProgress),
+                    row.diffPercentStr,
+                    row.statusText,
                 ]);
+            };
 
+            treeData.forEach((projRow) => {
+                pushRow(projRow, '');
                 (projRow.children || []).forEach((areaRow) => {
-                    excelRows.push([
-                        `  ${areaRow.nameLabel}`,
-                        '—',
-                        '—',
-                        '—',
-                        '—',
-                        `${areaRow.plannedProgress}%`,
-                        `${areaRow.actualProgress}%`,
-                        areaRow.diffPercentStr,
-                        areaRow.statusText,
-                    ]);
-
+                    pushRow(areaRow, '  ');
                     (areaRow.children || []).forEach((itemRow) => {
-                        excelRows.push([
-                            `    ${itemRow.nameLabel}`,
-                            itemRow.startDate,
-                            itemRow.endDate,
-                            itemRow.elapsedDays,
-                            itemRow.totalDays,
-                            `${itemRow.plannedProgress}%`,
-                            `${itemRow.actualProgress}%`,
-                            itemRow.diffPercentStr,
-                            itemRow.statusText,
-                        ]);
+                        pushRow(itemRow, '    ');
                     });
                 });
             });
@@ -1417,12 +1469,21 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
         }
     };
 
+    // Ô văn bản thường: '—' xám nhạt, 'N/A' xám đậm, còn lại màu thường
+    const renderPlainCell = (val) => {
+        let color = '#262626';
+        if (val === '—') color = '#bfbfbf';
+        else if (val === NA) color = '#8c8c8c';
+        return <span style={{ color, fontSize: 12 }}>{val}</span>;
+    };
+
     const columns = [
         {
-            title: 'DỰ ÁN / KHU VỰC / GÓI THẦU',
+            title: 'DỰ ÁN / KHU VỰC / LOẠI',
             dataIndex: 'nameLabel',
             key: 'nameLabel',
-            width: 320,
+            width: 250,
+            fixed: 'left',
             render: (_, record) => {
                 if (record.level === 1) {
                     return (
@@ -1445,15 +1506,11 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
                     );
                 }
 
-                // Level 3 (Gói thầu)
-                let pillColor = 'purple';
-                if (record.nameLabel === 'FITOUT') pillColor = 'blue';
-                if (record.nameLabel === 'LOOSE & DOOR') pillColor = 'orange';
-
+                // Cấp 3: Loại master data
                 return (
                     <div style={{ paddingLeft: 24 }}>
                         <Tag
-                            color={pillColor}
+                            color={pickTagColor(record.nameLabel)}
                             style={{
                                 borderRadius: 12,
                                 padding: '1px 10px',
@@ -1474,11 +1531,7 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             key: 'startDate',
             width: 120,
             align: 'center',
-            render: (val, record) => (
-                <span style={{ color: record.level === 3 ? '#262626' : '#bfbfbf', fontSize: 12 }}>
-                    {val}
-                </span>
-            ),
+            render: (val) => renderPlainCell(val),
         },
         {
             title: 'NGÀY BÀN GIAO',
@@ -1486,11 +1539,7 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             key: 'endDate',
             width: 120,
             align: 'center',
-            render: (val, record) => (
-                <span style={{ color: record.level === 3 ? '#262626' : '#bfbfbf', fontSize: 12 }}>
-                    {val}
-                </span>
-            ),
+            render: (val) => renderPlainCell(val),
         },
         {
             title: 'SỐ NGÀY ĐÃ QUA',
@@ -1498,11 +1547,7 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             key: 'elapsedDays',
             width: 120,
             align: 'center',
-            render: (val, record) => (
-                <span style={{ color: record.level === 3 ? '#262626' : '#bfbfbf', fontSize: 12 }}>
-                    {val}
-                </span>
-            ),
+            render: (val) => renderPlainCell(val),
         },
         {
             title: 'TỔNG NGÀY KH',
@@ -1510,11 +1555,7 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             key: 'totalDays',
             width: 120,
             align: 'center',
-            render: (val, record) => (
-                <span style={{ color: record.level === 3 ? '#262626' : '#bfbfbf', fontSize: 12 }}>
-                    {val}
-                </span>
-            ),
+            render: (val) => renderPlainCell(val),
         },
         {
             title: '% DỰ KIẾN',
@@ -1523,16 +1564,18 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             width: 110,
             align: 'right',
             render: (val, record) => {
-                const isL3 = record.level === 3;
+                if (val === null || val === undefined) {
+                    return <span style={{ color: '#8c8c8c', fontSize: 12 }}>{NA}</span>;
+                }
                 return (
                     <span
                         style={{
                             fontWeight: 'bold',
-                            color: isL3 ? '#1677ff' : '#0f172a',
+                            color: record.level === 3 ? '#1677ff' : '#0f172a',
                             fontSize: 12,
                         }}
                     >
-                        {val.toFixed(1)}%
+                        {fmtPct(val)}
                     </span>
                 );
             },
@@ -1543,17 +1586,18 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             key: 'actualProgress',
             width: 110,
             align: 'right',
-            render: (val, record) => (
-                <span
-                    style={{
-                        fontWeight: 'bold',
-                        color: val >= record.plannedProgress ? '#52c41a' : '#faad14',
-                        fontSize: 12,
-                    }}
-                >
-                    {val.toFixed(1)}%
-                </span>
-            ),
+            render: (val, record) => {
+                const planned = record.plannedProgress;
+                let color = '#262626'; // không có % dự kiến -> màu trung tính
+                if (planned !== null && planned !== undefined) {
+                    color = val >= planned ? '#52c41a' : '#faad14';
+                }
+                return (
+                    <span style={{ fontWeight: 'bold', color, fontSize: 12 }}>
+                        {fmtPct(val)}
+                    </span>
+                );
+            },
         },
         {
             title: 'CHÊNH LỆCH',
@@ -1563,15 +1607,12 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             align: 'right',
             render: (val, record) => {
                 const diff = record.diffPercent;
-                const isPos = diff >= 0;
+                let color = '#8c8c8c';
+                if (diff !== null && diff !== undefined) {
+                    color = diff >= 0 ? '#52c41a' : '#ff4d4f';
+                }
                 return (
-                    <span
-                        style={{
-                            fontWeight: 'bold',
-                            color: isPos ? '#52c41a' : '#ff4d4f',
-                            fontSize: 12,
-                        }}
-                    >
+                    <span style={{ fontWeight: 'bold', color, fontSize: 12 }}>
                         {val}
                     </span>
                 );
@@ -1582,6 +1623,7 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             dataIndex: 'statusText',
             key: 'statusText',
             width: 130,
+            fixed: 'right',
             align: 'center',
             render: (_, record) => (
                 <span
@@ -1605,9 +1647,10 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
             dataIndex: 'barColor',
             key: 'barColor',
             width: 120,
+            fixed: 'right',
             render: (_, record) => (
                 <Progress
-                    percent={Math.min(100, Math.max(0, record.actualProgress))}
+                    percent={Math.min(100, Math.max(0, record.actualProgress || 0))}
                     showInfo={false}
                     strokeColor={record.barColor}
                     size="small"
@@ -1621,13 +1664,27 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
         <Card
             size="small"
             title={
-                <Flex justify="space-between" align="center" style={{ padding: '8px 0', width: '100%' }}>
-                    <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
-                        BẢNG TIẾN ĐỘ THEO DỰ ÁN → KHU VỰC → GÓI THẦU (FITOUT / BUILT-IN / LOOSE)
-                    </Typography.Title>
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                        % DK = (TODAY-START)/(HANDOVER-START) · CHÊNH LỆCH = THỰC TẾ - DỰ KIẾN · CẢNH BÁO = IF(&lt;0, CHẬM, ĐẠT)
-                    </Typography.Text>
+                <Flex align="center" gap={4} style={{ padding: '12px 0' }}>
+                    <div style={{
+                        color: 'white',
+                        backgroundColor: '#b2d6ffff',
+                        borderRadius: '8px',
+                        width: 35,
+                        height: 35,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        display: 'flex',
+                    }}>
+                        <RiseOutlined style={{ fontSize: 20, color: '#4349f5ff' }} />
+                    </div>
+                    <Flex vertical style={{ flex: 1 }}>
+                        <Typography.Title level={5} strong style={{ marginBottom: 0 }}>
+                            Chi tiết tiến độ
+                        </Typography.Title>
+                        <Typography.Text type="secondary" style={{ fontWeight: 400 }}>
+                            {`Ngày đánh giá: ${evalDateStr}  •  Dự án: ${selectedProject?.Name || 'Tất cả dự án'}`}
+                        </Typography.Text>
+                    </Flex>
                 </Flex>
             }
             extra={
@@ -1648,28 +1705,14 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
                 columns={columns}
                 dataSource={treeData}
                 loading={loading}
-                pagination={false}
+                pagination={{
+                    pageSize: 10
+                }}
                 size="small"
                 bordered
                 defaultExpandAllRows
                 scroll={{ x: 1200 }}
-                rowClassName={(record) => {
-                    if (record.level === 1) return 'project-row-bg';
-                    if (record.level === 2) return 'area-row-bg';
-                    return 'item-row-bg';
-                }}
             />
-            <style>{`
-                .project-row-bg { background-color: #f8fafc !important; }
-                .area-row-bg { background-color: #faf5ff !important; }
-                .item-row-bg { background-color: #ffffff !important; }
-                .ant-table-thead > tr > th {
-                    background-color: #1e293b !important;
-                    color: #ffffff !important;
-                    font-size: 11px !important;
-                    font-weight: 700 !important;
-                }
-            `}</style>
         </Card>
     );
 }
@@ -1679,5 +1722,3 @@ function ProgressTable({ treeData, rawItems, evalDateStr, loading }) {
 // =========================================================
 
 ctx.render(<App />);
-
-

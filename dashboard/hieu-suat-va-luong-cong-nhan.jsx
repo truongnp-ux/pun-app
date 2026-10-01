@@ -40,7 +40,7 @@ const {
 // CONFIG
 // =========================================================
 
-const PROJECT_COLLECTION = 'MD_Project';
+const PROJECT_COLLECTION = 'PUN_Projects';
 const PAYROLL_PERIOD_COLLECTION = 'PUN_Payroll_Periods';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_Construction_Declaration';
 const NON_BOQ_DECLARATION_COLLECTION = 'PUN_Construction_Declaration_Non_BOQ';

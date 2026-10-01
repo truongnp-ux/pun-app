@@ -50,7 +50,7 @@ const {
 // =========================================================
 
 const PROJECT_COLLECTION =
-    'MD_Project';
+    'PUN_Projects';
 
 const AREA_COLLECTION =
     'PUN_Areas';
@@ -2198,24 +2198,20 @@ function InstallationPlanDetailCard({
     }, [plans, selectedEmployeeId, selectedMasterDataId]);
 
     const tableDataSource = useMemo(() => {
-        const rows = [];
-        groupedData.forEach(group => {
-            rows.push({
-                key: `main-${group.id}`,
-                isParent: true,
-                stt: group.stt,
-                projectName: group.projectName,
-                projectCode: group.projectCode,
-                areaName: group.areaName,
-                mainItemName: group.mainItemName,
-                mainQty: group.mainQty,
-                mainUnit: group.mainUnit,
-                mainTotalAmount: group.mainTotalAmount,
-                mainWorkerCount: group.mainWorkerCount,
-            });
-
-            group.subItems.forEach(sub => {
-                rows.push({
+        return groupedData.map(group => ({
+            key: `main-${group.id}`,
+            isParent: true,
+            stt: group.stt,
+            projectName: group.projectName,
+            projectCode: group.projectCode,
+            areaName: group.areaName,
+            mainItemName: group.mainItemName,
+            mainQty: group.mainQty,
+            mainUnit: group.mainUnit,
+            mainTotalAmount: group.mainTotalAmount,
+            mainWorkerCount: group.mainWorkerCount,
+            children: group.subItems.length > 0
+                ? group.subItems.map(sub => ({
                     key: `sub-${group.id}-${sub.id}`,
                     isParent: false,
                     projectCode: group.projectCode,
@@ -2228,10 +2224,9 @@ function InstallationPlanDetailCard({
                     workerCount: sub.workerCount,
                     thoList: sub.thoList,
                     phuList: sub.phuList,
-                });
-            });
-        });
-        return rows;
+                }))
+                : undefined, // không có con thì không hiện nút mở
+        }));
     }, [groupedData]);
 
     const columns = [
@@ -2403,6 +2398,16 @@ function InstallationPlanDetailCard({
     ];
 
     const [exportLoading, setExportLoading] = useState(false);
+    const [expandedRowKeys, setExpandedRowKeys] = useState([]);
+
+    // Mỗi khi dữ liệu đổi -> mở tất cả dòng cha
+    useEffect(() => {
+        setExpandedRowKeys(
+            tableDataSource
+                .filter(row => row.children && row.children.length > 0)
+                .map(row => row.key)
+        );
+    }, [tableDataSource]);
 
     const handleExportExcel = async () => {
         try {
@@ -2545,10 +2550,18 @@ function InstallationPlanDetailCard({
                 columns={columns}
                 dataSource={tableDataSource}
                 loading={loading}
-                pagination={false}
+                pagination={{ pageSize: 10 }}
                 size="small"
                 bordered
                 scroll={{ x: 1100 }}
+                defaultExpandAllRows
+                // expandable={{
+                //     expandedRowKeys,
+                //     onExpandedRowsChange: (keys) => setExpandedRowKeys(keys),
+                //     expandRowByClick: true,          // bấm vào cả dòng cha để mở/đóng
+                //     indentSize: 0,                   // bỏ thụt lề để giữ layout cột như cũ
+                //     rowExpandable: (record) => record.isParent && record.children?.length > 0,
+                // }}
                 onRow={(record) => ({
                     style: {
                         backgroundColor: record.isParent ? '#ffffff' : '#fafafa',
