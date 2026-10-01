@@ -35,16 +35,13 @@ const COLLECTION =
 const PROJECT_COLLECTION =
     'MD_Project';
 
-const PRODUCT_GROUP_COLLECTION =
-    'PUN_Product_Groups';
-
 const MASTER_DATA_COLLECTION =
     'PUN_Master_Data_App';
 
 const PAGE_SIZE = 5;
 
 const workflowKey =
-    'l0gqf98xsr6';
+    '1bgi9rdgvjr';
 
 // Số lượng bắt đầu hiển thị cảnh báo
 const WARNING_SELECTION_COUNT =
@@ -112,23 +109,6 @@ const App = () => {
     // key   = MD_IPO.id
     // value = PUN_Product_Groups.id
     // =======================================================
-
-    const [
-        productGroupMap,
-        setProductGroupMap,
-    ] = useState({});
-
-
-    const [
-        productGroupOptions,
-        setProductGroupOptions,
-    ] = useState([]);
-
-
-    const [
-        productGroupLoading,
-        setProductGroupLoading,
-    ] = useState(false);
 
 
     const [
@@ -300,119 +280,6 @@ const App = () => {
         }
 
     };
-
-
-    // =======================================================
-    // LOAD PRODUCT GROUPS
-    //
-    // Collection:
-    //
-    // PUN_Product_Groups
-    //
-    // Fields:
-    //
-    // id
-    // name
-    // =======================================================
-
-    const loadProductGroups =
-        async () => {
-
-            try {
-
-                setProductGroupLoading(
-                    true
-                );
-
-
-                const response =
-                    await ctx.request({
-
-                        url:
-                            `${PRODUCT_GROUP_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                10000,
-
-                            sort: [
-                                'name',
-                            ],
-
-                            fields: [
-                                'id',
-                                'name',
-                            ],
-
-                        },
-
-                    });
-
-
-                const data =
-                    response?.data?.data ||
-                    [];
-
-
-                const options =
-                    data
-                        .filter(
-                            item =>
-                                item?.id !== null &&
-                                item?.id !== undefined &&
-                                item?.name
-                        )
-                        .map(
-                            item => ({
-
-                                value:
-                                    item.id,
-
-                                label:
-                                    item.name,
-
-                            })
-                        );
-
-
-                setProductGroupOptions(
-                    options
-                );
-
-
-                console.log(
-                    'Product Groups:',
-                    options
-                );
-
-
-            } catch (error) {
-
-                console.error(
-                    'Load PUN_Product_Groups error:',
-                    error
-                );
-
-                message.error(
-                    'Không thể tải danh sách nhóm sản phẩm.'
-                );
-
-            } finally {
-
-                setProductGroupLoading(
-                    false
-                );
-
-            }
-
-        };
 
 
     // =======================================================
@@ -918,8 +785,6 @@ const App = () => {
 
         loadProjects();
 
-        loadProductGroups();
-
     }, []);
 
 
@@ -944,64 +809,8 @@ const App = () => {
         setActiveFilter(newFilter);
         setCurrentPage(1);
         setSelectedRowKeys([]);
-        setProductGroupMap({});
 
         loadData(1, newFilter);
-    };
-
-
-    // =======================================================
-    // RESET FILTER
-    // =======================================================
-
-    const handleReset = () => {
-
-        form.resetFields();
-
-
-        setActiveFilter(
-            {}
-        );
-
-
-        setSelectedRowKeys(
-            []
-        );
-
-
-        setProductGroupMap(
-            {}
-        );
-
-
-        loadData(
-            1,
-            {}
-        );
-
-    };
-
-
-    // =======================================================
-    // PRODUCT GROUP CHANGE
-    // =======================================================
-
-    const handleProductGroupChange = (
-        recordId,
-        productGroupId
-    ) => {
-
-        setProductGroupMap(
-            prev => ({
-
-                ...prev,
-
-                [recordId]:
-                    productGroupId,
-
-            })
-        );
-
     };
 
 
@@ -1010,64 +819,16 @@ const App = () => {
     // =======================================================
 
     const rowSelection = {
-
         selectedRowKeys,
-
-        preserveSelectedRowKeys:
-            true,
+        preserveSelectedRowKeys: true,
 
         onChange: (
             newSelectedRowKeys
         ) => {
-
             setSelectedRowKeys(
                 newSelectedRowKeys
             );
-
-
-            // -------------------------------------------------
-            // Xóa productGroup của những row đã bỏ chọn
-            // -------------------------------------------------
-
-            setProductGroupMap(
-                prev => {
-
-                    const next = {
-                        ...prev,
-                    };
-
-
-                    Object.keys(
-                        next
-                    ).forEach(
-                        id => {
-
-                            if (
-                                !newSelectedRowKeys
-                                    .map(
-                                        key =>
-                                            String(key)
-                                    )
-                                    .includes(
-                                        String(id)
-                                    )
-                            ) {
-
-                                delete next[id];
-
-                            }
-
-                        }
-                    );
-
-
-                    return next;
-
-                }
-            );
-
         },
-
     };
 
 
@@ -1293,97 +1054,6 @@ const App = () => {
             }
 
         },
-        // ===================================================
-        // NHÓM SẢN PHẨM
-        // ===================================================
-
-        {
-            title: (
-                <span>
-                    Nhóm sản phẩm{' '}
-                    <span
-                        style={{
-                            color: '#ff4d4f',
-                        }}
-                    >
-                        *
-                    </span>
-                </span>
-            ),
-
-            key:
-                'productGroupId',
-
-            width:
-                200,
-
-            fixed: 'right',
-
-            render: (
-                _,
-                record
-            ) => {
-
-                const isSelected =
-                    selectedRowKeys.some(
-                        id =>
-                            String(id) ===
-                            String(record.id)
-                    );
-
-
-                return (
-                    <Select
-
-                        style={{
-                            width:
-                                '100%',
-                        }}
-
-                        placeholder={
-                            isSelected
-                                ? 'Chọn nhóm sản phẩm'
-                                : 'Không bắt buộc'
-                        }
-
-                        value={
-                            productGroupMap[
-                            record.id
-                            ] ?? undefined
-                        }
-
-                        options={
-                            productGroupOptions
-                        }
-
-                        loading={
-                            productGroupLoading
-                        }
-
-                        showSearch
-
-                        optionFilterProp="label"
-
-                        allowClear
-
-                        disabled={
-                            !isSelected
-                        }
-
-                        onChange={
-                            value =>
-                                handleProductGroupChange(
-                                    record.id,
-                                    value
-                                )
-                        }
-
-                    />
-                );
-
-            },
-
-        },
 
     ];
 
@@ -1396,38 +1066,6 @@ const App = () => {
 
         const selectedCount =
             selectedRowKeys.length;
-
-
-        // ---------------------------------------------------
-        // KIỂM TRA NHÓM SẢN PHẨM
-        //
-        // Chỉ row đã tick mới bắt buộc.
-        // ---------------------------------------------------
-
-        const missingProductGroupIds =
-            selectedRowKeys.filter(
-                id =>
-                    productGroupMap[id] ===
-                    undefined ||
-                    productGroupMap[id] ===
-                    null ||
-                    productGroupMap[id] ===
-                    ''
-            );
-
-
-        if (
-            missingProductGroupIds.length > 0
-        ) {
-
-            message.warning(
-                'Vui lòng chọn Nhóm sản phẩm cho tất cả các hạng mục đã chọn.'
-            );
-
-            return;
-
-        }
-
 
         // ---------------------------------------------------
         // BUILD filterByTk[]
@@ -1456,52 +1094,6 @@ const App = () => {
                 workflowKey
             )}`;
 
-
-        // ---------------------------------------------------
-        // PRODUCT GROUP DATA
-        //
-        // Ví dụ:
-        //
-        // {
-        //     "223289": 1,
-        //     "223290": 2
-        // }
-        // ---------------------------------------------------
-
-        const productGroups =
-            {};
-
-
-        selectedRowKeys.forEach(
-            id => {
-
-                productGroups[
-                    String(id)
-                ] =
-                    productGroupMap[id];
-
-            }
-        );
-
-
-        console.log(
-            'Selected MD_IPO IDs:',
-            selectedRowKeys
-        );
-
-
-        console.log(
-            'Product Group Map:',
-            productGroups
-        );
-
-
-        console.log(
-            'Import URL:',
-            url
-        );
-
-
         try {
 
             setLoading(
@@ -1519,12 +1111,6 @@ const App = () => {
 
                 method:
                     'post',
-
-                data: {
-
-                    productGroups,
-
-                },
 
             });
 
@@ -1544,11 +1130,6 @@ const App = () => {
 
             setSelectedRowKeys(
                 []
-            );
-
-
-            setProductGroupMap(
-                {}
             );
 
 
@@ -1609,35 +1190,6 @@ const App = () => {
 
             message.warning(
                 'Vui lòng chọn ít nhất một dòng dữ liệu.'
-            );
-
-            return;
-
-        }
-
-
-        // ---------------------------------------------------
-        // CHECK PRODUCT GROUP
-        // ---------------------------------------------------
-
-        const missingProductGroupIds =
-            selectedRowKeys.filter(
-                id =>
-                    productGroupMap[id] ===
-                    undefined ||
-                    productGroupMap[id] ===
-                    null ||
-                    productGroupMap[id] ===
-                    ''
-            );
-
-
-        if (
-            missingProductGroupIds.length > 0
-        ) {
-
-            message.warning(
-                'Vui lòng chọn Nhóm sản phẩm cho tất cả các hạng mục đã chọn.'
             );
 
             return;
@@ -1927,10 +1479,6 @@ const App = () => {
 
                                 setSelectedRowKeys(
                                     []
-                                );
-
-                                setProductGroupMap(
-                                    {}
                                 );
 
                             }}
