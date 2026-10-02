@@ -18,6 +18,7 @@ const {
     Modal,
     Tag,
     message,
+    Tooltip
 } = antd;
 
 const {
@@ -1567,22 +1568,23 @@ function ProjectPivotTable({
                 ),
             },
             {
-                title: 'THAO TÁC',
+                title: '',
                 key: 'action',
                 align: 'center',
-                width: 110,
+                width: 50,
                 fixed: 'right',
                 render: (_, record) => (
-                    <Button
-                        size="small"
-                        type="link"
-                        color="primary"
-                        icon={<EyeOutlined />}
-                        onClick={() => onOpenDetail(record)}
-                        style={{ borderRadius: 6, fontSize: 12, fontWeight: 500 }}
-                    >
-                        Chi tiết
-                    </Button>
+                    <Tooltip title="Xem chi tiết bóc tách">
+                        <Button
+                            size="small"
+                            type="link"
+                            color="primary"
+                            icon={<EyeOutlined />}
+                            onClick={() => onOpenDetail(record)}
+                            style={{ borderRadius: 6, fontSize: 12, fontWeight: 500 }}
+                        />
+                    </Tooltip>
+
                 ),
             },
         ];
