@@ -30,6 +30,9 @@ const {
 const SEARCH_DEBOUNCE = 1000;
 
 const COLLECTION =
+    'MD_IPO';
+
+const PUN_IPO_COLLECTION =
     'PUN_IPO_Data';
 
 const PROJECT_COLLECTION =
@@ -707,7 +710,7 @@ const App = () => {
                 await ctx.request({
 
                     url:
-                        `${COLLECTION}:list`,
+                        `${PUN_IPO_COLLECTION}:list`,
 
                     method:
                         'get',
