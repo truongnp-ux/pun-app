@@ -51,7 +51,7 @@ const MASTER_DATA_PRODUCT_GROUPS_COLLECTION =
 
 // Master Data Đã Phân Bổ
 const ALLOCATED_MASTER_DATA_COLLECTION =
-    'PUN_Allocated_Master_Data';
+    'PUN_Allocated_Master_Data_V2';
 
 // Master Data Khai Đã Báo Thi Công
 const CONSTRUCTION_DECLARATION_COLLECTION =

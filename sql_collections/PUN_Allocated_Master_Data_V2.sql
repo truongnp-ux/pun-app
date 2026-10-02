@@ -1,5 +1,5 @@
 -- [PUN] Master Data Đã Phân Bổ	
--- PUN_Allocated_Master_Data
+-- PUN_Allocated_Master_Data_V2
 
 SELECT
     m."id" AS "ID",
@@ -47,4 +47,4 @@ LEFT JOIN "PUN_Product_Groups" pg
 LEFT JOIN "MD_Material_SAP" sap
     ON m."idProductGroupIPO" = sap."id"
 
-WHERE m."parentId" IS NOT NULL;
+WHERE m."parentId" IS NOT NULL AND m."weightRatio" > 0;

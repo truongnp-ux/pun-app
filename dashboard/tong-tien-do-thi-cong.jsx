@@ -57,7 +57,7 @@ const ALLOCATED_AREAS_COLLECTION = 'PUN_Allocated_Areas';
 const AREA_PERIODS_COLLECTION = 'PUN_Area_Periods';
 
 // Master Data Phân bổ & Khai báo thi công
-const ALLOCATED_MASTER_DATA_COLLECTION = 'PUN_Allocated_Master_Data';
+const ALLOCATED_MASTER_DATA_COLLECTION = 'PUN_Allocated_Master_Data_V2';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_Master_Data_Construction_Declaration';
 
 // Danh mục loại Master Data (thay cho BUILT-IN / FITOUT / LOOSE & DOOR cố định)
