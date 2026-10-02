@@ -30,7 +30,7 @@ const {
 const SEARCH_DEBOUNCE = 1000;
 
 const COLLECTION =
-    'MD_IPO';
+    'PUN_IPO_Data';
 
 const PROJECT_COLLECTION =
     'MD_Project';
