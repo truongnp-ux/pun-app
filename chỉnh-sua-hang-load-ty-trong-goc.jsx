@@ -7,6 +7,7 @@ const {
 const {
     Table,
     Input,
+    Select,
     InputNumber,
     Button,
     Space,
@@ -36,6 +37,7 @@ const {
     useState,
     useEffect,
     useMemo,
+    useRef,
 } = React;
 
 
@@ -45,6 +47,8 @@ const {
 
 const MASTER_DATA_COLLECTION = 'PUN_Master_Data_App';
 const PROCESS_TYPE_COLLECTION = 'PUN_Process_Types';
+const PROJECT_COLLECTION = 'PUN_Projects';
+const PROJECT_SEARCH_DELAY = 1000;
 
 /**
  * Workflow Key thực tế
@@ -173,21 +177,18 @@ const BulkWeightRatioApp = () => {
      * appliedSearchFilters:
      * Giá trị thực tế đang áp dụng cho Backend.
      *
-     * Tách 2 state giúp người dùng có thể nhập
-     * nhiều điều kiện rồi mới click Tìm kiếm.
+     * Tự áp dụng bộ lọc văn bản sau 1 giây ngừng nhập.
+     * Dự án được áp dụng ngay khi chọn.
      * ----------------------------------------------------- */
 
     const [
         searchInputFilters,
         setSearchInputFilters,
     ] = useState({
+        idProject: '',
         itemCode: '',
         itemName: '',
         boqCode: '',
-        boqLine: '',
-        boqCategory: '',
-        type: '',
-        plantCode: '',
     });
 
     const [
@@ -195,6 +196,84 @@ const BulkWeightRatioApp = () => {
         setAppliedSearchFilters,
     ] = useState({});
 
+
+    const [debouncedTextFilters, setDebouncedTextFilters] = useState({
+        itemCode: '', itemName: '', boqCode: '',
+    });
+    const masterDataRequestRef = useRef(0);
+
+    const [projects, setProjects] = useState([]);
+    const [projectSearch, setProjectSearch] = useState('');
+    const [loadingProjects, setLoadingProjects] = useState(false);
+    const [selectedProjectOption, setSelectedProjectOption] = useState(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        const keyword = projectSearch.trim();
+        setLoadingProjects(true);
+
+        const timer = setTimeout(async () => {
+            try {
+                const response = await ctx.request({
+                    url: `${PROJECT_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 200,
+                        fields: ['id', 'Project_definition', 'Name'],
+                        sort: ['Project_definition'],
+                        filter: keyword ? JSON.stringify({
+
+                            $or: [
+    
+                                {
+                                    Project_definition: {
+                                        $includes:
+                                            keyword.trim(),
+                                    },
+                                },
+    
+                                {
+                                    Name: {
+                                        $includes:
+                                            keyword.trim(),
+                                    },
+                                },
+    
+                            ],
+    
+                        }) : {},
+                    },
+                });
+                const rows = response?.data?.data || response?.data || [];
+                if (!cancelled) setProjects(Array.isArray(rows) ? rows : []);
+            } catch (error) {
+                if (!cancelled) {
+                    setProjects([]);
+                    console.error('loadProjects error:', error);
+                    message.error('Không thể tải danh sách dự án.');
+                }
+            } finally {
+                if (!cancelled) setLoadingProjects(false);
+            }
+        }, keyword ? PROJECT_SEARCH_DELAY : 0);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [projectSearch]);
+
+    const projectOptions = useMemo(() => {
+        const options = projects.map(project => ({
+            value: project.id,
+            label: [project.Project_definition, project.Name].filter(Boolean).join(' - '),
+        }));
+        if (selectedProjectOption && !options.some(option => option.value === selectedProjectOption.value)) {
+            options.unshift(selectedProjectOption);
+        }
+        return options;
+    }, [projects, selectedProjectOption]);
 
     /* -----------------------------------------------------
      * Process Types
@@ -234,13 +313,10 @@ const BulkWeightRatioApp = () => {
      * Các field được phép search.
      */
     const SEARCH_FIELDS = [
+        'idProject',
         'itemCode',
         'itemName',
         'boqCode',
-        'boqLine',
-        'boqCategory',
-        'type',
-        'plantCode',
     ];
 
 
@@ -277,10 +353,9 @@ const BulkWeightRatioApp = () => {
                     String(value).trim() !== ''
                 ) {
 
-                    filter[field] = {
-                        $includes:
-                            String(value).trim(),
-                    };
+                    filter[field] = field === 'idProject'
+                        ? { $eq: value }
+                        : { $includes: String(value).trim() };
 
                 }
 
@@ -321,6 +396,7 @@ const BulkWeightRatioApp = () => {
         targetSearchFilters = appliedSearchFilters
     ) => {
 
+        const requestId = ++masterDataRequestRef.current;
         setLoadingMasterData(true);
 
         try {
@@ -369,6 +445,7 @@ const BulkWeightRatioApp = () => {
                             targetPageSize,
 
                         filter,
+                        appends: ['project'],
 
                         sort: [
                             'id',
@@ -442,6 +519,8 @@ const BulkWeightRatioApp = () => {
                 );
 
 
+            if (requestId !== masterDataRequestRef.current) return;
+
             setMasterData(
                 Array.isArray(rows)
                     ? rows
@@ -462,6 +541,8 @@ const BulkWeightRatioApp = () => {
 
         } catch (error) {
 
+            if (requestId !== masterDataRequestRef.current) return;
+
             console.error(
                 'loadMasterData error:',
                 error
@@ -477,7 +558,7 @@ const BulkWeightRatioApp = () => {
 
         } finally {
 
-            setLoadingMasterData(false);
+            if (requestId === masterDataRequestRef.current) setLoadingMasterData(false);
 
         }
 
@@ -485,114 +566,40 @@ const BulkWeightRatioApp = () => {
 
 
     /* =====================================================
-     * HANDLE SEARCH
+     * AUTOMATIC SEARCH
      * ===================================================== */
 
-    const handleSearch = async () => {
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const next = {
+                itemCode: searchInputFilters.itemCode.trim(),
+                itemName: searchInputFilters.itemName.trim(),
+                boqCode: searchInputFilters.boqCode.trim(),
+            };
+            setDebouncedTextFilters(previous =>
+                Object.keys(next).every(field => next[field] === previous[field]) ? previous : next
+            );
+        }, PROJECT_SEARCH_DELAY);
+        return () => clearTimeout(timer);
+    }, [searchInputFilters.itemCode, searchInputFilters.itemName, searchInputFilters.boqCode]);
 
-        /**
-         * Lưu search hiện tại thành search đang áp dụng.
-         */
-        const nextSearchFilters = {};
-
-        SEARCH_FIELDS.forEach(
-            (field) => {
-
-                const value =
-                    searchInputFilters?.[field];
-
-                if (
-                    value !== null &&
-                    value !== undefined &&
-                    String(value).trim() !== ''
-                ) {
-
-                    nextSearchFilters[field] =
-                        String(value).trim();
-
-                }
-
-            }
+    useEffect(() => {
+        const nextSearchFilters = Object.fromEntries(
+            Object.entries({
+                ...debouncedTextFilters,
+                idProject: searchInputFilters.idProject,
+            }).filter(([, value]) => value !== '' && value != null)
         );
+        setAppliedSearchFilters(nextSearchFilters);
+        loadMasterData(1, pageSize, nextSearchFilters);
+        return () => { masterDataRequestRef.current += 1; };
+    }, [debouncedTextFilters, searchInputFilters.idProject]);
 
-
-        setAppliedSearchFilters(
-            nextSearchFilters
-        );
-
-
-        /**
-         * Search luôn bắt đầu từ Page 1.
-         *
-         * Đây là phần quan trọng để giải quyết
-         * lỗi:
-         *
-         * Record nằm ở Page 2 nhưng search từ Page 1
-         * không thấy.
-         */
-        await loadMasterData(
-            1,
-            pageSize,
-            nextSearchFilters
-        );
-
-    };
-
-
-    /* =====================================================
-     * CLEAR SEARCH
-     * ===================================================== */
-
-    const handleClearSearch = async () => {
-
-        const emptyFilters = {
-
-            itemCode: '',
-            itemName: '',
-            boqCode: '',
-            boqLine: '',
-            boqCategory: '',
-            type: '',
-            plantCode: '',
-
-        };
-
-
-        setSearchInputFilters(
-            emptyFilters
-        );
-
-        setAppliedSearchFilters({});
-
-
-        /**
-         * Clear search → Page 1.
-         */
-        await loadMasterData(
-            1,
-            pageSize,
-            {}
-        );
-
-    };
-
-
-    /* =====================================================
-     * ENTER SEARCH
-     * ===================================================== */
-
-    const handleSearchKeyDown = (
-        event
-    ) => {
-
-        if (
-            event.key === 'Enter'
-        ) {
-
-            handleSearch();
-
-        }
-
+    const handleClearSearch = () => {
+        setSearchInputFilters({ idProject: '', itemCode: '', itemName: '', boqCode: '' });
+        setDebouncedTextFilters({ itemCode: '', itemName: '', boqCode: '' });
+        setSelectedProjectOption(null);
+        setProjectSearch('');
     };
 
 
@@ -727,12 +734,6 @@ const BulkWeightRatioApp = () => {
      * ===================================================== */
 
     useEffect(() => {
-
-        loadMasterData(
-            1,
-            10,
-            {}
-        );
 
         loadProcessTypes();
 
@@ -890,70 +891,23 @@ const BulkWeightRatioApp = () => {
         useMemo(() => {
 
             return [
-
                 {
-                    title:
-                        'Mã hạng mục',
-
-                    dataIndex:
-                        'itemCode',
-
-                    key:
-                        'itemCode',
-
-                    width:
-                        140,
-
-                    render:
-                        (value) => (
-
-                            <Typography.Text
-                                strong
-                            >
-                                {
-                                    value || '-'
-                                }
-                            </Typography.Text>
-
-                        ),
-
+                    title: 'Dự án',
+                    key: 'project',
+                    width: 300,
+                    render: (_, record) => [record.project?.Name, record.project?.Project_definition]
+                        .filter(Boolean).join(' - ') || '-',
                 },
-
                 {
-                    title:
-                        'Tên hạng mục',
-
-                    dataIndex:
-                        'itemName',
-
-                    key:
-                        'itemName',
-
-                    width:
-                        200,
-
-                    fixed:
-                        'left',
-
-                    render:
-                        (value) => (
-
-                            <Tooltip
-                                title={value}
-                            >
-
-                                <Typography.Text>
-
-                                    {
-                                        value || '-'
-                                    }
-
-                                </Typography.Text>
-
-                            </Tooltip>
-
-                        ),
-
+                    title: 'Hạng mục',
+                    key: 'item',
+                    width: 340,
+                    fixed: 'left',
+                    render: (_, record) => (
+                        <Typography.Text>
+                            {[record.itemName, record.itemCode].filter(Boolean).join(' - ') || '-'}
+                        </Typography.Text>
+                    ),
                 },
 
                 {
@@ -975,43 +929,7 @@ const BulkWeightRatioApp = () => {
 
                 },
 
-                {
-                    title:
-                        'Line BOQ',
 
-                    dataIndex:
-                        'boqLine',
-
-                    key:
-                        'boqLine',
-
-                    width:
-                        100,
-
-                    render:
-                        (value) =>
-                            value || '-',
-
-                },
-
-                {
-                    title:
-                        'Loại BOQ',
-
-                    dataIndex:
-                        'boqCategory',
-
-                    key:
-                        'boqCategory',
-
-                    width:
-                        180,
-
-                    render:
-                        (value) =>
-                            value || '-',
-
-                },
 
                 {
                     title:
@@ -1756,9 +1674,6 @@ const BulkWeightRatioApp = () => {
                         }
                     }
 
-                    onKeyDown={
-                        handleSearchKeyDown
-                    }
 
                 />
 
@@ -1792,6 +1707,9 @@ const BulkWeightRatioApp = () => {
                         align="center"
                         wrap="wrap"
                         gap={8}
+                        style={{
+                            margin: '12px 0',
+                        }}
                     >
 
                         <Typography.Text
@@ -1855,6 +1773,41 @@ const BulkWeightRatioApp = () => {
 
                     }
 
+                    extra={
+                        <Flex
+                        justify="flex-end"
+                        align="center"
+                        gap={8}
+                        wrap="wrap"
+                        style={{
+                            margin: '12px 0',
+                        }}
+                    >
+
+                        <Button
+                        danger
+                        size="small"
+                            icon={
+                                <CloseOutlined />
+                            }
+
+                            onClick={
+                                handleClearSearch
+                            }
+
+                            disabled={
+                                loadingMasterData
+                            }
+
+                        >
+
+                            Xóa bộ lọc
+
+                        </Button>
+
+                    </Flex>
+                    }
+
                     style={{
                         marginBottom: 16,
                     }}
@@ -1866,6 +1819,32 @@ const BulkWeightRatioApp = () => {
                         gap={12}
                         align="flex-end"
                     >
+
+                        <div style={{ minWidth: 240, flex: '1 1 240px' }}>
+                            <Typography.Text
+                                type="secondary"
+                                style={{ display: 'block', marginBottom: 4, fontSize: 12 }}
+                            >
+                                Dự án
+                            </Typography.Text>
+                            <Select
+                                style={{ width: '100%' }}
+                                placeholder="Chọn dự án"
+                                allowClear
+                                showSearch
+                                filterOption={false}
+                                loading={loadingProjects}
+                                value={searchInputFilters.idProject || undefined}
+                                options={projectOptions}
+                                onSearch={setProjectSearch}
+                                onChange={(value, option) => {
+                                    updateSearchField('idProject', value);
+                                    setSelectedProjectOption(option || null);
+                                    setProjectSearch('');
+                                }}
+                                notFoundContent={loadingProjects ? <Spin size="small" /> : 'Không có dự án'}
+                            />
+                        </div>
 
                         {
                             renderSearchInput(
@@ -1894,100 +1873,6 @@ const BulkWeightRatioApp = () => {
                         }
 
 
-                        {
-                            renderSearchInput(
-                                'Line BOQ',
-                                'boqLine',
-                                'Nhập Line BOQ'
-                            )
-                        }
-
-
-                        {
-                            renderSearchInput(
-                                'Loại BOQ',
-                                'boqCategory',
-                                'Nhập loại BOQ'
-                            )
-                        }
-
-
-                        {
-                            renderSearchInput(
-                                'Phân loại',
-                                'type',
-                                'Nhập phân loại'
-                            )
-                        }
-
-
-                        {
-                            renderSearchInput(
-                                'Mã nhà máy',
-                                'plantCode',
-                                'Nhập mã nhà máy'
-                            )
-                        }
-
-                    </Flex>
-
-
-                    {/* =================================================
-                     * SEARCH BUTTONS
-                     * ================================================= */}
-
-                    <Flex
-                        justify="flex-end"
-                        align="center"
-                        gap={8}
-                        wrap="wrap"
-                        style={{
-                            marginTop: 16,
-                        }}
-                    >
-
-                        <Button
-
-                            icon={
-                                <CloseOutlined />
-                            }
-
-                            onClick={
-                                handleClearSearch
-                            }
-
-                            disabled={
-                                loadingMasterData
-                            }
-
-                        >
-
-                            Xóa bộ lọc
-
-                        </Button>
-
-
-                        <Button
-
-                            type="primary"
-
-                            icon={
-                                <SearchOutlined />
-                            }
-
-                            onClick={
-                                handleSearch
-                            }
-
-                            loading={
-                                loadingMasterData
-                            }
-
-                        >
-
-                            Tìm kiếm
-
-                        </Button>
 
                     </Flex>
 
@@ -2019,7 +1904,7 @@ const BulkWeightRatioApp = () => {
                     }
 
                     scroll={{
-                        x: 900,
+                        x: 1200,
                         y: 380,
                     }}
 
@@ -2124,6 +2009,11 @@ const BulkWeightRatioApp = () => {
                     <Flex
                         justify="space-between"
                         align="center"
+                        wrap="wrap"
+                        gap={8}
+                        style={{
+                            margin: '12px 0',
+                        }}
                     >
 
                         <Typography.Text
