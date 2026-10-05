@@ -303,7 +303,7 @@ const calculateWorkerSalaries = (
         let productivityBonus = 0;
         let totalIncome = 0;
 
-        // Cột "Giá trị vượt năng xuất": Giá trị tạo ra - Lương chuẩn. Nếu nhỏ hơn 0 thì mặc định bằng 0.
+        // Cột "Giá trị vượt năng xuất": Trị giá lắp đặt - Lương chuẩn. Nếu nhỏ hơn 0 thì mặc định bằng 0.
         // Cột "Tính Thu nhập sau thưởng": nếu "Giá trị vượt năng xuất" < 0 thì = Lương chuẩn. Ngược lại thì = (Giá trị vượt năng xuất*1.5) + Lương chuẩn.
         if (diff < 0) {
             productivityBonus = 0;
@@ -838,7 +838,7 @@ const App = () => {
         });
 
         const workerCount = salaries.length;
-        const avgOutput = workerCount > 0 ? outputValSum / workerCount : 0;
+        const avgOutput = workerCount > 0 ? totalBoqValue / workerCount : 0;
 
         return {
             top3Workers: top3,
@@ -848,7 +848,7 @@ const App = () => {
             totalSalaryCost: salaryCostSum,
             avgOutputPerWorker: avgOutput,
         };
-    }, [salaries]);
+    }, [salaries, totalBoqValue]);
 
     // Selected period display name
     const selectedPeriodId = Form.useWatch('payrollPeriodId', form);
@@ -955,8 +955,8 @@ const App = () => {
                                         <PieChartOutlined style={{ fontSize: 20, color: '#13c2c2' }} />
                                     </div>
                                     <Flex vertical>
-                                        <Typography.Title level={5} style={{ marginBottom: 0 }}>Bình Quân Tạo Ra</Typography.Title>
-                                        <Typography.Text type="secondary" style={{ fontWeight: 400 }}>Tổng giá trị tạo ra / Số lượng công nhân</Typography.Text>
+                                        <Typography.Title level={5} style={{ marginBottom: 0 }}>Hiệu Suất Lắp Đặt</Typography.Title>
+                                        <Typography.Text type="secondary" style={{ fontWeight: 400 }}>Tổng trị giá BOQ - Cost / Số lượng công nhân</Typography.Text>
                                     </Flex>
                                 </Flex>
                             }
@@ -1131,7 +1131,7 @@ const Top3WorkerCard = ({ records = [], loading }) => {
                                 </Typography.Title>
 
                                 <Typography.Title level={3} style={{ fontWeight: 700, fontSize: 16 }}>
-                                    Giá trị tạo ra: <span style={{ color: '#389e0d', fontWeight: 800 }}>{formatCurrency(record?.totalOutputValue || 0)}</span>
+                                Trị giá lắp đặt: <span style={{ color: '#389e0d', fontWeight: 800 }}>{formatCurrency(record?.totalOutputValue || 0)}</span>
                                 </Typography.Title>
                             </Flex>
                         </div>
@@ -1465,7 +1465,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
                 [
                     'XẾP HẠNG', 'TÊN NHÂN VIÊN', 'MÃ NHÂN VIÊN', 'CHỨC VỤ', 'TAY NGHỀ',
                     'NGÀY CÔNG', 'TRỊ GIÁ LẮP ĐẶT(BOQ)', 'TRỊ GIÁ LẮP ĐẶT(NON-BOQ)',
-                    'GIÁ TRỊ TẠO RA', 'LƯƠNG CHUẨN', 'GT VƯỢT NS', 'THU NHẬP SAU THƯỞNG',
+                    'TRỊ GIÁ LẮP ĐẶT', 'LƯƠNG CHUẨN', 'GT VƯỢT NS', 'THU NHẬP SAU THƯỞNG',
                 ],
                 ...sortedSalaries.map((record, index) => [
                     index + 1,
@@ -1621,7 +1621,7 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
             ),
         },
         {
-            title: 'GIÁ TRỊ TẠO RA',
+            title: 'TRỊ GIÁ LẮP ĐẶT',
             key: 'totalOutputValue',
             align: 'right',
             width: 160,

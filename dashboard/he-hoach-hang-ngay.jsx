@@ -1241,7 +1241,7 @@ const App = () => {
             },
             {
                 id: 5,
-                title: 'Trị giá BOQ KH - Cost',
+                title: 'Trị giá BOQ - Cost',
                 icon: <DollarOutlined style={{ fontSize: 18 }} />,
                 value: formatCurrency(todayBoq),
                 prevValue: `vs ${formatCurrency(yesterdayBoq)} ngày hôm trước`,
@@ -1369,7 +1369,7 @@ const App = () => {
                         {/* NGÀY LẶP KẾ HOẠCH */}
                         <Form.Item
                             name="planDate"
-                            label="Ngày lặp kế hoạch"
+                            label="Ngày lập kế hoạch"
                             style={{ marginBottom: 0 }}
                         >
                             <DatePicker
@@ -2319,7 +2319,7 @@ function InstallationPlanDetailCard({
             },
         },
         {
-            title: 'Trị Giá Lắp Đặt KH',
+            title: 'Trị Giá Lắp Đặt',
             dataIndex: 'totalAmount',
             key: 'totalAmount',
             width: 140,
@@ -2430,7 +2430,7 @@ function InstallationPlanDetailCard({
                     'Hạng Mục / Công Đoạn',
                     'Công Đoạn',
                     'Khối Lượng',
-                    'Trị Giá Lắp Đặt KH (VNĐ)',
+                    'Trị Giá Lắp Đặt (VNĐ)',
                     'SL Nhân Viên',
                     'Nhân Viên Thực Hiện',
                 ],

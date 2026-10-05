@@ -483,7 +483,7 @@ const App = () => {
                         loading={dataLoading}
                     />
                     <CardSummary
-                        title="Trị giá BOQ - Chưa khai báo"
+                        title="Trị giá BOQ - Chưa khai báo sản lượng"
                         icon={<DollarOutlined style={{ fontSize: 20 }} />}
                         value={formatCurrency(totalUndeclaredBoqValue)}
                         color="#f3ba00ff"
@@ -491,7 +491,7 @@ const App = () => {
                         loading={dataLoading}
                     />
                     <CardSummary
-                        title="Trị giá BOQ - Chưa phân bổ"
+                        title="Trị giá BOQ - Chưa phân bổ khu vực"
                         icon={<DollarOutlined style={{ fontSize: 20 }} />}
                         value={formatCurrency(totalUnallocatedBoqValue)}
                         color="#ed0000ff"
@@ -684,7 +684,7 @@ function ProductionTrendChart({ selectedProjectName, tableData }) {
                     itemHeight: 12,
                     itemGap: 16,
                     textStyle: { color: '#434343', fontSize: 12, fontWeight: 500 },
-                    data: ['Trị giá BOQ - Chưa khai báo', 'Trị giá BOQ - Chưa phân bổ'],
+                    data: ['Trị giá BOQ - Chưa khai báo sản lượng', 'Trị giá BOQ - Chưa phân bổ khu vực'],
                 },
                 grid: {
                     left: 20,
@@ -723,7 +723,7 @@ function ProductionTrendChart({ selectedProjectName, tableData }) {
                 },
                 series: [
                     {
-                        name: 'Trị giá BOQ - Chưa khai báo',
+                        name: 'Trị giá BOQ - Chưa khai báo sản lượng',
                         type: 'bar',
                         stack: 'total',
                         itemStyle: { color: '#f3ba00ff' },
@@ -738,7 +738,7 @@ function ProductionTrendChart({ selectedProjectName, tableData }) {
                         data: undeclaredData,
                     },
                     {
-                        name: 'Trị giá BOQ - Chưa phân bổ',
+                        name: 'Trị giá BOQ - Chưa phân bổ khu vực',
                         type: 'bar',
                         stack: 'total',
                         itemStyle: { color: '#ed0000ff' },
