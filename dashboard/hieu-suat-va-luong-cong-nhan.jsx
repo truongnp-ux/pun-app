@@ -1188,6 +1188,8 @@ function SalaryVsOutputYearChart({ yearData, loading }) {
                     axisLabel: {
                         color: '#595959',
                         fontSize: 11,
+                        interval: 0,          // luôn hiện tất cả nhãn
+                        hideOverlap: false,   // không ẩn nhãn chồng nhau
                     },
                 },
                 yAxis: {
