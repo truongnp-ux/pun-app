@@ -27,6 +27,8 @@ const {
     DollarOutlined,
     FundOutlined,
     PieChartOutlined,
+    FileExcelOutlined,
+    CloudDownloadOutlined,
 } = antdIcons;
 
 const {
@@ -164,8 +166,8 @@ const calculateWorkerSalaries = (
         if (!workerMap.has(empId)) {
             const name = getEmployeeName(w);
             const code = getEmployeeCode(w);
-            const position = w.position || empObj.position || empObj.chucVu || 'CÔNG NHÂN';
-            const skillLevel = w.skillLevel || empObj.skillLevel || empObj.tayNghe || 'THỢ';
+            const position = empObj.Position?.name || '-';
+            const skillLevel = empObj.skillLevel?.name || '-';
             const dailyRate = getDailyRate(empObj, w);
 
             workerMap.set(empId, {
@@ -262,8 +264,8 @@ const calculateWorkerSalaries = (
         if (!workerMap.has(empId)) {
             const name = getEmployeeName(wh);
             const code = getEmployeeCode(wh);
-            const position = wh.position || empObj.position || empObj.chucVu || 'CÔNG NHÂN';
-            const skillLevel = wh.skillLevel || empObj.skillLevel || empObj.tayNghe || 'THỢ';
+            const position = empObj.Position?.name || '-';
+            const skillLevel = empObj.skillLevel?.name || '-';
             const dailyRate = getDailyRate(empObj, wh);
 
             workerMap.set(empId, {
@@ -426,7 +428,7 @@ const App = () => {
                         page: 1,
                         pageSize: 50000,
                         fields: ['id', 'declarationDate', 'productionAmount', 'status'],
-                        appends: ['employeeWorkers', 'employeeWorkers.employee', 'masterDataApp'],
+                        appends: ['employeeWorkers', 'employeeWorkers.employee', 'employeeWorkers.employee.Position', 'employeeWorkers.employee.skillLevel', 'masterDataApp'],
                         filter: JSON.stringify({ $and: yearBoqConditions }),
                     },
                 }),
@@ -437,7 +439,7 @@ const App = () => {
                         page: 1,
                         pageSize: 50000,
                         fields: ['id', 'declarationDate', 'status'],
-                        appends: ['employeeWorkers', 'employeeWorkers.employee', 'project'],
+                        appends: ['employeeWorkers', 'employeeWorkers.employee', 'employeeWorkers.employee.Position', 'employeeWorkers.employee.skillLevel', 'project'],
                         filter: JSON.stringify({ $and: yearNonBoqConditions }),
                     },
                 }),
@@ -448,7 +450,7 @@ const App = () => {
                         page: 1,
                         pageSize: 50000,
                         fields: ['id', 'idEmployee', 'workingDate', 'workingHours', 'salaryCoefficient', 'dayType'],
-                        appends: ['employee'],
+                        appends: ['employee', 'employee.Position', 'employee.skillLevel'],
                         filter: JSON.stringify({
                             $and: [
                                 { workingDate: { $dateBetween: [yearStartDate, yearEndDate] } },
@@ -609,6 +611,8 @@ const App = () => {
                         appends: [
                             'employeeWorkers',
                             'employeeWorkers.employee',
+                            'employeeWorkers.employee.Position',
+                            'employeeWorkers.employee.skillLevel',
                             'masterDataApp',
                             'masterDataApp.project',
                         ],
@@ -626,6 +630,8 @@ const App = () => {
                         appends: [
                             'employeeWorkers',
                             'employeeWorkers.employee',
+                            'employeeWorkers.employee.Position',
+                            'employeeWorkers.employee.skillLevel',
                             'project',
                         ],
                         filter: JSON.stringify({ $and: nonBoqConditions }),
@@ -639,7 +645,7 @@ const App = () => {
                         pageSize: 50000,
                         sort: ['workingDate', '-id'],
                         fields: ['id', 'idEmployee', 'workingDate', 'workingHours', 'salaryCoefficient', 'dayType'],
-                        appends: ['employee'],
+                        appends: ['employee', 'employee.Position', 'employee.skillLevel'],
                         filter: JSON.stringify(workingHoursConditions.length > 0 ? { $and: workingHoursConditions } : {}),
                     },
                 }),
@@ -1100,7 +1106,6 @@ const Top3WorkerCard = ({ records = [], loading }) => {
                                         justifyContent: 'center',
                                         alignItems: 'center',
                                         display: 'flex',
-                                        boxShadow: '0 2px 6px rgba(250, 140, 22, 0.35)',
                                         flexShrink: 0,
                                     }}>
                                         <CrownOutlined style={{ fontSize: 18 }} />
@@ -1206,6 +1211,7 @@ function SalaryVsOutputYearChart({ yearData, loading }) {
                     axisLabel: {
                         color: '#595959',
                         fontSize: 11,
+                        rotate: 45,
                         interval: 0,          // luôn hiện tất cả nhãn
                         hideOverlap: false,   // không ẩn nhãn chồng nhau
                     },
@@ -1327,8 +1333,9 @@ function BoqVsNonBoqChart({ totalBoqInstallation, totalNonBoqInstallation, loadi
             const nonBoqVal = totalNonBoqInstallation || 0;
 
             const formatValueText = (val) => {
-                if (val >= 1e9) return `${(val / 1e9).toFixed(1)} triệu`;
-                if (val >= 1e6) return `${(val / 1e6).toFixed(1)} triệu`;
+                if (!val || val === 0) return '';
+                if (val >= 1e9) return `${(val / 1e9).toFixed(1)}B`;
+                if (val >= 1e6) return `${(val / 1e6).toFixed(1)}M`;
                 return formatCurrency(val);
             };
 
@@ -1437,10 +1444,70 @@ function BoqVsNonBoqChart({ totalBoqInstallation, totalNonBoqInstallation, loadi
 // =========================================================
 
 function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
+    const [exportLoading, setExportLoading] = useState(false);
     const sortedSalaries = useMemo(() => {
         const sorted = [...(salaries || [])].sort((a, b) => Number(b.totalOutputValue || 0) - Number(a.totalOutputValue || 0));
         return sorted;
     }, [salaries]);
+
+    const handleExportExcel = async () => {
+        if (loading || exportLoading || !sortedSalaries.length) return;
+
+        try {
+            setExportLoading(true);
+            const XLSX = await ctx.importAsync('xlsx@0.18.5');
+            if (!XLSX) throw new Error('Không thể tải thư viện xuất Excel.');
+
+            const excelRows = [
+                ['BẢNG THỐNG KÊ CHI TIẾT LƯƠNG KHOÁN VÀ THU NHẬP CÔNG NHÂN'],
+                [`Kỳ lương: ${selectedPeriodName || '-'}`],
+                [],
+                [
+                    'XẾP HẠNG', 'TÊN NHÂN VIÊN', 'MÃ NHÂN VIÊN', 'CHỨC VỤ', 'TAY NGHỀ',
+                    'NGÀY CÔNG', 'TRỊ GIÁ LẮP ĐẶT(BOQ)', 'TRỊ GIÁ LẮP ĐẶT(NON-BOQ)',
+                    'GIÁ TRỊ TẠO RA', 'LƯƠNG CHUẨN', 'GT VƯỢT NS', 'THU NHẬP SAU THƯỞNG',
+                ],
+                ...sortedSalaries.map((record, index) => [
+                    index + 1,
+                    getEmployeeName(record),
+                    String(record.employeeCode || '-'),
+                    record.position || 'CÔNG NHÂN',
+                    record.skillLevel || 'THỢ',
+                    Number(record.workingDays || 0),
+                    Number(record.boqSalary || 0),
+                    Number(record.nonBoqSalary || 0),
+                    Number(record.totalOutputValue || 0),
+                    Number(record.standardSalary || 0),
+                    Number(record.productivityBonus || 0),
+                    Number(record.totalIncome || 0),
+                ]),
+            ];
+
+            const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
+            worksheet['!cols'] = [10, 28, 18, 20, 18, 14, 24, 28, 24, 24, 24, 28].map(wch => ({ wch }));
+            worksheet['!merges'] = [
+                { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
+                { s: { r: 1, c: 0 }, e: { r: 1, c: 11 } },
+            ];
+            worksheet['!autofilter'] = { ref: `A4:L${excelRows.length}` };
+            for (let row = 4; row < excelRows.length; row++) {
+                for (let col = 5; col < 12; col++) {
+                    const cell = worksheet[XLSX.utils.encode_cell({ r: row, c: col })];
+                    cell.z = col === 5 ? '0.00' : '#,##0.00"đ"';
+                }
+            }
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'LUONG_CONG_NHAN');
+            XLSX.writeFile(workbook, `LUONG_CONG_NHAN_${dayjs().format('YYYY-MM-DD_HH-mm-ss')}.xlsx`);
+            message.success('Xuất file Excel thành công!');
+        } catch (error) {
+            console.error('Export worker salaries error:', error);
+            message.error('Không thể xuất file Excel. Vui lòng thử lại.');
+        } finally {
+            setExportLoading(false);
+        }
+    };
 
     const columns = useMemo(() => [
         {
@@ -1625,6 +1692,24 @@ function TopWorkersTable({ salaries, selectedPeriodName, loading }) {
                         </Typography.Text>
                     </Flex>
                 </Flex>
+            }
+            extra={
+                <Flex align="center" gap={12}>
+
+                <Button
+                    icon={<CloudDownloadOutlined />}
+                    onClick={handleExportExcel}
+                    loading={exportLoading}
+                    disabled={loading || !sortedSalaries.length}
+                    style={{
+                        backgroundColor: '#029b16ff',
+                        color: 'white',
+                        borderColor: '#029b16ff',
+                    }}
+                >
+                    Xuất Excel
+                </Button>
+            </Flex>
             }
         >
             <Table
