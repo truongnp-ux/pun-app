@@ -11,6 +11,8 @@ const {
     Space,
     Tag,
     Input,
+    Select,
+    Spin,
     Modal,
     Upload,
     Alert,
@@ -40,6 +42,8 @@ const {
 const {
     useState,
     useRef,
+    useEffect,
+    useMemo,
 } = React;
 
 
@@ -48,8 +52,9 @@ const {
 // =========================================================
 
 const COLLECTION = 'PUN_Master_Data_App';
+const PROJECT_COLLECTION = 'PUN_Projects';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 
 const SEARCH_DELAY = 1000;
 
@@ -74,6 +79,32 @@ const isEmptyValue = (value) => {
         value === undefined ||
         String(value).trim() === ''
     );
+};
+
+const toNumber = (value) => {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ''
+    ) {
+        return 0;
+    }
+
+    const number = Number(value);
+
+    return Number.isFinite(number)
+        ? number
+        : 0;
+};
+
+const formatNumber = (value) => {
+
+    const number = toNumber(value);
+
+    return number.toLocaleString('vi-VN', {
+        maximumFractionDigits: 2,
+    });
 };
 
 
@@ -156,13 +187,74 @@ function ConsumptionRateImport() {
     const requestIdRef =
         useRef(0);
 
+    const [masterProjectId, setMasterProjectId] = useState(null);
+    const [projects, setProjects] = useState([]);
+    const [projectSearch, setProjectSearch] = useState('');
+    const [loadingProjects, setLoadingProjects] = useState(false);
+    const [selectedProjectOption, setSelectedProjectOption] = useState(null);
+
+    useEffect(() => {
+        if (!selectModalOpen) return;
+        let cancelled = false;
+        const keyword = projectSearch.trim();
+        setLoadingProjects(true);
+        const timer = setTimeout(async () => {
+            try {
+                const response = await ctx.request({
+                    url: `${PROJECT_COLLECTION}:list`,
+                    method: 'get',
+                    params: {
+                        page: 1,
+                        pageSize: 200,
+                        fields: ['id', 'Project_definition', 'Name'],
+                        sort: ['Project_definition'],
+                        filter: JSON.stringify(keyword ? {
+                            $or: [
+                                { Project_definition: { $includes: keyword } },
+                                { Name: { $includes: keyword } },
+                            ],
+                        } : {}),
+                    },
+                });
+                const rows = response?.data?.data || response?.data || [];
+                if (!cancelled) setProjects(Array.isArray(rows) ? rows : []);
+            } catch (error) {
+                if (!cancelled) {
+                    setProjects([]);
+                    console.error('Load projects error:', error);
+                    message.error('Không thể tải danh sách dự án.');
+                }
+            } finally {
+                if (!cancelled) setLoadingProjects(false);
+            }
+        }, keyword ? 500 : 0);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [selectModalOpen, projectSearch]);
+
+    useEffect(() => () => clearTimeout(searchTimeoutRef.current), []);
+
+    const projectOptions = useMemo(() => {
+        const options = projects.map(project => ({
+            value: project.id,
+            label: [project.Project_definition, project.Name].filter(Boolean).join(' - '),
+        }));
+        if (selectedProjectOption && !options.some(option => option.value === selectedProjectOption.value)) {
+            options.unshift(selectedProjectOption);
+        }
+        return options;
+    }, [projects, selectedProjectOption]);
+
 
     // =======================================================
     // BUILD MASTER DATA FILTER
     // =======================================================
 
     const buildMasterFilter = (
-        searchKeyword = ''
+        searchKeyword = '',
+        projectId = masterProjectId
     ) => {
 
         const filter = {
@@ -184,6 +276,10 @@ function ConsumptionRateImport() {
                 },
             ],
         };
+
+        if (projectId != null && projectId !== '') {
+            filter.$and.push({ idProject: { $eq: projectId } });
+        }
 
         const search =
             String(searchKeyword || '').trim();
@@ -222,7 +318,8 @@ function ConsumptionRateImport() {
     const loadMasterData = async (
         page = 1,
         pageSize = PAGE_SIZE,
-        searchKeyword = ''
+        searchKeyword = '',
+        projectId = masterProjectId
     ) => {
 
         const requestId =
@@ -234,7 +331,8 @@ function ConsumptionRateImport() {
 
             const filter =
                 buildMasterFilter(
-                    searchKeyword
+                    searchKeyword,
+                    projectId
                 );
 
             const response =
@@ -248,6 +346,7 @@ function ConsumptionRateImport() {
                         filter:
                             JSON.stringify(filter),
                         sort: ['-id'],
+                        appends: ['project'],
                         fields: [
                             'id',
                             'itemName',
@@ -255,6 +354,8 @@ function ConsumptionRateImport() {
                             'boqCode',
                             'parentId',
                             'consumptionRatePerUnit',
+                            'unit',
+                            'quantity',
                         ],
                     },
                 });
@@ -315,6 +416,7 @@ function ConsumptionRateImport() {
 
     const openSelectModal = () => {
 
+        clearTimeout(searchTimeoutRef.current);
         setSelectModalOpen(true);
 
         setMasterKeyword('');
@@ -497,6 +599,8 @@ function ConsumptionRateImport() {
                             'itemCode',
                             'boqCode',
                             'consumptionRatePerUnit',
+                            'unit',
+                            'quantity',
                         ],
                     },
                 });
@@ -584,6 +688,10 @@ function ConsumptionRateImport() {
 
                         'Mã BOQ':
                             record.boqCode ?? '',
+                        'Số lượng':
+                            record.quantity ?? '',
+                        'Đơn vị':
+                            record.unit ?? '',
 
                         'Định mức tiêu thụ/đơn vị':
                             '',
@@ -597,6 +705,8 @@ function ConsumptionRateImport() {
 
             worksheet['!cols'] = [
                 { wch: 50 },
+                { wch: 25 },
+                { wch: 25 },
                 { wch: 25 },
                 { wch: 25 },
                 { wch: 35 },
@@ -1701,18 +1811,27 @@ function ConsumptionRateImport() {
     const masterColumns = [
 
         {
-            title: 'Tên hạng mục',
-            dataIndex: 'itemName',
-            key: 'itemName',
-            ellipsis: true,
+            title: 'Dự án',
+            key: 'project',
+            width: 260,
+            render: (_, record) => (
+                <Flex vertical>
+                    <Typography.Text >{record.project?.Name || '-'}</Typography.Text>
+                    <Typography.Text type="secondary">{record.project?.Project_definition || '-'}</Typography.Text>
+                </Flex>
+            ),
         },
 
         {
-            title: 'Mã hạng mục',
-            dataIndex: 'itemCode',
-            key: 'itemCode',
-            width: 200,
-            ellipsis: true,
+            title: 'Hạng mục',
+            key: 'itemName',
+            width: 320,
+            render: (_, record) => (
+                <Flex vertical>
+                    <Typography.Text>{record.itemName || '-'}</Typography.Text>
+                    <Typography.Text type="secondary">{record.itemCode || '-'}</Typography.Text>
+                </Flex>
+            ),
         },
 
         {
@@ -1721,6 +1840,16 @@ function ConsumptionRateImport() {
             key: 'boqCode',
             width: 200,
             ellipsis: true,
+        },
+
+        {
+            title: 'Số lượng',
+            dataIndex: 'quantity',
+            key: 'quantity',
+            width: 100,
+            ellipsis: true,
+            render: (value, record) =>
+                formatNumber(value) + ' ' + record.unit || '-',
         },
 
         {
@@ -2373,19 +2502,34 @@ function ConsumptionRateImport() {
                         SEARCH
                     ============================================= */}
 
-                    <Flex
-                        justify="space-between"
-                        align="center"
-                        gap="10"
-                        style={{
-                            marginBottom: 12,
-                        }}
-                    >
-
+                    <Flex align="center" justify="space-between" gap={10} style={{ marginBottom: 12 }}>
+                        <Flex align="center" gap={10}>
+                        <Select
+                            showSearch
+                            allowClear
+                            placeholder="Tất cả dự án"
+                            style={{ width: 300 }}
+                            filterOption={false}
+                            loading={loadingProjects}
+                            value={masterProjectId ?? undefined}
+                            options={projectOptions}
+                            onSearch={setProjectSearch}
+                            popupMatchSelectWidth={400}
+                            onChange={(value, option) => {
+                                clearTimeout(searchTimeoutRef.current);
+                                const projectId = value ?? null;
+                                setMasterProjectId(projectId);
+                                setSelectedProjectOption(option || null);
+                                setProjectSearch('');
+                                setSelectedRowKeys([]);
+                                loadMasterData(1, PAGE_SIZE, masterKeyword, projectId);
+                            }}
+                            notFoundContent={loadingProjects ? <Spin size="small" /> : 'Không có dự án'}
+                        />
                         <Input
                             allowClear
                             style={{
-                                width: 500,
+                                width: 300,
                             }}
                             placeholder="Tìm tên hạng mục, mã hạng mục, mã BOQ..."
                             prefix={
@@ -2401,6 +2545,7 @@ function ConsumptionRateImport() {
                                 handleMasterSearchClear
                             }
                         />
+                        </Flex>
 
                         <Space>
 

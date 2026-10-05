@@ -929,45 +929,64 @@ const BulkWeightRatioApp = () => {
 
                 },
 
-
-
                 {
                     title:
-                        'Phân loại',
+                        'Số lượng',
 
                     dataIndex:
-                        'type',
+                        'quantity',
 
                     key:
-                        'type',
+                        'quantity',
 
                     width:
                         100,
 
                     render:
-                        (value) =>
-                            value || '-',
+                        (value, record) =>
+                            formatNumber(value) + ' ' + record.unit || '-',
 
                 },
 
-                {
-                    title:
-                        'Mã nhà máy',
 
-                    dataIndex:
-                        'plantCode',
 
-                    key:
-                        'plantCode',
+                // {
+                //     title:
+                //         'Phân loại',
 
-                    width:
-                        140,
+                //     dataIndex:
+                //         'type',
 
-                    render:
-                        (value) =>
-                            value || '-',
+                //     key:
+                //         'type',
 
-                },
+                //     width:
+                //         100,
+
+                //     render:
+                //         (value) =>
+                //             value || '-',
+
+                // },
+
+                // {
+                //     title:
+                //         'Mã nhà máy',
+
+                //     dataIndex:
+                //         'plantCode',
+
+                //     key:
+                //         'plantCode',
+
+                //     width:
+                //         140,
+
+                //     render:
+                //         (value) =>
+                //             value || '-',
+
+                // },
 
             ];
 
