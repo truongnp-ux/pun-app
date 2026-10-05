@@ -41,7 +41,7 @@ const PROJECT_COLLECTION =
 const MASTER_DATA_COLLECTION =
     'PUN_Master_Data_App';
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 50;
 
 const workflowKey =
     'aizm44fb7vy';
@@ -960,6 +960,8 @@ const App = () => {
 
             key:
                 'BOQ',
+            width:
+                100,
 
         },
 
@@ -1551,6 +1553,7 @@ const App = () => {
                     scroll={{
                         x:
                             'max-content',
+                        y: 500,
                     }}
 
                     pagination={{
