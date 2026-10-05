@@ -11,6 +11,7 @@ const {
     Button,
     Flex,
     Card,
+    Carousel,
     Typography,
     Spin,
     Table,
@@ -808,7 +809,7 @@ const App = () => {
 
     // Calculate aggregated metrics over calculated worker salaries matching current filters
     const {
-        top1Worker,
+        top3Workers,
         totalBoqInstallation,
         totalNonBoqInstallation,
         totalInstallationValue,
@@ -816,7 +817,7 @@ const App = () => {
         avgOutputPerWorker,
     } = useMemo(() => {
         const sorted = [...(salaries || [])].sort((a, b) => Number(b.totalOutputValue || 0) - Number(a.totalOutputValue || 0));
-        const top1 = sorted[0] || null;
+        const top3 = sorted.slice(0, 3);
 
         let boqInstSum = 0;
         let nonBoqInstSum = 0;
@@ -834,7 +835,7 @@ const App = () => {
         const avgOutput = workerCount > 0 ? outputValSum / workerCount : 0;
 
         return {
-            top1Worker: top1,
+            top3Workers: top3,
             totalBoqInstallation: boqInstSum,
             totalNonBoqInstallation: nonBoqInstSum,
             totalInstallationValue: outputValSum,
@@ -937,10 +938,10 @@ const App = () => {
 
             {/* TOP CARDS ROW */}
             <Flex gap={12} style={{ width: '100%' }}>
-                {/* LEFT 1/4: TOP 1 WORKER */}
+                {/* LEFT 1/4: TOP 3 WORKERS */}
                 <div style={{ flex: '0 0 25%', maxWidth: '25%' }}>
                     <Flex vertical gap={12}>
-                        <Top1WorkerCard record={top1Worker} loading={dataLoading} />
+                        <Top3WorkerCard records={top3Workers} loading={dataLoading} />
                         <CardSummary
                             title={
                                 <Flex align="start" gap={8}>
@@ -1055,13 +1056,15 @@ const CardSummary = ({ title, value, subtext, valueColor = '#1f1f1f', loading })
 };
 
 // =========================================================
-// TOP 1 WORKER CARD COMPONENT
+// TOP 3 WORKERS CAROUSEL COMPONENT
 // =========================================================
 
-const Top1WorkerCard = ({ record, loading }) => {
-    const name = getEmployeeName(record);
-    const code = getEmployeeCode(record);
-    const outputVal = record?.totalOutputValue || 0;
+const Top3WorkerCard = ({ records = [], loading }) => {
+    const carouselRef = useRef(null);
+
+    useEffect(() => {
+        carouselRef.current?.goTo(0, true);
+    }, [records]);
 
     return (
         <Card
@@ -1075,45 +1078,60 @@ const Top1WorkerCard = ({ record, loading }) => {
             }}
         >
             <Spin spinning={loading}>
-                <Flex vertical gap={4} justify="space-between" style={{ height: '100%', minHeight: 75 }}>
-                    <Flex align="center" gap={8}>
-                        <div style={{
-                            color: '#ffffff',
-                            backgroundColor: '#fa8c16',
-                            borderRadius: '8px',
-                            width: 32,
-                            height: 32,
-                            justifyContent: 'center',
-                            alignItems: 'center',
-                            display: 'flex',
-                            boxShadow: '0 2px 6px rgba(250, 140, 22, 0.35)',
-                            flexShrink: 0,
-                        }}>
-                            <CrownOutlined style={{ fontSize: 18 }} />
+                <Carousel
+                    ref={carouselRef}
+                    autoplay={!loading && records.length > 1}
+                    autoplaySpeed={4000}
+                    infinite={records.length > 1}
+                    dots={records.length > 1}
+                    pauseOnHover
+                    pauseOnFocus
+                >
+                    {(records.length ? records : [null]).map((record, index) => (
+                        <div key={record?.id ?? 'empty'}>
+                            <Flex vertical gap={4} justify="space-between" style={{ height: '100%', minHeight: 75, paddingBottom: records.length > 1 ? 24 : 0 }}>
+                                <Flex align="center" gap={8}>
+                                    <div style={{
+                                        color: '#ffffff',
+                                        backgroundColor: '#fa8c16',
+                                        borderRadius: '8px',
+                                        width: 32,
+                                        height: 32,
+                                        justifyContent: 'center',
+                                        alignItems: 'center',
+                                        display: 'flex',
+                                        boxShadow: '0 2px 6px rgba(250, 140, 22, 0.35)',
+                                        flexShrink: 0,
+                                    }}>
+                                        <CrownOutlined style={{ fontSize: 18 }} />
+                                    </div>
+                                    <Typography.Text style={{
+                                        color: '#d46b08',
+                                        fontSize: 11,
+                                        fontWeight: 800,
+                                        textTransform: 'uppercase',
+                                        letterSpacing: '0.4px'
+                                    }}>
+                                        {record ? `TOP ${index + 1}` : 'TOP 3'} HIỆU SUẤT XUẤT SẮC NHẤT
+                                    </Typography.Text>
+                                </Flex>
+
+                                <Typography.Title level={2} style={{
+                                    margin: '4px 0 0 0',
+                                    fontWeight: 800,
+                                    color: '#fa9f00ff',
+                                    overflowWrap: 'anywhere',
+                                }}>
+                                    {record ? `${getEmployeeName(record)} (${getEmployeeCode(record)})` : 'Chưa có dữ liệu'}
+                                </Typography.Title>
+
+                                <Typography.Title level={3} style={{ fontWeight: 700, fontSize: 16 }}>
+                                    Giá trị tạo ra: <span style={{ color: '#389e0d', fontWeight: 800 }}>{formatCurrency(record?.totalOutputValue || 0)}</span>
+                                </Typography.Title>
+                            </Flex>
                         </div>
-                        <Typography.Text style={{
-                            color: '#d46b08',
-                            fontSize: 11,
-                            fontWeight: 800,
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.4px'
-                        }}>
-                            TOP 1 HIỆU SUẤT XUẤT SẮC NHẤT
-                        </Typography.Text>
-                    </Flex>
-
-                    <Typography.Title level={2} style={{
-                        margin: '4px 0 0 0',
-                        fontWeight: 800,
-                        color: '#fa9f00ff',
-                    }}>
-                        {record ? `${name} (${code})` : 'Chưa có dữ liệu'}
-                    </Typography.Title>
-
-                    <Typography.Title level={3} style={{ fontWeight: 700, fontSize: 16 }}>
-                        Giá trị tạo ra: <span style={{ color: '#389e0d', fontWeight: 800 }}>{formatCurrency(outputVal)}</span>
-                    </Typography.Title>
-                </Flex>
+                    ))}
+                </Carousel>
             </Spin>
         </Card>
     );
