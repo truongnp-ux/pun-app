@@ -47,11 +47,7 @@ const MASTER_DATA_COLLECTION = 'PUN_Master_Data_App';
 const PROCESS_TYPE_COLLECTION = 'PUN_Process_Types';
 
 /**
- * IMPORTANT:
- * Thay bằng Workflow Key thực tế.
- *
- * Ví dụ:
- * const WORKFLOW_KEY = 'abc123xyz';
+ * Workflow Key thực tế
  */
 const WORKFLOW_KEY = '3wdxukobbk8';
 
@@ -60,7 +56,11 @@ const WORKFLOW_KEY = '3wdxukobbk8';
  * HELPERS
  * ========================================================= */
 
+/**
+ * Convert value to number safely.
+ */
 const toNumber = (value) => {
+
     if (
         value === null ||
         value === undefined ||
@@ -77,7 +77,11 @@ const toNumber = (value) => {
 };
 
 
+/**
+ * Format number theo locale Việt Nam.
+ */
 const formatNumber = (value) => {
+
     const number = toNumber(value);
 
     return number.toLocaleString('vi-VN', {
@@ -86,7 +90,11 @@ const formatNumber = (value) => {
 };
 
 
+/**
+ * Lấy ID từ relation hoặc primitive value.
+ */
 const getRelationId = (value) => {
+
     if (
         value === null ||
         value === undefined
@@ -105,28 +113,6 @@ const getRelationId = (value) => {
 };
 
 
-/**
- * Normalize text để tìm kiếm không phân biệt
- * dấu tiếng Việt.
- */
-const normalizeText = (value) => {
-    if (
-        value === null ||
-        value === undefined
-    ) {
-        return '';
-    }
-
-    return String(value)
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/đ/g, 'd')
-        .replace(/Đ/g, 'D')
-        .toLowerCase()
-        .trim();
-};
-
-
 /* =========================================================
  * MAIN COMPONENT
  * ========================================================= */
@@ -134,7 +120,7 @@ const normalizeText = (value) => {
 const BulkWeightRatioApp = () => {
 
     /* -----------------------------------------------------
-     * State
+     * Loading
      * ----------------------------------------------------- */
 
     const [
@@ -151,6 +137,11 @@ const BulkWeightRatioApp = () => {
         submitting,
         setSubmitting,
     ] = useState(false);
+
+
+    /* -----------------------------------------------------
+     * Master Data
+     * ----------------------------------------------------- */
 
     const [
         masterData,
@@ -172,106 +163,284 @@ const BulkWeightRatioApp = () => {
         setTotalMasterData,
     ] = useState(0);
 
+
+    /* -----------------------------------------------------
+     * Search
+     *
+     * searchInputFilters:
+     * Giá trị đang nhập trên UI.
+     *
+     * appliedSearchFilters:
+     * Giá trị thực tế đang áp dụng cho Backend.
+     *
+     * Tách 2 state giúp người dùng có thể nhập
+     * nhiều điều kiện rồi mới click Tìm kiếm.
+     * ----------------------------------------------------- */
+
+    const [
+        searchInputFilters,
+        setSearchInputFilters,
+    ] = useState({
+        itemCode: '',
+        itemName: '',
+        boqCode: '',
+        boqLine: '',
+        boqCategory: '',
+        type: '',
+        plantCode: '',
+    });
+
+    const [
+        appliedSearchFilters,
+        setAppliedSearchFilters,
+    ] = useState({});
+
+
+    /* -----------------------------------------------------
+     * Process Types
+     * ----------------------------------------------------- */
+
     const [
         processTypes,
         setProcessTypes,
     ] = useState([]);
+
+
+    /* -----------------------------------------------------
+     * Selected Rows
+     * ----------------------------------------------------- */
 
     const [
         selectedRowKeys,
         setSelectedRowKeys,
     ] = useState([]);
 
-    /**
-     * weightRatios:
-     *
-     * {
-     *   processTypeId: number,
-     *   weightRatio: number
-     * }
-     */
+
+    /* -----------------------------------------------------
+     * Weight Ratios
+     * ----------------------------------------------------- */
+
     const [
         weightRatios,
         setWeightRatios,
     ] = useState({});
 
 
-    /* -----------------------------------------------------
-     * Load Master Data
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * SEARCH HELPERS
+     * ===================================================== */
+
+    /**
+     * Các field được phép search.
+     */
+    const SEARCH_FIELDS = [
+        'itemCode',
+        'itemName',
+        'boqCode',
+        'boqLine',
+        'boqCategory',
+        'type',
+        'plantCode',
+    ];
+
+
+    /**
+     * Build filter gửi lên Backend.
+     *
+     * Ví dụ:
+     *
+     * itemCode = 300000189892
+     *
+     * sẽ tạo:
+     *
+     * itemCode: {
+     *     $includes: '300000189892'
+     * }
+     *
+     * Các field có giá trị rỗng sẽ không được gửi.
+     */
+    const buildSearchFilter = (
+        searchFilters
+    ) => {
+
+        const filter = {};
+
+        SEARCH_FIELDS.forEach(
+            (field) => {
+
+                const value =
+                    searchFilters?.[field];
+
+                if (
+                    value !== null &&
+                    value !== undefined &&
+                    String(value).trim() !== ''
+                ) {
+
+                    filter[field] = {
+                        $includes:
+                            String(value).trim(),
+                    };
+
+                }
+
+            }
+        );
+
+        return filter;
+    };
+
+
+    /**
+     * Cập nhật một field search.
+     */
+    const updateSearchField = (
+        field,
+        value
+    ) => {
+
+        setSearchInputFilters(
+            (previous) => ({
+                ...previous,
+
+                [field]:
+                    value ?? '',
+            })
+        );
+
+    };
+
+
+    /* =====================================================
+     * LOAD MASTER DATA
+     * ===================================================== */
 
     const loadMasterData = async (
         targetPage = page,
-        targetPageSize = pageSize
+        targetPageSize = pageSize,
+        targetSearchFilters = appliedSearchFilters
     ) => {
 
         setLoadingMasterData(true);
 
         try {
 
-            const response = await ctx.request({
-                url: `${MASTER_DATA_COLLECTION}:list`,
-                method: 'get',
+            /**
+             * Filter search Backend.
+             */
+            const searchFilter =
+                buildSearchFilter(
+                    targetSearchFilters
+                );
 
-                params: {
-                    page: targetPage,
 
-                    pageSize: targetPageSize,
+            /**
+             * Filter chính.
+             *
+             * parentId empty:
+             * chỉ lấy Hạng mục cha.
+             */
+            const filter = {
 
-                    filter: {
-                        parentId: {
-                            $empty: true,
-                        },
+                parentId: {
+                    $empty: true,
+                },
+
+                ...searchFilter,
+
+            };
+
+
+            const response =
+                await ctx.request({
+
+                    url:
+                        `${MASTER_DATA_COLLECTION}:list`,
+
+                    method:
+                        'get',
+
+                    params: {
+
+                        page:
+                            targetPage,
+
+                        pageSize:
+                            targetPageSize,
+
+                        filter,
+
+                        sort: [
+                            'id',
+                        ],
+
+                        fields: [
+
+                            'id',
+
+                            'idProcessType',
+                            'idSalaryRate',
+                            'idProject',
+
+                            'parentId',
+
+                            'sourceType',
+
+                            'plantCode',
+
+                            'boqCode',
+                            'boqLine',
+                            'boqCategory',
+
+                            'type',
+
+                            'itemCode',
+                            'itemName',
+
+                            'unit',
+
+                            'quantity',
+                            'unitPrice',
+
+                            'consumptionRatePerUnit',
+
+                            'createdAt',
+                            'updatedAt',
+
+                        ],
+
                     },
 
-                    sort: [
-                        'id',
-                    ],
+                });
 
-                    fields: [
-                        'id',
 
-                        'idProcessType',
-                        'idSalaryRate',
-                        'idProject',
-
-                        'parentId',
-
-                        'sourceType',
-
-                        'plantCode',
-
-                        'boqCode',
-                        'boqLine',
-                        'boqCategory',
-
-                        'type',
-
-                        'itemCode',
-                        'itemName',
-
-                        'unit',
-
-                        'quantity',
-                        'unitPrice',
-
-                        'consumptionRatePerUnit',
-
-                        'createdAt',
-                        'updatedAt',
-                    ],
-                },
-            });
-
+            /**
+             * Normalize response.
+             */
             const rows =
                 response?.data?.data ||
-                (Array.isArray(response?.data) ? response?.data : []);
+                (
+                    Array.isArray(
+                        response?.data
+                    )
+                        ? response.data
+                        : []
+                );
 
+
+            /**
+             * Tổng số record.
+             */
             const total =
                 response?.data?.meta?.count ??
                 response?.data?.meta?.totalCount ??
                 response?.data?.count ??
-                (Array.isArray(rows) ? rows.length : 0);
+                (
+                    Array.isArray(rows)
+                        ? rows.length
+                        : 0
+                );
+
 
             setMasterData(
                 Array.isArray(rows)
@@ -279,11 +448,17 @@ const BulkWeightRatioApp = () => {
                     : []
             );
 
-            setTotalMasterData(total);
+            setTotalMasterData(
+                total
+            );
 
-            setPage(targetPage);
+            setPage(
+                targetPage
+            );
 
-            setPageSize(targetPageSize);
+            setPageSize(
+                targetPageSize
+            );
 
         } catch (error) {
 
@@ -305,12 +480,125 @@ const BulkWeightRatioApp = () => {
             setLoadingMasterData(false);
 
         }
+
     };
 
 
-    /* -----------------------------------------------------
-     * Load Process Types
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * HANDLE SEARCH
+     * ===================================================== */
+
+    const handleSearch = async () => {
+
+        /**
+         * Lưu search hiện tại thành search đang áp dụng.
+         */
+        const nextSearchFilters = {};
+
+        SEARCH_FIELDS.forEach(
+            (field) => {
+
+                const value =
+                    searchInputFilters?.[field];
+
+                if (
+                    value !== null &&
+                    value !== undefined &&
+                    String(value).trim() !== ''
+                ) {
+
+                    nextSearchFilters[field] =
+                        String(value).trim();
+
+                }
+
+            }
+        );
+
+
+        setAppliedSearchFilters(
+            nextSearchFilters
+        );
+
+
+        /**
+         * Search luôn bắt đầu từ Page 1.
+         *
+         * Đây là phần quan trọng để giải quyết
+         * lỗi:
+         *
+         * Record nằm ở Page 2 nhưng search từ Page 1
+         * không thấy.
+         */
+        await loadMasterData(
+            1,
+            pageSize,
+            nextSearchFilters
+        );
+
+    };
+
+
+    /* =====================================================
+     * CLEAR SEARCH
+     * ===================================================== */
+
+    const handleClearSearch = async () => {
+
+        const emptyFilters = {
+
+            itemCode: '',
+            itemName: '',
+            boqCode: '',
+            boqLine: '',
+            boqCategory: '',
+            type: '',
+            plantCode: '',
+
+        };
+
+
+        setSearchInputFilters(
+            emptyFilters
+        );
+
+        setAppliedSearchFilters({});
+
+
+        /**
+         * Clear search → Page 1.
+         */
+        await loadMasterData(
+            1,
+            pageSize,
+            {}
+        );
+
+    };
+
+
+    /* =====================================================
+     * ENTER SEARCH
+     * ===================================================== */
+
+    const handleSearchKeyDown = (
+        event
+    ) => {
+
+        if (
+            event.key === 'Enter'
+        ) {
+
+            handleSearch();
+
+        }
+
+    };
+
+
+    /* =====================================================
+     * LOAD PROCESS TYPES
+     * ===================================================== */
 
     const loadProcessTypes = async () => {
 
@@ -318,62 +606,95 @@ const BulkWeightRatioApp = () => {
 
         try {
 
-            const response = await ctx.request({
-                url: `${PROCESS_TYPE_COLLECTION}:list`,
-                method: 'get',
+            const response =
+                await ctx.request({
 
-                params: {
-                    pageSize: 500,
+                    url:
+                        `${PROCESS_TYPE_COLLECTION}:list`,
 
-                    paginate: false,
+                    method:
+                        'get',
 
-                    sort: [
-                        'id',
-                    ],
+                    params: {
 
-                    fields: [
-                        'id',
-                        'code',
-                        'name',
-                        'type',
-                        'weightRatio',
-                    ],
-                    filter: {
-                        type: {
-                            $eq: 'main',
+                        pageSize:
+                            500,
+
+                        paginate:
+                            false,
+
+                        sort: [
+                            'id',
+                        ],
+
+                        fields: [
+
+                            'id',
+                            'code',
+                            'name',
+                            'type',
+                            'weightRatio',
+
+                        ],
+
+                        filter: {
+
+                            type: {
+                                $eq: 'main',
+                            },
+
                         },
-                    }
-                },
-            });
+
+                    },
+
+                });
+
 
             const rows =
                 response?.data?.data ||
                 response?.data ||
                 [];
 
+
             const processRows =
                 Array.isArray(rows)
                     ? rows
                     : [];
 
-            setProcessTypes(processRows?.map(item => ({
-                ...item,
-                weightRatio: item.weightRatio * 100,
-            })));
+
+            setProcessTypes(
+
+                processRows.map(
+                    (item) => ({
+
+                        ...item,
+
+                        weightRatio:
+                            item.weightRatio * 100,
+
+                    })
+                )
+
+            );
+
 
             /**
              * Khởi tạo tỷ trọng mặc định.
-             *
-             * Lấy từ PUN_Process_Types.weightRatio
              */
             const initialRatios = {};
 
-            processRows.forEach((item) => {
 
-                initialRatios[item.id] =
-                    toNumber(item.weightRatio * 100);
+            processRows.forEach(
+                (item) => {
 
-            });
+                    initialRatios[item.id] =
+                        toNumber(
+                            item.weightRatio * 100
+                        );
+
+                }
+            );
+
 
             setWeightRatios(
                 initialRatios
@@ -397,34 +718,43 @@ const BulkWeightRatioApp = () => {
             setLoadingProcessTypes(false);
 
         }
+
     };
 
 
-    /* -----------------------------------------------------
-     * Initial Load
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * INITIAL LOAD
+     * ===================================================== */
 
     useEffect(() => {
 
-        loadMasterData();
+        loadMasterData(
+            1,
+            10,
+            {}
+        );
 
         loadProcessTypes();
 
     }, []);
 
 
-    /* -----------------------------------------------------
-     * Selected master data
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * SELECTED MASTER DATA
+     * ===================================================== */
 
     const selectedMasterData = useMemo(() => {
 
         const selectedIds =
             new Set(
+
                 selectedRowKeys.map(
-                    (id) => String(id)
+                    (id) =>
+                        String(id)
                 )
+
             );
+
 
         return masterData.filter(
             (item) =>
@@ -439,14 +769,17 @@ const BulkWeightRatioApp = () => {
     ]);
 
 
-    /* -----------------------------------------------------
-     * Total Weight Ratio
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * TOTAL WEIGHT RATIO
+     * ===================================================== */
 
     const totalWeightRatio = useMemo(() => {
 
         return processTypes.reduce(
-            (total, item) => {
+            (
+                total,
+                item
+            ) => {
 
                 return (
                     total +
@@ -465,22 +798,27 @@ const BulkWeightRatioApp = () => {
     ]);
 
 
-    const isWeightRatioValid = useMemo(() => {
+    /* =====================================================
+     * VALIDATE WEIGHT RATIO
+     * ===================================================== */
 
-        return (
-            Math.abs(
-                totalWeightRatio - 100
-            ) < 0.000001
-        );
+    const isWeightRatioValid =
+        useMemo(() => {
 
-    }, [
-        totalWeightRatio,
-    ]);
+            return (
+                Math.abs(
+                    totalWeightRatio - 100
+                ) < 0.000001
+            );
+
+        }, [
+            totalWeightRatio,
+        ]);
 
 
-    /* -----------------------------------------------------
-     * Update Ratio
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * UPDATE WEIGHT RATIO
+     * ===================================================== */
 
     const updateWeightRatio = (
         processTypeId,
@@ -489,394 +827,390 @@ const BulkWeightRatioApp = () => {
 
         let nextValue =
             value === null ||
-                value === undefined ||
-                value === ''
+            value === undefined ||
+            value === ''
                 ? 0
                 : Number(value);
 
-        if (!Number.isFinite(nextValue)) {
+
+        if (
+            !Number.isFinite(
+                nextValue
+            )
+        ) {
+
             nextValue = 0;
+
         }
+
 
         /**
          * Không cho âm.
          */
-        if (nextValue < 0) {
+        if (
+            nextValue < 0
+        ) {
+
             nextValue = 0;
+
         }
 
+
         /**
-         * Không cho vượt 100%.
+         * Không cho > 100%.
          */
-        if (nextValue > 100) {
+        if (
+            nextValue > 100
+        ) {
+
             nextValue = 100;
+
         }
+
 
         setWeightRatios(
             (previous) => ({
+
                 ...previous,
 
                 [processTypeId]:
                     nextValue,
+
             })
         );
 
     };
 
 
-    /* -----------------------------------------------------
-     * Search column
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * MASTER DATA COLUMNS
+     * ===================================================== */
 
-    const getColumnSearchProps = (
-        dataIndex,
-        title
-    ) => {
+    const masterDataColumns =
+        useMemo(() => {
 
-        return {
+            return [
 
-            filterDropdown: ({
-                setSelectedKeys,
-                selectedKeys,
-                confirm,
-                clearFilters,
-            }) => {
+                {
+                    title:
+                        'Mã hạng mục',
 
-                return (
-                    <div
-                        style={{
-                            padding: 8,
-                            width: 260,
-                        }}
-                        onKeyDown={(event) => {
-                            event.stopPropagation();
-                        }}
-                    >
+                    dataIndex:
+                        'itemCode',
 
-                        <Input
-                            autoFocus
-                            placeholder={`Tìm ${title}`}
-                            value={
-                                selectedKeys[0]
-                            }
-                            onChange={(event) => {
+                    key:
+                        'itemCode',
 
-                                setSelectedKeys(
-                                    event.target.value
-                                        ? [event.target.value]
-                                        : []
-                                );
+                    width:
+                        140,
 
-                            }}
-                            onPressEnter={() => {
-                                confirm();
-                            }}
-                            style={{
-                                marginBottom: 8,
-                            }}
-                        />
+                    render:
+                        (value) => (
 
-                        <Space>
-
-                            <Button
-                                type="primary"
-                                size="small"
-                                icon={
-                                    <SearchOutlined />
+                            <Typography.Text
+                                strong
+                            >
+                                {
+                                    value || '-'
                                 }
-                                onClick={() => {
-                                    confirm();
-                                }}
+                            </Typography.Text>
+
+                        ),
+
+                },
+
+                {
+                    title:
+                        'Tên hạng mục',
+
+                    dataIndex:
+                        'itemName',
+
+                    key:
+                        'itemName',
+
+                    width:
+                        200,
+
+                    fixed:
+                        'left',
+
+                    render:
+                        (value) => (
+
+                            <Tooltip
+                                title={value}
                             >
-                                Tìm
-                            </Button>
 
-                            <Button
-                                size="small"
-                                onClick={() => {
+                                <Typography.Text>
 
-                                    clearFilters?.();
+                                    {
+                                        value || '-'
+                                    }
 
-                                    confirm({
-                                        closeDropdown:
-                                            true,
-                                    });
+                                </Typography.Text>
 
+                            </Tooltip>
+
+                        ),
+
+                },
+
+                {
+                    title:
+                        'Mã BOQ',
+
+                    dataIndex:
+                        'boqCode',
+
+                    key:
+                        'boqCode',
+
+                    width:
+                        140,
+
+                    render:
+                        (value) =>
+                            value || '-',
+
+                },
+
+                {
+                    title:
+                        'Line BOQ',
+
+                    dataIndex:
+                        'boqLine',
+
+                    key:
+                        'boqLine',
+
+                    width:
+                        100,
+
+                    render:
+                        (value) =>
+                            value || '-',
+
+                },
+
+                {
+                    title:
+                        'Loại BOQ',
+
+                    dataIndex:
+                        'boqCategory',
+
+                    key:
+                        'boqCategory',
+
+                    width:
+                        180,
+
+                    render:
+                        (value) =>
+                            value || '-',
+
+                },
+
+                {
+                    title:
+                        'Phân loại',
+
+                    dataIndex:
+                        'type',
+
+                    key:
+                        'type',
+
+                    width:
+                        100,
+
+                    render:
+                        (value) =>
+                            value || '-',
+
+                },
+
+                {
+                    title:
+                        'Mã nhà máy',
+
+                    dataIndex:
+                        'plantCode',
+
+                    key:
+                        'plantCode',
+
+                    width:
+                        140,
+
+                    render:
+                        (value) =>
+                            value || '-',
+
+                },
+
+            ];
+
+        }, []);
+
+
+    /* =====================================================
+     * PROCESS TYPE COLUMNS
+     * ===================================================== */
+
+    const processTypeColumns =
+        useMemo(() => {
+
+            return [
+
+                {
+                    title:
+                        'Tên công đoạn',
+
+                    dataIndex:
+                        'name',
+
+                    key:
+                        'name',
+
+                    width:
+                        300,
+
+                    render:
+                        (value) =>
+                            value || '-',
+
+                },
+
+                {
+                    title:
+                        'Tỷ trọng mặc định',
+
+                    dataIndex:
+                        'weightRatio',
+
+                    key:
+                        'defaultWeightRatio',
+
+                    width:
+                        180,
+
+                    align:
+                        'right',
+
+                    render:
+                        (value) => (
+
+                            <Tag>
+
+                                {
+                                    formatNumber(
+                                        value
+                                    )
+                                }%
+
+                            </Tag>
+
+                        ),
+
+                },
+
+                {
+                    title:
+                        'Tỷ trọng áp dụng',
+
+                    key:
+                        'weightRatioInput',
+
+                    width:
+                        220,
+
+                    align:
+                        'right',
+
+                    render:
+                        (
+                            _,
+                            record
+                        ) => (
+
+                            <InputNumber
+
+                                min={0}
+
+                                max={100}
+
+                                value={
+                                    weightRatios[
+                                        record.id
+                                    ] ?? 0
+                                }
+
+                                addonAfter="%"
+
+                                style={{
+                                    width: 160,
                                 }}
-                            >
-                                Xóa
-                            </Button>
 
-                        </Space>
+                                onChange={
+                                    (value) => {
 
-                    </div>
-                );
+                                        updateWeightRatio(
+                                            record.id,
+                                            value
+                                        );
 
-            },
+                                    }
+                                }
 
-            filterIcon: (filtered) => (
-                <SearchOutlined
-                    style={{
-                        color: filtered
-                            ? '#1677ff'
-                            : undefined,
-                    }}
-                />
-            ),
+                            />
 
-            onFilter: (
-                value,
-                record
-            ) => {
+                        ),
 
-                return normalizeText(
-                    record?.[dataIndex]
-                ).includes(
-                    normalizeText(value)
-                );
+                },
 
-            },
+            ];
 
-        };
-
-    };
+        }, [
+            weightRatios,
+        ]);
 
 
-    /* -----------------------------------------------------
-     * Master Data Columns
-     * ----------------------------------------------------- */
-
-    const masterDataColumns = useMemo(() => {
-
-        return [
-
-            {
-                title: 'Mã hạng mục',
-                dataIndex: 'itemCode',
-                key: 'itemCode',
-                width: 140,
-
-                ...getColumnSearchProps(
-                    'itemCode',
-                    'Mã hạng mục'
-                ),
-
-                render: (value) => (
-                    <Typography.Text
-                        strong
-                    >
-                        {value || '-'}
-                    </Typography.Text>
-                ),
-            },
-
-            {
-                title: 'Tên hạng mục',
-                dataIndex: 'itemName',
-                key: 'itemName',
-                width: 200,
-                fixed: 'left',
-
-                ...getColumnSearchProps(
-                    'itemName',
-                    'Tên hạng mục'
-                ),
-
-                render: (value) => (
-                    <Tooltip
-                        title={value}
-                    >
-                        <Typography.Text>
-                            {value || '-'}
-                        </Typography.Text>
-                    </Tooltip>
-                ),
-            },
-
-            {
-                title: 'Mã BOQ',
-                dataIndex: 'boqCode',
-                key: 'boqCode',
-                width: 140,
-
-                ...getColumnSearchProps(
-                    'boqCode',
-                    'Mã BOQ'
-                ),
-
-                render: (value) =>
-                    value || '-',
-            },
-
-            {
-                title: 'Line BOQ',
-                dataIndex: 'boqLine',
-                key: 'boqLine',
-                width: 100,
-
-                ...getColumnSearchProps(
-                    'boqLine',
-                    'Line BOQ'
-                ),
-
-                render: (value) =>
-                    value || '-',
-            },
-
-            {
-                title: 'Loại BOQ',
-                dataIndex: 'boqCategory',
-                key: 'boqCategory',
-                width: 180,
-
-                ...getColumnSearchProps(
-                    'boqCategory',
-                    'Loại BOQ'
-                ),
-
-                render: (value) =>
-                    value || '-',
-            },
-
-            {
-                title: 'Phân loại',
-                dataIndex: 'type',
-                key: 'type',
-                width: 100,
-
-                ...getColumnSearchProps(
-                    'type',
-                    'Phân loại IPO SAP'
-                ),
-
-                render: (value) =>
-                    value || '-',
-            },
-
-            {
-                title: 'Mã nhà máy',
-                dataIndex: 'plantCode',
-                key: 'plantCode',
-                width: 140,
-
-                ...getColumnSearchProps(
-                    'plantCode',
-                    'Mã nhà máy'
-                ),
-
-                render: (value) =>
-                    value || '-',
-            },
-
-        ];
-
-    }, []);
-
-
-    /* -----------------------------------------------------
-     * Process Type Columns
-     * ----------------------------------------------------- */
-
-    const processTypeColumns = useMemo(() => {
-
-        return [
-
-            {
-                title: 'Tên công đoạn',
-                dataIndex: 'name',
-                key: 'name',
-                width: 300,
-
-                render: (value) =>
-                    value || '-',
-            },
-
-            {
-                title: 'Tỷ trọng mặc định',
-                dataIndex: 'weightRatio',
-                key: 'defaultWeightRatio',
-                width: 180,
-
-                align: 'right',
-
-                render: (value) => (
-                    <Tag>
-                        {formatNumber(value)}%
-                    </Tag>
-                ),
-            },
-
-            {
-                title: 'Tỷ trọng áp dụng',
-                key: 'weightRatioInput',
-                width: 220,
-
-                align: 'right',
-
-                render: (_, record) => (
-
-                    <InputNumber
-                        min={0}
-                        max={100}
-                        value={
-                            weightRatios[
-                            record.id
-                            ] ?? 0
-                        }
-                        addonAfter="%"
-                        style={{
-                            width: 160,
-                        }}
-                        onChange={(value) => {
-
-                            updateWeightRatio(
-                                record.id,
-                                value
-                            );
-
-                        }}
-                    />
-
-                ),
-            },
-
-        ];
-
-    }, [
-        weightRatios,
-    ]);
-
-
-    /* -----------------------------------------------------
-     * Row Selection
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * ROW SELECTION
+     * ===================================================== */
 
     const rowSelection = {
 
         selectedRowKeys,
 
-        onChange: (
-            keys
-        ) => {
-
-            setSelectedRowKeys(
+        onChange:
+            (
                 keys
-            );
+            ) => {
 
-        },
+                setSelectedRowKeys(
+                    keys
+                );
+
+            },
 
     };
 
 
-    /* -----------------------------------------------------
-     * Reset
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * RESET
+     * ===================================================== */
 
     const handleReset = () => {
 
         setSelectedRowKeys([]);
 
+
         const resetRatios = {};
+
 
         processTypes.forEach(
             (item) => {
@@ -889,6 +1223,7 @@ const BulkWeightRatioApp = () => {
             }
         );
 
+
         setWeightRatios(
             resetRatios
         );
@@ -896,18 +1231,27 @@ const BulkWeightRatioApp = () => {
     };
 
 
-    /* -----------------------------------------------------
-     * Reload
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * RELOAD
+     * ===================================================== */
 
     const handleReload = async () => {
 
         setSelectedRowKeys([]);
 
+
         await Promise.all([
-            loadMasterData(1, pageSize),
+
+            loadMasterData(
+                1,
+                pageSize,
+                appliedSearchFilters
+            ),
+
             loadProcessTypes(),
+
         ]);
+
 
         message.success(
             'Đã làm mới dữ liệu.'
@@ -916,9 +1260,9 @@ const BulkWeightRatioApp = () => {
     };
 
 
-    /* -----------------------------------------------------
-     * Validate
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * VALIDATE
+     * ===================================================== */
 
     const validateBeforeSubmit = () => {
 
@@ -931,7 +1275,9 @@ const BulkWeightRatioApp = () => {
             );
 
             return false;
+
         }
+
 
         if (
             processTypes.length === 0
@@ -942,47 +1288,65 @@ const BulkWeightRatioApp = () => {
             );
 
             return false;
+
         }
 
-        const invalidProcess = processTypes.find(
-            (item) => {
 
-                const value =
-                    toNumber(
-                        weightRatios[item.id]
+        const invalidProcess =
+            processTypes.find(
+                (item) => {
+
+                    const value =
+                        toNumber(
+                            weightRatios[
+                                item.id
+                            ]
+                        );
+
+
+                    return (
+                        value < 0 ||
+                        value > 100
                     );
 
-                return (
-                    value < 0 ||
-                    value > 100
-                );
+                }
+            );
 
-            }
-        );
 
-        if (invalidProcess) {
+        if (
+            invalidProcess
+        ) {
 
             message.error(
+
                 `Tỷ trọng công đoạn "${invalidProcess.name}" phải nằm trong khoảng 0% - 100%.`
+
             );
 
             return false;
+
         }
+
 
         if (
             !isWeightRatioValid
         ) {
 
             message.error(
+
                 `Tổng tỷ trọng hiện tại là ${formatNumber(totalWeightRatio)}%. Tổng tỷ trọng phải bằng 100%.`
+
             );
 
             return false;
+
         }
+
 
         if (
             !WORKFLOW_KEY ||
-            WORKFLOW_KEY === 'YOUR_WORKFLOW_KEY'
+            WORKFLOW_KEY ===
+                'YOUR_WORKFLOW_KEY'
         ) {
 
             message.error(
@@ -990,15 +1354,18 @@ const BulkWeightRatioApp = () => {
             );
 
             return false;
+
         }
 
+
         return true;
+
     };
 
 
-    /* -----------------------------------------------------
-     * Build Workflow Payload
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * BUILD WORKFLOW PAYLOAD
+     * ===================================================== */
 
     const buildWeightRatioPayload = () => {
 
@@ -1009,18 +1376,21 @@ const BulkWeightRatioApp = () => {
                     processType.id,
 
                 code:
-                    processType.code || null,
+                    processType.code ||
+                    null,
 
                 name:
-                    processType.name || null,
+                    processType.name ||
+                    null,
 
                 type:
-                    processType.type || null,
+                    processType.type ||
+                    null,
 
                 weightRatio:
                     toNumber(
                         weightRatios[
-                        processType.id
+                            processType.id
                         ]
                     ),
 
@@ -1030,90 +1400,83 @@ const BulkWeightRatioApp = () => {
     };
 
 
-    /* -----------------------------------------------------
-     * Trigger Workflow
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * TRIGGER WORKFLOW
+     * ===================================================== */
 
-    const triggerWorkflowForMasterData = async (
-        masterDataRecord,
-        ratios
-    ) => {
+    const triggerWorkflowForMasterData =
+        async (
+            masterDataRecord,
+            ratios
+        ) => {
 
-        const id =
-            masterDataRecord.id;
+            const id =
+                masterDataRecord.id;
 
-        const response =
-            await ctx.request({
 
-                url:
-                    `${MASTER_DATA_COLLECTION}:trigger/${id}`,
+            const response =
+                await ctx.request({
 
-                method:
-                    'post',
+                    url:
+                        `${MASTER_DATA_COLLECTION}:trigger/${id}`,
 
-                params: {
-                    triggerWorkflows:
-                        WORKFLOW_KEY,
-                },
+                    method:
+                        'post',
 
-                data: {
+                    params: {
 
-                    /**
-                     * Record ID
-                     */
-                    id,
+                        triggerWorkflows:
+                            WORKFLOW_KEY,
 
-                    /**
-                     * Loại action.
-                     * Workflow có thể dùng field này
-                     * để kiểm tra nghiệp vụ.
-                     */
-                    actionType:
-                        'BULK_UPDATE_WEIGHT_RATIO',
+                    },
 
-                    /**
-                     * Hạng mục đang được xử lý.
-                     */
-                    masterDataId:
+                    data: {
+
                         id,
 
-                    /**
-                     * Tổng tỷ trọng.
-                     */
-                    totalWeightRatio:
-                        100,
+                        actionType:
+                            'BULK_UPDATE_WEIGHT_RATIO',
 
-                    /**
-                     * Bộ tỷ trọng người dùng nhập.
-                     */
-                    weightRatios:
-                        ratios,
+                        masterDataId:
+                            id,
 
-                },
+                        totalWeightRatio:
+                            100,
 
-                skipNotify:
-                    true,
+                        weightRatios:
+                            ratios,
 
-            });
+                    },
 
-        return response;
-    };
+                    skipNotify:
+                        true,
+
+                });
 
 
-    /* -----------------------------------------------------
-     * Submit
-     * ----------------------------------------------------- */
+            return response;
+
+        };
+
+
+    /* =====================================================
+     * SUBMIT
+     * ===================================================== */
 
     const handleSubmit = async () => {
 
         if (
             !validateBeforeSubmit()
         ) {
+
             return;
+
         }
+
 
         const ratios =
             buildWeightRatioPayload();
+
 
         Modal.confirm({
 
@@ -1133,13 +1496,21 @@ const BulkWeightRatioApp = () => {
 
                     </Typography.Paragraph>
 
+
                     <Typography.Text
                         strong
                     >
-                        {selectedMasterData.length}
+
+                        {
+                            selectedMasterData.length
+                        }
+
                         {' '}
+
                         Hạng mục
+
                     </Typography.Text>
+
 
                     <Divider
                         style={{
@@ -1147,33 +1518,44 @@ const BulkWeightRatioApp = () => {
                                 '12px 0',
                         }}
                     />
+
 
                     <Space
                         wrap
                     >
 
-                        {ratios.map(
-                            (item) => (
+                        {
+                            ratios.map(
+                                (item) => (
 
-                                <Tag
-                                    key={
-                                        item.idProcessType
-                                    }
-                                >
-                                    {item.name}
-                                    :
-                                    {' '}
-                                    {
-                                        formatNumber(
-                                            item.weightRatio
-                                        )
-                                    }%
-                                </Tag>
+                                    <Tag
+                                        key={
+                                            item.idProcessType
+                                        }
+                                    >
 
+                                        {
+                                            item.name
+                                        }
+
+                                        :
+
+                                        {' '}
+
+                                        {
+                                            formatNumber(
+                                                item.weightRatio
+                                            )
+                                        }%
+
+                                    </Tag>
+
+                                )
                             )
-                        )}
+                        }
 
                     </Space>
+
 
                     <Divider
                         style={{
@@ -1182,15 +1564,21 @@ const BulkWeightRatioApp = () => {
                         }}
                     />
 
+
                     <Typography.Text
                         type="warning"
                     >
+
                         Tổng tỷ trọng:
+
                         {' '}
-                        {formatNumber(
-                            totalWeightRatio
-                        )}
-                        %
+
+                        {
+                            formatNumber(
+                                totalWeightRatio
+                            )
+                        }%
+
                     </Typography.Text>
 
                 </div>
@@ -1208,19 +1596,18 @@ const BulkWeightRatioApp = () => {
 
                     setSubmitting(true);
 
+
                     try {
 
-                        let successCount = 0;
+                        let successCount =
+                            0;
 
-                        const failedItems = [];
+                        const failedItems =
+                            [];
+
 
                         /**
                          * Trigger tuần tự.
-                         *
-                         * Lý do:
-                         * - tránh gửi quá nhiều request
-                         *   đồng thời
-                         * - dễ xác định Hạng mục lỗi
                          */
                         for (
                             const masterDataRecord
@@ -1229,10 +1616,12 @@ const BulkWeightRatioApp = () => {
 
                             try {
 
-                                await triggerWorkflowForMasterData(
-                                    masterDataRecord,
-                                    ratios
-                                );
+                                await
+                                    triggerWorkflowForMasterData(
+                                        masterDataRecord,
+                                        ratios
+                                    );
+
 
                                 successCount++;
 
@@ -1244,6 +1633,7 @@ const BulkWeightRatioApp = () => {
                                     error
                                 );
 
+
                                 failedItems.push(
                                     masterDataRecord
                                 );
@@ -1252,33 +1642,45 @@ const BulkWeightRatioApp = () => {
 
                         }
 
+
                         if (
                             failedItems.length === 0
                         ) {
 
                             message.success(
+
                                 `Đã cập nhật tỷ trọng thành công cho ${successCount} Hạng mục.`
+
                             );
 
+
                             setSelectedRowKeys([]);
+
+
                             ctx.view.close();
+
 
                             return;
 
                         }
+
 
                         if (
                             successCount > 0
                         ) {
 
                             message.warning(
+
                                 `Đã cập nhật thành công tỷ trọng cho ${successCount} Hạng mục, ${failedItems.length} Hạng mục lỗi.`
+
                             );
 
                         } else {
 
                             message.error(
+
                                 'Không có Hạng mục nào cập nhật tỷ trọng thành công.'
+
                             );
 
                         }
@@ -1296,108 +1698,108 @@ const BulkWeightRatioApp = () => {
     };
 
 
-    /* -----------------------------------------------------
-     * Render
-     * ----------------------------------------------------- */
+    /* =====================================================
+     * SEARCH INPUT COMPONENT
+     * ===================================================== */
 
-    return (
+    const renderSearchInput = (
+        label,
+        field,
+        placeholder
+    ) => {
 
-        <div
-        >
+        return (
 
-            {/* =================================================
-             * HEADER
-             * ================================================= */}
-
-            {/* <Card
-                size="small"
+            <div
                 style={{
-                    marginBottom: 16,
+                    minWidth: 180,
+                    flex: '1 1 180px',
                 }}
             >
 
-                <Flex
-                    justify="space-between"
-                    align="center"
-                    wrap="wrap"
-                    gap={12}
+                <Typography.Text
+                    type="secondary"
+                    style={{
+                        display: 'block',
+                        marginBottom: 4,
+                        fontSize: 12,
+                    }}
                 >
 
-                    <div>
+                    {label}
 
-                        <Typography.Title
-                            level={4}
-                            style={{
-                                margin: 0,
-                            }}
-                        >
-                            Chọn các Hạng mục và áp dụng
-                            tỷ trọng Công đoạn thi công.
-                        </Typography.Title>
+                </Typography.Text>
 
-                    </div>
 
-                    <Space>
+                <Input
 
-                        <Button
-                            icon={
-                                <ReloadOutlined />
-                            }
-                            onClick={
-                                handleReload
-                            }
-                            disabled={
-                                submitting
-                            }
-                        >
-                            Làm mới
-                        </Button>
+                    allowClear
 
-                        <Button
-                            icon={
-                                <CloseOutlined />
-                            }
-                            onClick={
-                                handleReset
-                            }
-                            disabled={
-                                submitting
-                            }
-                        >
-                            Bỏ chọn / Khôi phục
-                        </Button>
+                    value={
+                        searchInputFilters[
+                            field
+                        ]
+                    }
 
-                    </Space>
+                    placeholder={
+                        placeholder
+                    }
 
-                </Flex>
+                    onChange={
+                        (event) => {
 
-            </Card> */}
+                            updateSearchField(
+                                field,
+                                event.target.value
+                            );
 
+                        }
+                    }
+
+                    onKeyDown={
+                        handleSearchKeyDown
+                    }
+
+                />
+
+            </div>
+
+        );
+
+    };
+
+
+    /* =====================================================
+     * RENDER
+     * ===================================================== */
+
+    return (
+
+        <div>
 
             {/* =================================================
              * MASTER DATA
              * ================================================= */}
 
             <Card
+
                 size="small"
+
                 title={
 
                     <Flex
                         justify="space-between"
                         align="center"
+                        wrap="wrap"
+                        gap={8}
                     >
 
-                        <Space>
+                        <Typography.Text
+                            strong
+                        >
+                            Chọn Hạng mục
+                        </Typography.Text>
 
-                            <Typography.Text
-                                strong
-                            >
-                                Chọn Hạng mục
-                            </Typography.Text>
-
-
-
-                        </Space>
 
                         <Tag
                             color={
@@ -1406,18 +1808,195 @@ const BulkWeightRatioApp = () => {
                                     : undefined
                             }
                         >
+
                             Đã chọn:
+
                             {' '}
-                            {selectedRowKeys.length}
+
+                            {
+                                selectedRowKeys.length
+                            }
+
                         </Tag>
 
                     </Flex>
 
                 }
+
                 style={{
                     marginBottom: 16,
                 }}
+
             >
+
+                {/* =================================================
+                 * SEARCH AREA
+                 * ================================================= */}
+
+                <Card
+                    size="small"
+                    type="inner"
+                    title={
+
+                        <Flex
+                            align="center"
+                            gap={8}
+                        >
+
+                            <SearchOutlined />
+
+                            <Typography.Text
+                                strong
+                            >
+                                Tìm kiếm Hạng mục
+                            </Typography.Text>
+
+                        </Flex>
+
+                    }
+
+                    style={{
+                        marginBottom: 16,
+                    }}
+
+                >
+
+                    <Flex
+                        wrap="wrap"
+                        gap={12}
+                        align="flex-end"
+                    >
+
+                        {
+                            renderSearchInput(
+                                'Mã hạng mục',
+                                'itemCode',
+                                'Nhập mã hạng mục'
+                            )
+                        }
+
+
+                        {
+                            renderSearchInput(
+                                'Tên hạng mục',
+                                'itemName',
+                                'Nhập tên hạng mục'
+                            )
+                        }
+
+
+                        {
+                            renderSearchInput(
+                                'Mã BOQ',
+                                'boqCode',
+                                'Nhập mã BOQ'
+                            )
+                        }
+
+
+                        {
+                            renderSearchInput(
+                                'Line BOQ',
+                                'boqLine',
+                                'Nhập Line BOQ'
+                            )
+                        }
+
+
+                        {
+                            renderSearchInput(
+                                'Loại BOQ',
+                                'boqCategory',
+                                'Nhập loại BOQ'
+                            )
+                        }
+
+
+                        {
+                            renderSearchInput(
+                                'Phân loại',
+                                'type',
+                                'Nhập phân loại'
+                            )
+                        }
+
+
+                        {
+                            renderSearchInput(
+                                'Mã nhà máy',
+                                'plantCode',
+                                'Nhập mã nhà máy'
+                            )
+                        }
+
+                    </Flex>
+
+
+                    {/* =================================================
+                     * SEARCH BUTTONS
+                     * ================================================= */}
+
+                    <Flex
+                        justify="flex-end"
+                        align="center"
+                        gap={8}
+                        wrap="wrap"
+                        style={{
+                            marginTop: 16,
+                        }}
+                    >
+
+                        <Button
+
+                            icon={
+                                <CloseOutlined />
+                            }
+
+                            onClick={
+                                handleClearSearch
+                            }
+
+                            disabled={
+                                loadingMasterData
+                            }
+
+                        >
+
+                            Xóa bộ lọc
+
+                        </Button>
+
+
+                        <Button
+
+                            type="primary"
+
+                            icon={
+                                <SearchOutlined />
+                            }
+
+                            onClick={
+                                handleSearch
+                            }
+
+                            loading={
+                                loadingMasterData
+                            }
+
+                        >
+
+                            Tìm kiếm
+
+                        </Button>
+
+                    </Flex>
+
+                </Card>
+
+
+                {/* =================================================
+                 * TABLE
+                 * ================================================= */}
 
                 <Table
 
@@ -1449,13 +2028,18 @@ const BulkWeightRatioApp = () => {
                     bordered
 
                     pagination={{
-                        current: page,
 
-                        pageSize: pageSize,
+                        current:
+                            page,
 
-                        total: totalMasterData,
+                        pageSize:
+                            pageSize,
 
-                        showSizeChanger: true,
+                        total:
+                            totalMasterData,
+
+                        showSizeChanger:
+                            true,
 
                         pageSizeOptions: [
                             10,
@@ -1468,24 +2052,58 @@ const BulkWeightRatioApp = () => {
                             (total) =>
                                 `Tổng ${total} Hạng mục`,
 
-                        onChange: (newPage, newPageSize) => {
-                            loadMasterData(newPage, newPageSize);
-                        },
+                        onChange:
+                            (
+                                newPage,
+                                newPageSize
+                            ) => {
+
+                                /**
+                                 * Khi chuyển page:
+                                 *
+                                 * vẫn giữ nguyên
+                                 * appliedSearchFilters.
+                                 */
+                                loadMasterData(
+
+                                    newPage,
+
+                                    newPageSize,
+
+                                    appliedSearchFilters
+
+                                );
+
+                            },
+
                     }}
 
                     locale={{
+
                         emptyText:
+
                             loadingMasterData
+
                                 ? (
+
                                     <Spin />
+
                                 )
+
                                 : (
+
                                     <Empty
                                         description={
-                                            'Không có Hạng mục'
+                                            Object.keys(
+                                                appliedSearchFilters
+                                            ).length > 0
+                                                ? 'Không tìm thấy Hạng mục phù hợp'
+                                                : 'Không có Hạng mục'
                                         }
                                     />
+
                                 ),
+
                     }}
 
                 />
@@ -1498,7 +2116,9 @@ const BulkWeightRatioApp = () => {
              * ================================================= */}
 
             <Card
+
                 size="small"
+
                 title={
 
                     <Flex
@@ -1506,17 +2126,14 @@ const BulkWeightRatioApp = () => {
                         align="center"
                     >
 
-                        <Space>
+                        <Typography.Text
+                            strong
+                        >
 
-                            <Typography.Text
-                                strong
-                            >
-                                Thiết lập tỷ trọng Công đoạn thi công
-                            </Typography.Text>
+                            Thiết lập tỷ trọng Công đoạn thi công
 
+                        </Typography.Text>
 
-
-                        </Space>
 
                         <Tag
                             color={
@@ -1525,21 +2142,28 @@ const BulkWeightRatioApp = () => {
                                     : 'error'
                             }
                         >
+
                             Tổng:
+
                             {' '}
-                            {formatNumber(
-                                totalWeightRatio
-                            )}
-                            %
+
+                            {
+                                formatNumber(
+                                    totalWeightRatio
+                                )
+                            }%
+
                         </Tag>
 
                     </Flex>
 
                 }
+
             >
 
                 {
                     !isWeightRatioValid
+
                         ? (
 
                             <Alert
@@ -1553,7 +2177,9 @@ const BulkWeightRatioApp = () => {
                                 }
 
                                 description={
+
                                     `Hiện tại tổng tỷ trọng là ${formatNumber(totalWeightRatio)}%. Vui lòng điều chỉnh lại trước khi cập nhật.`
+
                                 }
 
                                 style={{
@@ -1563,6 +2189,7 @@ const BulkWeightRatioApp = () => {
                             />
 
                         )
+
                         : (
 
                             <Alert
@@ -1576,7 +2203,9 @@ const BulkWeightRatioApp = () => {
                                 }
 
                                 description={
+
                                     'Tổng tỷ trọng các Công đoạn thi công hiện tại bằng 100%.'
+
                                 }
 
                                 style={{
@@ -1612,61 +2241,28 @@ const BulkWeightRatioApp = () => {
                     pagination={false}
 
                     locale={{
+
                         emptyText:
+
                             loadingProcessTypes
+
                                 ? (
+
                                     <Spin />
+
                                 )
+
                                 : (
+
                                     <Empty
                                         description={
                                             'Không có Công đoạn thi công'
                                         }
                                     />
+
                                 ),
+
                     }}
-
-                // summary={() => (
-
-                //     <Table.Summary.Row>
-
-                //         <Table.Summary.Cell
-                //             index={0}
-                //             colSpan={2}
-                //         >
-
-                //             <Typography.Text
-                //                 strong
-                //             >
-                //                 Tổng tỷ trọng
-                //             </Typography.Text>
-
-                //         </Table.Summary.Cell>
-
-                //         <Table.Summary.Cell
-                //             index={2}
-                //             align="right"
-                //         >
-
-                //             <Typography.Text
-                //                 strong
-                //                 type={
-                //                     isWeightRatioValid
-                //                         ? undefined
-                //                         : 'danger'
-                //                 }
-                //             >
-                //                 {formatNumber(
-                //                     totalWeightRatio
-                //                 )}
-                //                 %
-                //             </Typography.Text>
-
-                //         </Table.Summary.Cell>
-
-                //     </Table.Summary.Row>
-
-                // )}
 
                 />
 
@@ -1679,38 +2275,55 @@ const BulkWeightRatioApp = () => {
                  * ================================================= */}
 
                 <Flex
+
                     justify="space-between"
+
                     align="center"
+
                     wrap="wrap"
+
                     gap={12}
+
                 >
 
                     <div>
 
                         {
                             selectedRowKeys.length === 0
+
                                 ? (
 
                                     <Typography.Text
                                         type="warning"
                                     >
+
                                         Vui lòng chọn Hạng mục
                                         ở bảng phía trên.
+
                                     </Typography.Text>
 
                                 )
+
                                 : (
 
                                     <Typography.Text>
 
                                         Sẽ áp dụng cho
+
                                         {' '}
+
                                         <Typography.Text
                                             strong
                                         >
-                                            {selectedRowKeys.length}
+
+                                            {
+                                                selectedRowKeys.length
+                                            }
+
                                         </Typography.Text>
+
                                         {' '}
+
                                         Hạng mục.
 
                                     </Typography.Text>
@@ -1736,9 +2349,13 @@ const BulkWeightRatioApp = () => {
                         }
 
                         disabled={
+
                             selectedRowKeys.length === 0 ||
+
                             !isWeightRatioValid ||
+
                             processTypes.length === 0
+
                         }
 
                         onClick={
@@ -1746,7 +2363,9 @@ const BulkWeightRatioApp = () => {
                         }
 
                     >
+
                         Cập nhật
+
                     </Button>
 
                 </Flex>
@@ -1756,6 +2375,7 @@ const BulkWeightRatioApp = () => {
         </div>
 
     );
+
 };
 
 
