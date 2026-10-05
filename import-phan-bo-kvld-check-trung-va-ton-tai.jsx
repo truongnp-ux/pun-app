@@ -14,6 +14,7 @@ const {
     Tag,
     Table,
     Modal,
+    Flex,
     message,
 } = antd;
 
@@ -1688,6 +1689,25 @@ const App =
             useMemo,
         } = React;
 
+        const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+
+        const handleDownloadTemplate = async () => {
+            setDownloadingTemplate(true);
+            try {
+                const XLSX = await loadXLSX();
+                const worksheet = XLSX.utils.aoa_to_sheet([CONFIG.EXCEL_HEADERS]);
+                worksheet['!cols'] = [{ wch: 45 }, { wch: 45 }, { wch: 15 }];
+                const workbook = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(workbook, worksheet, 'Phan bo hang muc - khu vuc');
+                XLSX.writeFile(workbook, 'mau-phan-bo-hang-muc-khu-vuc.xlsx');
+            } catch (error) {
+                console.error('Download template error:', error);
+                message.error('Không thể tải file mẫu. Vui lòng thử lại.');
+            } finally {
+                setDownloadingTemplate(false);
+            }
+        };
+
         const [
             fileList,
             setFileList,
@@ -2322,8 +2342,6 @@ const App =
                     width:
                         '100%',
 
-                    padding:
-                        '16px',
                 }}
             >
 
@@ -2336,6 +2354,15 @@ const App =
                                 Import phân bổ hạng mục - khu vực
                             </span>
                         </Space>
+                    }
+                    extra={
+                        <Button
+                            icon={<DownloadOutlined />}
+                            loading={downloadingTemplate}
+                            onClick={handleDownloadTemplate}
+                        >
+                            Tải mẫu
+                        </Button>
                     }
                 >
 
@@ -2503,9 +2530,29 @@ const App =
                         }
 
 
-                        <Space
-                            wrap
+                        <Flex
+                        justify="flex-end"
+                        align="center"
+                        gap={8}
+                        wrap="wrap"
+                        style={{
+                            margin: '12px 0',
+                        }}
                         >
+                            <Button
+                                icon={
+                                    <DeleteOutlined />
+                                }
+                                onClick={
+                                    handleClear
+                                }
+                                disabled={
+                                    importing &&
+                                    loading
+                                }
+                            >
+                                Xóa dữ liệu
+                            </Button>
 
                             <Button
                                 type="primary"
@@ -2527,23 +2574,7 @@ const App =
                                 Import
                             </Button>
 
-
-                            <Button
-                                icon={
-                                    <DeleteOutlined />
-                                }
-                                onClick={
-                                    handleClear
-                                }
-                                disabled={
-                                    importing &&
-                                    loading
-                                }
-                            >
-                                Xóa dữ liệu
-                            </Button>
-
-                        </Space>
+                        </Flex>
 
                     </Space>
 
