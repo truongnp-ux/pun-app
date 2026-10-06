@@ -42,6 +42,7 @@ const CONFIG = {
 
   EXCEL_HEADERS: [
     "Tên hạng mục",
+    "Mã BOQ",
     "Khu vực/Tên đầy đủ",
     "Số lượng",
     "Đơn vị",
@@ -242,6 +243,7 @@ const validateExcelHeaders = (rows) => {
 
   const missingHeaders = CONFIG.EXCEL_HEADERS.filter(
     (header) =>
+      header !== "Mã BOQ" &&
       !actualHeaders.includes(header) &&
       !(
         header === "Tên hạng mục" &&
@@ -275,6 +277,8 @@ const prepareRows = (rows) => {
       excelRow: index + 2,
 
       itemName,
+
+      boqCode: normalize(row["Mã BOQ"]).trim(),
 
       areaName,
 
@@ -360,6 +364,7 @@ const resolveMasterData = async (rows) => {
     fields: [
       "id",
       "itemName",
+      "boqCode",
       "idProject",
       "parentId",
       "quantity",
@@ -385,9 +390,8 @@ const resolveMasterData = async (rows) => {
       return;
     }
 
-    if (!masterMap.has(key)) {
-      masterMap.set(key, item);
-    }
+    if (!masterMap.has(key)) masterMap.set(key, []);
+    masterMap.get(key).push(item);
   });
 
   return rows.map((row) => {
@@ -395,7 +399,22 @@ const resolveMasterData = async (rows) => {
       return row;
     }
 
-    const master = masterMap.get(normalizeKey(row.itemName));
+    const sameName = masterMap.get(normalizeKey(row.itemName)) || [];
+    const boqCode = normalize(row.boqCode).trim();
+    const candidates = boqCode
+      ? sameName.filter(item => normalize(item.boqCode).trim() === boqCode)
+      : sameName;
+
+    if (candidates.length > 1) {
+      return {
+        ...row,
+        status: "ERROR",
+        message: boqCode
+          ? "Có nhiều hạng mục cùng tên và Mã BOQ. Không thể xác định hạng mục duy nhất."
+          : "Có nhiều hạng mục trùng tên. Vui lòng bổ sung Mã BOQ để phân biệt.",
+      };
+    }
+    const master = candidates[0];
 
     if (!master) {
       return {
@@ -404,7 +423,9 @@ const resolveMasterData = async (rows) => {
         status: "ERROR",
 
         message:
-          "Không tìm thấy hạng mục cha trong Master Data (parentId = null).",
+          boqCode
+            ? "Không tìm thấy hạng mục cha khớp Tên hạng mục và Mã BOQ."
+            : "Không tìm thấy hạng mục cha trong Master Data (parentId = null).",
       };
     }
 
@@ -861,9 +882,11 @@ const markExcelDuplicates = (rows) => {
       return row;
     }
 
-    const key = [normalizeKey(row.itemName), normalizeKey(row.areaName)].join(
-      "|",
-    );
+    const key = JSON.stringify([
+      normalizeKey(row.itemName),
+      normalize(row.boqCode).trim(),
+      normalizeKey(row.areaName),
+    ]);
 
     if (seen.has(key)) {
       return {
@@ -1176,6 +1199,7 @@ function MasterItemPicker({ open, onClose }) {
         CONFIG.EXCEL_HEADERS,
         ...selected.map((item) => [
           item.itemName || "",
+          String(item.boqCode ?? ""),
           "",
           "",
           item.unit ?? "",
@@ -1185,6 +1209,7 @@ function MasterItemPicker({ open, onClose }) {
       ]);
       itemsSheet["!cols"] = [
         { wch: 60 },
+        { wch: 24 },
         { wch: 60 },
         { wch: 15 },
         { wch: 15 },
@@ -1397,9 +1422,9 @@ const App = () => {
     setDownloadingTemplate(true);
     try {
       const XLSX = await loadXLSX();
-      const column = ["Tên hạng mục", "Mã BOQ", "Số lượng"];
+      const column = CONFIG.EXCEL_HEADERS;
       const worksheet = XLSX.utils.aoa_to_sheet([column]);
-      worksheet["!cols"] = [{ wch: 45 }, { wch: 45 }, { wch: 15 }];
+      worksheet["!cols"] = [60, 24, 60, 15, 15, 24, 24].map(wch => ({ wch }));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(
         workbook,
@@ -1455,6 +1480,8 @@ const App = () => {
     try {
       setLoading(true);
 
+      setPreviewOpen(false);
+
       setRows([]);
 
       setImportResult(null);
@@ -1479,7 +1506,10 @@ const App = () => {
         },
       ]);
 
-      setPreviewOpen(true);
+      const allValid = validatedRows.length > 0 && validatedRows.every(
+        (row) => row.status === "NEW",
+      );
+      setPreviewOpen(!allValid);
 
       const errorCount = validatedRows.filter(
         (row) => row.status === "ERROR",
@@ -1583,6 +1613,14 @@ const App = () => {
           } catch (refreshError) {
             console.warn("[IMPORT] Refresh error:", refreshError);
           }
+
+          if (result.errorCount === 0 && result.successCount > 0) {
+            try {
+              await ctx.view.close();
+            } catch (closeError) {
+              console.warn("[IMPORT] Close view error:", closeError);
+            }
+          }
         } catch (error) {
           console.error("[IMPORT] Import error:", error);
 
@@ -1654,6 +1692,8 @@ const App = () => {
 
       render: (value) => <Text>{value}</Text>,
     },
+
+    { title: "Mã BOQ", dataIndex: "boqCode", width: 180 },
 
     {
       title: "Dự án hạng mục",
