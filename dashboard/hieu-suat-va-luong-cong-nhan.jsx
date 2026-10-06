@@ -580,11 +580,14 @@ const App = () => {
           yearSalaryRates,
         );
 
-        let monthOutputSum = 0;
+        // Cùng cách tính với thẻ Tổng Trị giá BOQ - Cost, theo tháng khai báo.
+        const monthOutputSum = boqByMonth[m].reduce(
+          (sum, item) => sum + Number(item.productionAmount || 0),
+          0,
+        );
         let monthSalarySum = 0;
 
         monthSalaries.forEach((w) => {
-          monthOutputSum += Number(w.totalOutputValue || 0);
           monthSalarySum += Number(w.totalIncome || 0);
         });
 
@@ -1403,7 +1406,7 @@ function SalaryVsOutputYearChart({ yearData, loading }) {
           itemHeight: 12,
           itemGap: 16,
           textStyle: { color: "#434343", fontSize: 12, fontWeight: 600 },
-          data: ["Tổng Giá Trị Lắp Đặt Tạo Ra", "Tổng Quỹ Lương Phải Trả"],
+          data: ["Tổng Trị Giá BOQ - Cost", "Tổng Quỹ Lương Phải Trả"],
         },
         grid: {
           left: 50,
@@ -1437,7 +1440,7 @@ function SalaryVsOutputYearChart({ yearData, loading }) {
         },
         series: [
           {
-            name: "Tổng Giá Trị Lắp Đặt Tạo Ra",
+            name: "Tổng Trị Giá BOQ - Cost",
             type: "bar",
             barWidth: "28%",
             itemStyle: {
@@ -1512,10 +1515,10 @@ function SalaryVsOutputYearChart({ yearData, loading }) {
           </div>
           <Flex vertical>
             <Typography.Title level={5} style={{ marginBottom: 0 }}>
-              So sánh Tổng Chi Phí Lương Phải Trả vs Trị Giá Lắp Đặt Tạo Ra
+              So sánh Tổng Chi Phí Lương Phải Trả vs Tổng Trị Giá BOQ - Cost
             </Typography.Title>
             <Typography.Text type="secondary" style={{ fontWeight: 400 }}>
-              Lấy từ dữ liệu thi công thực tế
+              Trị giá BOQ - Cost theo tháng khai báo thi công đã xác nhận
             </Typography.Text>
           </Flex>
         </Flex>

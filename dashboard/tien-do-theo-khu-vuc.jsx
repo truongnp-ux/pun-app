@@ -26,6 +26,7 @@ const {
 } = antdIcons;
 function CardTitle({
   title,
+  extra,
   icon: Icon = ProjectOutlined,
   color = "#1677ff",
   background = "#e6f7ff",
@@ -47,22 +48,45 @@ function CardTitle({
       >
         <Icon style={{ fontSize: 18, color }} />
       </div>
-      <Typography.Title level={5} style={{ whiteSpace: "normal" }}>
-        {title}
-        {tooltipTitle && (
-          <Tooltip title={tooltipTitle}>
-            <InfoCircleOutlined
-              style={{ fontSize: 12, color: "#1677ff", marginLeft: 8 }}
-            />
-          </Tooltip>
+      <Flex vertical gap={4}>
+        <Typography.Title
+          level={5}
+          style={{ whiteSpace: "normal", marginBottom: 0 }}
+        >
+          {title}
+          {tooltipTitle && (
+            <Tooltip title={tooltipTitle}>
+              <InfoCircleOutlined
+                style={{ fontSize: 12, color: "#1677ff", marginLeft: 8 }}
+              />
+            </Tooltip>
+          )}
+        </Typography.Title>
+        {extra && (
+          <Typography.Text
+            type="secondary"
+            style={{ whiteSpace: "normal", fontWeight: 500 }}
+          >
+            {extra}
+          </Typography.Text>
         )}
-      </Typography.Title>
+      </Flex>
     </Flex>
   );
 }
 
-const money = (value) =>
-  `${(Number(value) || 0).toLocaleString("vi-VN", { maximumFractionDigits: 0 })} đ`;
+const money = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "0đ";
+  }
+
+  const number = Number(value) || 0;
+
+  return `${number.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}đ`;
+};
 const number = (value) => Number(value) || 0;
 const escapeHtml = (value) =>
   String(value ?? "").replace(
@@ -128,6 +152,8 @@ function buildAreaData(boq, nonBoq, remaining) {
         remaining: 0,
         boqCost: 0,
         nonBoqCost: 0,
+        allocatedIds: new Set(),
+        declaredIds: new Set(),
         items: [],
       });
     return groups.get(label);
@@ -137,6 +163,12 @@ function buildAreaData(boq, nonBoq, remaining) {
     const area = getArea(
       item.boqAreaMapping?.area?.fullName || item.area?.fullName,
     );
+    // Đếm theo phân bổ, không đếm lặp các công đoạn của cùng hạng mục.
+    const mappingId = item.idBoqAreaMapping ?? item.boqAreaMapping?.id;
+    if (mappingId != null) {
+      area.allocatedIds.add(String(mappingId));
+      if (item.parentId == null) area.declaredIds.add(String(mappingId));
+    }
     const value = workerMoney(item);
     area.boqValue += number(item.productionAmount);
     area.declared += value;
@@ -178,6 +210,8 @@ function buildAreaData(boq, nonBoq, remaining) {
   });
   remaining.forEach((item) => {
     const area = getArea(item.areaName);
+    if (item.idBoqAreaMapping != null)
+      area.allocatedIds.add(String(item.idBoqAreaMapping));
     const value =
       item.boqValue != null
         ? number(item.boqValue)
@@ -210,8 +244,13 @@ function buildAreaData(boq, nonBoq, remaining) {
   return [...groups.values()]
     .map((area) => {
       const total = area.declared + area.remaining;
+      const { allocatedIds, declaredIds, ...values } = area;
+      const allocatedCount = allocatedIds.size;
+      const declaredCount = declaredIds.size;
       return {
-        ...area,
+        ...values,
+        allocatedCount,
+        declaredCount,
         items: area.items.flatMap((item) => {
           if (!item.children) return [item];
           const { children, ...parent } = item;
@@ -219,9 +258,7 @@ function buildAreaData(boq, nonBoq, remaining) {
         }),
         total,
         percent:
-          total > 0
-            ? Math.min(100, Math.max(0, (area.declared / total) * 100))
-            : null,
+          allocatedCount > 0 ? (declaredCount / allocatedCount) * 100 : null,
       };
     })
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "vi"));
@@ -232,7 +269,10 @@ function AreaChart({ rows }) {
   const [error, setError] = useState(null);
   // Trọng số diện tích tối thiểu; không thay đổi tỷ lệ hoàn thành thực tế.
   const minTileWeight = 5;
-  const plotted = rows;
+  const plotted = useMemo(
+    () => rows.filter((area) => area.name !== "Khu vực chưa xác định"),
+    [rows],
+  );
   useEffect(() => {
     if (!plotted.length) return;
     let disposed = false;
@@ -250,8 +290,13 @@ function AreaChart({ rows }) {
             formatter: (params) => {
               const row = params.data?.area;
               if (!row) return "";
-              return `<b>${escapeHtml(row.name)}</b><br/>% hoàn thành: ${row.percent == null ? "Chưa có giá trị" : `${row.percent.toFixed(1)}%`}<br/>Tổng trị giá lắp đặt: ${money(row.declared)}<br/>Trị giá lắp đặt(BOQ): ${money(row.boqCost)}<br/>Trị giá lắp đặt(Non BOQ): ${money(row.nonBoqCost)}<br/>Trị giá BOQ - Chưa khai báo sản lượng: ${money(row.remaining)}<br/>Tổng trị giá BOQ : ${money(row.total)}`;
+              return `<b>${escapeHtml(row.name)}</b><br/>% hoàn thành: ${row.percent == null ? "N/A" : `${row.percent.toFixed(1)}%`}`;
             },
+            // formatter: (params) => {
+            //   const row = params.data?.area;
+            //   if (!row) return "";
+            //   return `<b>${escapeHtml(row.name)}</b><br/>% hoàn thành: ${row.percent == null ? "Chưa có hạng mục phân bổ" : `${row.percent.toFixed(1)}%`}<br/>Hạng mục đã khai báo / đã phân bổ: ${row.declaredCount} / ${row.allocatedCount}<br/>Tổng trị giá lắp đặt: ${money(row.declared)}<br/>Trị giá lắp đặt(BOQ): ${money(row.boqCost)}<br/>Trị giá lắp đặt(Non BOQ): ${money(row.nonBoqCost)}<br/>Trị giá BOQ - Chưa khai báo sản lượng: ${money(row.remaining)}<br/>Tổng trị giá BOQ : ${money(row.total)}`;
+            // },
           },
           series: [
             {
@@ -268,7 +313,7 @@ function AreaChart({ rows }) {
               label: {
                 show: true,
                 formatter: (params) =>
-                  `${params.name}\n${params.data.area.percent == null ? "Chưa có giá trị" : `${params.data.area.percent.toFixed(1)}%`}`,
+                  `${params.name}\n${params.data.area.percent == null ? "Chưa có hạng mục phân bổ" : `${params.data.area.percent.toFixed(1)}%`}`,
                 color: "#fff",
                 fontWeight: "bold",
                 fontSize: 14,
@@ -372,7 +417,7 @@ function App() {
       loadAll(
         "PUN_Construction_Declaration",
         {
-          fields: ["id", "productionAmount"],
+          fields: ["id", "productionAmount", "idBoqAreaMapping", "parentId"],
           appends: [
             "employeeWorkers",
             "masterDataApp",
@@ -452,13 +497,23 @@ function App() {
   const totals = useMemo(() => {
     const sum = data.areas.reduce(
       (result, area) => ({
+        allocatedCount: result.allocatedCount + area.allocatedCount,
+        declaredCount: result.declaredCount + area.declaredCount,
         boqValue: result.boqValue + area.boqValue,
         declared: result.declared + area.declared,
         remaining: result.remaining + area.remaining,
         boqCost: result.boqCost + area.boqCost,
         nonBoqCost: result.nonBoqCost + area.nonBoqCost,
       }),
-      { boqValue: 0, declared: 0, remaining: 0, boqCost: 0, nonBoqCost: 0 },
+      {
+        allocatedCount: 0,
+        declaredCount: 0,
+        boqValue: 0,
+        declared: 0,
+        remaining: 0,
+        boqCost: 0,
+        nonBoqCost: 0,
+      },
     );
     sum.unallocated = data.unallocated.reduce(
       (value, row) =>
@@ -469,51 +524,61 @@ function App() {
       0,
     );
     sum.percent =
-      sum.declared + sum.remaining > 0
-        ? (sum.declared / (sum.declared + sum.remaining)) * 100
+      sum.allocatedCount > 0
+        ? (sum.declaredCount / sum.allocatedCount) * 100
         : null;
     return sum;
   }, [data]);
   const columns = [
     { title: "Khu vực", dataIndex: "name", width: 230 },
     {
-      title: "Tổng trị giá khu vực",
+      title: "Tổng TG theo KV",
       dataIndex: "total",
       align: "right",
       render: money,
     },
     {
-      title: "Đã khai báo SL",
+      title: "TG đã khai báo SL",
       dataIndex: "declared",
       align: "right",
       render: money,
     },
     {
-      title: "Chưa khai báo SL",
+      title: "TG chưa khai báo SL",
       dataIndex: "remaining",
       align: "right",
       render: money,
     },
     {
-      title: "Hoàn thành",
+      title: "HM đã khai báo / đã phân bổ",
+      key: "itemCounts",
+      align: "center",
+      render: (_, row) => `${row.declaredCount} / ${row.allocatedCount}`,
+    },
+    {
+      title: "% hoàn thành",
       dataIndex: "percent",
       width: 170,
       render: (value) =>
         value == null ? (
-          <Tag>Chưa có giá trị</Tag>
+          <Tag>Chưa có hạng mục phân bổ</Tag>
         ) : (
           <Progress percent={Number(value.toFixed(1))} size="small" />
         ),
     },
     {
-      title: "Lắp đặt BOQ",
+      title: "Trị giá lắp đặt BOQ",
       dataIndex: "boqCost",
       align: "right",
+      width: 150,
+      fixed: "right",
       render: money,
     },
     {
-      title: "Lắp đặt Non-BOQ",
+      title: "Trị giá lắp đặt Non-BOQ",
       dataIndex: "nonBoqCost",
+      width: 150,
+      fixed: "right",
       align: "right",
       render: money,
     },
@@ -725,16 +790,13 @@ function App() {
               title={
                 <CardTitle
                   title="Bản đồ tỷ lệ hoàn thành theo khu vực"
+                  extra="Chỉ tính với các hạng mục đã được phân bổ khu vực có khai báo sản lượng. Không bao gồm Non-BOQ."
                   icon={AppstoreOutlined}
                   color="#08979c"
                   background="#e6fffb"
                   tooltipTitle={`
-                    Tỷ lệ theo trị giá = Tổng trị giá lắp đặt / (Tổng trị giá lắp
-                    đặt + Trị giá BOQ - Chưa khai báo sản lượng) × 100%. Tổng trị
-                    giá lắp đặt gồm BOQ và Non BOQ, lũy kế trong dự án đang chọn.
-                    Đây là tỷ lệ theo trị giá, không phải tỷ lệ số lượng hạng mục
-                    hoàn thành. Trị giá BOQ - Cost và phần chưa phân bổ khu vực
-                    không tham gia công thức này.
+                    Tỷ lệ = Số hạng mục đã phân bổ có khai báo sản lượng /
+                    Tổng số hạng mục đã phân bổ khu vực × 100%.
                  `}
                 />
               }
@@ -751,7 +813,7 @@ function App() {
             <Card
               title={
                 <CardTitle
-                  title="Chi tiết tiến độ khu vực"
+                  title="Chi tiết tiến độ theo khu vực"
                   icon={UnorderedListOutlined}
                   color="#722ed1"
                   background="#f9f0ff"
