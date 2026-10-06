@@ -2158,13 +2158,12 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
   }, [worker, period, projectId]);
 
   const amounts = [
-    ["Đơn giá ngày công", "dailyRate"],
-    ["Trị giá lắp đặt BOQ", "boqSalary"],
-    ["Trị giá lắp đặt Non-BOQ", "nonBoqSalary"],
-    ["Tổng trị giá lắp đặt", "totalOutputValue"],
-    ["Lương chuẩn", "standardSalary"],
-    ["Giá trị vượt năng suất", "productivityBonus"],
-    ["Thu nhập sau thưởng", "totalIncome"],
+    ["Trị giá lắp đặt BOQ", "boqSalary", "#000000"],
+    ["Trị giá lắp đặt Non-BOQ", "nonBoqSalary", "#000000"],
+    ["Tổng trị giá lắp đặt", "totalOutputValue", "#722ed1"],
+    ["Lương chuẩn", "standardSalary", "#000000"],
+    ["Giá trị vượt năng suất", "productivityBonus", "#52c41a"],
+    ["Thu nhập sau thưởng", "totalIncome", "#52c41a"],
   ];
   const columns = [
     {
@@ -2197,7 +2196,12 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
       align: "right",
       width: 150,
       render: (value, record) => (
-        <Typography.Text strong={record.isParent}>
+        <Typography.Text
+          strong={record.isParent}
+          style={{
+            color: record.isParent ? "#722ed1" : "#52c41a",
+          }}
+        >
           {formatCurrency(value)}
         </Typography.Text>
       ),
@@ -2210,7 +2214,8 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
   const projectGroups = useMemo(() => {
     const groups = new Map();
     rows.forEach((row) => {
-      const key = normalizeId(row.projectId) ?? String(row.projectName || "").trim();
+      const key =
+        normalizeId(row.projectId) ?? String(row.projectName || "").trim();
       if (!groups.has(key)) {
         groups.set(key, {
           key,
@@ -2247,16 +2252,15 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
       <Flex vertical gap={12}>
         <Typography.Paragraph>{period?.name}</Typography.Paragraph>
         <Descriptions layout="vertical" size="small" column={{ xs: 1, sm: 2 }}>
-          <Descriptions.Item label="Ngày công">
-            {Number(worker?.workingDays || 0).toFixed(2)}
-          </Descriptions.Item>
-          {amounts.map(([label, key]) => (
+          {amounts.map(([label, key, color]) => (
             <Descriptions.Item key={key} label={label}>
-              {formatCurrency(worker?.[key])}
+              <Typography.Text strong style={{ color }}>
+                {formatCurrency(worker?.[key])}
+              </Typography.Text>
             </Descriptions.Item>
           ))}
         </Descriptions>
-        <Card title="Chi tiết ngày công">
+        <Card title="Chi tiết ngày công theo dự án/hạng mục ">
           {error ? (
             <Alert type="error" showIcon message={error} />
           ) : (
@@ -2283,7 +2287,7 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
                 loading ? (
                   "Đang tải..."
                 ) : (
-                  <Typography.Text strong>
+                  <Typography.Text strong style={{ color: "#722ed1" }}>
                     Tổng trị giá lắp đặt: {formatCurrency(total)}
                   </Typography.Text>
                 )
