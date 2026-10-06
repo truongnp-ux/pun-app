@@ -1,16 +1,18 @@
--- [PUN] Master Data Product Groups
--- PUN_Master_Data_Product_Groups
+-- [PUN] Master Data Đã Khai Báo Thi Công V2
+-- PUN_Master_Data_Construction_Declaration
+
 SELECT
-    m."id",
+    d.id,
+
+    m."idProject" AS "idProject",
+
+    m."id" AS "idMasterData",
 
     m."type" AS "masterDataType",
 
-    REGEXP_REPLACE(
-        m."type",
-        '\s+',
-        '',
-        'g'
-    ) AS "masterDataTypeId",
+    bam."idArea" AS "idArea",
+
+    ABS(HASHTEXT(m."type"))::text AS "masterDataTypeId",
 
     CASE
         WHEN pg."id" IS NOT NULL
@@ -28,7 +30,13 @@ SELECT
         ELSE NULL
     END AS "masterDataProductGroupId"
 
-FROM "PUN_Master_Data_App" m
+FROM "PUN_Construction_Declaration" d
+
+INNER JOIN "PUN_Master_Data_App" m
+    ON m."id" = d."idMasterDataApp"
+
+INNER JOIN "PUN_BOQ_Area_Mapping" bam
+    ON bam."id" = d."idBoqAreaMapping"
 
 LEFT JOIN "PUN_Product_Groups" pg
     ON m."idProdGroup" = pg."id"
@@ -36,4 +44,4 @@ LEFT JOIN "PUN_Product_Groups" pg
 LEFT JOIN "MD_Material_SAP" sap
     ON m."idProductGroupIPO" = sap."id"
 
-WHERE m."parentId" IS NULL
+WHERE d."parentId" IS NOT NULL;

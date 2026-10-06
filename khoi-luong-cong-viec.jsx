@@ -24,9 +24,10 @@ const PROJECTS_COLLECTION = "PUN_Projects";
 
 const ALLOCATED_AREAS_COLLECTION = "PUN_Allocated_Areas";
 
-const MASTER_DATA_TYPES_COLLECTION = "PUN_Master_Data_Types";
+const MASTER_DATA_TYPES_COLLECTION = "PUN_Master_Data_Types_V2";
 
-const MASTER_DATA_PRODUCT_GROUPS_COLLECTION = "PUN_Master_Data_Product_Groups";
+const MASTER_DATA_PRODUCT_GROUPS_COLLECTION =
+  "PUN_Master_Data_Product_Groups_V2";
 
 // =========================================================
 // MASTER DATA PROGRESS COLLECTIONS
@@ -37,7 +38,7 @@ const ALLOCATED_MASTER_DATA_COLLECTION = "PUN_Allocated_Master_Data_V2";
 
 // Master Data Khai Đã Báo Thi Công
 const CONSTRUCTION_DECLARATION_COLLECTION =
-  "PUN_Master_Data_Construction_Declaration";
+  "PUN_Master_Data_Construction_Declaration_V2";
 
 // =========================================================
 // CONSTANTS
@@ -264,52 +265,6 @@ const App = () => {
   };
 
   // =====================================================
-  // LOAD PRODUCT GROUPS THEO TỪNG TYPE
-  // =====================================================
-
-  const loadProductGroupsForType = async (typeId) => {
-    console.log("[MASTER DATA PRODUCT GROUPS] typeId:", typeId);
-
-    if (typeId === null || typeId === undefined || typeId === "") {
-      return [];
-    }
-
-    try {
-      const response = await ctx.request({
-        url: `${MASTER_DATA_PRODUCT_GROUPS_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: 10000,
-          sort: ["id"],
-          fields: [
-            "id",
-            "masterDataType",
-            "masterDataTypeId",
-            "masterDataProductGroup",
-            "masterDataProductGroupId",
-          ],
-          filter: JSON.stringify({
-            masterDataTypeId: typeId,
-          }),
-        },
-      });
-
-      const data = Array.isArray(response?.data?.data)
-        ? response.data.data
-        : [];
-
-      console.log(`[PRODUCT GROUPS] Type ${typeId}:`, data);
-
-      return data;
-    } catch (error) {
-      console.error(`Load Product Groups error - Type ${typeId}:`, error);
-
-      return [];
-    }
-  };
-
-  // =====================================================
   // REMOVE DUPLICATE PRODUCT GROUP
   // =====================================================
 
@@ -354,24 +309,77 @@ const App = () => {
       return [];
     }
 
-    const results = await Promise.all(
-      types.map(async (type) => {
-        const typeId = type?.id;
+    const typeIds = [
+      ...new Set(
+        types.map((type) => normalizeId(type?.id)).filter((id) => id !== null),
+      ),
+    ];
+    const groupsByType = new Map(typeIds.map((id) => [id, []]));
 
-        console.log("[TYPE ID]", typeId);
+    if (typeIds.length > 0) {
+      try {
+        const pageSize = 10000;
+        let page = 1;
+        let loadedCount = 0;
 
-        const productGroups = await loadProductGroupsForType(typeId);
+        // Gộp các type vào một truy vấn; chỉ gọi thêm khi còn trang dữ liệu.
+        while (true) {
+          const response = await ctx.request({
+            url: `${MASTER_DATA_PRODUCT_GROUPS_COLLECTION}:list`,
+            method: "get",
+            params: {
+              page,
+              pageSize,
+              sort: ["id"],
+              fields: [
+                "id",
+                "masterDataType",
+                "masterDataTypeId",
+                "masterDataProductGroup",
+                "masterDataProductGroupId",
+              ],
+              filter: JSON.stringify({ masterDataTypeId: { $in: typeIds } }),
+            },
+          });
 
-        const uniqueGroups = removeDuplicateProductGroups(productGroups);
+          const rows = Array.isArray(response?.data?.data)
+            ? response.data.data
+            : [];
+          rows.forEach((group) => {
+            groupsByType.get(normalizeId(group?.masterDataTypeId))?.push(group);
+          });
+          loadedCount += rows.length;
 
-        return {
-          ...type,
-          productGroups: uniqueGroups,
-        };
-      }),
+          const meta = response?.data?.meta;
+          const total = meta?.count ?? meta?.total;
+          if (
+            rows.length === 0 ||
+            (total != null
+              ? loadedCount >= Number(total)
+              : rows.length < pageSize)
+          ) {
+            break;
+          }
+          page += 1;
+        }
+      } catch (error) {
+        console.error("Load Product Groups error:", error);
+        groupsByType.clear();
+      }
+    }
+
+    // Loại trùng một lần cho mỗi type, kể cả khi type xuất hiện ở nhiều dự án.
+    const uniqueGroupsByType = new Map(
+      [...groupsByType].map(([id, groups]) => [
+        id,
+        removeDuplicateProductGroups(groups),
+      ]),
     );
 
-    return results;
+    return types.map((type) => ({
+      ...type,
+      productGroups: uniqueGroupsByType.get(normalizeId(type?.id)) || [],
+    }));
   };
 
   // =====================================================

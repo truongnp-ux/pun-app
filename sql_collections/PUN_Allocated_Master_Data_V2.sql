@@ -1,4 +1,4 @@
--- [PUN] Master Data Đã Phân Bổ	
+-- [PUN] Master Data Đã Phân Bổ V2
 -- PUN_Allocated_Master_Data_V2
 
 SELECT
@@ -10,12 +10,7 @@ SELECT
 
     bam."idArea" AS "idArea",
 
-    REGEXP_REPLACE(
-        m."type",
-        '\s+',
-        '',
-        'g'
-    ) AS "masterDataTypeId",
+    ABS(HASHTEXT(m."type"))::text AS "masterDataTypeId",
 
     CASE
         WHEN pg."id" IS NOT NULL
