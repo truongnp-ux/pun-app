@@ -195,15 +195,15 @@ function JsColumn() {
                     onChange={setSelectedGroup}
                   />
                 </Form.Item>
-                {hasProductGroup && (
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "flex-end",
-                      gap: 8,
-                      marginTop: 12,
-                    }}
-                  >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: 8,
+                    marginTop: 12,
+                  }}
+                >
+                  {!!record?.idProdGroup && (
                     <Button
                       disabled={saving}
                       icon={<ReloadOutlined />}
@@ -211,17 +211,18 @@ function JsColumn() {
                     >
                       Đặt lại nhóm mặc định
                     </Button>
-                    <Button
-                      type="primary"
-                      loading={saving}
-                      icon={<SaveOutlined />}
-                      disabled={saving || selectedGroup?.value == null}
-                      onClick={() => saveProductGroup(selectedGroup.value)}
-                    >
-                      Lưu
-                    </Button>
-                  </div>
-                )}
+                  )}
+
+                  <Button
+                    type="primary"
+                    loading={saving}
+                    icon={<SaveOutlined />}
+                    disabled={saving || selectedGroup?.value == null}
+                    onClick={() => saveProductGroup(selectedGroup.value)}
+                  >
+                    Lưu
+                  </Button>
+                </div>
               </Form>
             </div>
           }

@@ -130,17 +130,13 @@ const BulkWeightRatioApp = () => {
 
   const [searchInputFilters, setSearchInputFilters] = useState({
     idProject: "",
-    itemCode: "",
-    itemName: "",
-    boqCode: "",
+    keyword: "",
   });
 
   const [appliedSearchFilters, setAppliedSearchFilters] = useState({});
 
   const [debouncedTextFilters, setDebouncedTextFilters] = useState({
-    itemCode: "",
-    itemName: "",
-    boqCode: "",
+    keyword: "",
   });
   const masterDataRequestRef = useRef(0);
 
@@ -243,43 +239,20 @@ const BulkWeightRatioApp = () => {
    * SEARCH HELPERS
    * ===================================================== */
 
-  /**
-   * Các field được phép search.
-   */
-  const SEARCH_FIELDS = ["idProject", "itemCode", "itemName", "boqCode"];
-
-  /**
-   * Build filter gửi lên Backend.
-   *
-   * Ví dụ:
-   *
-   * itemCode = 300000189892
-   *
-   * sẽ tạo:
-   *
-   * itemCode: {
-   *     $includes: '300000189892'
-   * }
-   *
-   * Các field có giá trị rỗng sẽ không được gửi.
-   */
+  // Dự án AND (mã hạng mục OR tên hạng mục OR mã BOQ).
   const buildSearchFilter = (searchFilters) => {
     const filter = {};
+    const projectId = searchFilters?.idProject;
+    if (projectId != null && String(projectId).trim() !== "") {
+      filter.idProject = { $eq: projectId };
+    }
 
-    SEARCH_FIELDS.forEach((field) => {
-      const value = searchFilters?.[field];
-
-      if (
-        value !== null &&
-        value !== undefined &&
-        String(value).trim() !== ""
-      ) {
-        filter[field] =
-          field === "idProject"
-            ? { $eq: value }
-            : { $includes: String(value).trim() };
-      }
-    });
+    const keyword = String(searchFilters?.keyword ?? "").trim();
+    if (keyword) {
+      filter.$or = ["itemCode", "itemName", "boqCode"].map((field) => ({
+        [field]: { $includes: keyword },
+      }));
+    }
 
     return filter;
   };
@@ -319,13 +292,6 @@ const BulkWeightRatioApp = () => {
        * parentId empty:
        * chỉ lấy Hạng mục cha.
        */
-      const filter = {
-        parentId: {
-          $empty: true,
-        },
-
-        ...searchFilter,
-      };
 
       const response = await ctx.request({
         url: `${MASTER_DATA_COLLECTION}:list`,
@@ -337,7 +303,17 @@ const BulkWeightRatioApp = () => {
 
           pageSize: targetPageSize,
 
-          filter,
+          filter: JSON.stringify({
+            $and: [
+              {
+                parentId: {
+                  $empty: true,
+                },
+
+                ...searchFilter,
+              },
+            ],
+          }),
           appends: ["project"],
 
           sort: ["id"],
@@ -425,9 +401,7 @@ const BulkWeightRatioApp = () => {
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = {
-        itemCode: searchInputFilters.itemCode.trim(),
-        itemName: searchInputFilters.itemName.trim(),
-        boqCode: searchInputFilters.boqCode.trim(),
+        keyword: searchInputFilters.keyword.trim(),
       };
       setDebouncedTextFilters((previous) =>
         Object.keys(next).every((field) => next[field] === previous[field])
@@ -436,11 +410,7 @@ const BulkWeightRatioApp = () => {
       );
     }, PROJECT_SEARCH_DELAY);
     return () => clearTimeout(timer);
-  }, [
-    searchInputFilters.itemCode,
-    searchInputFilters.itemName,
-    searchInputFilters.boqCode,
-  ]);
+  }, [searchInputFilters.keyword]);
 
   useEffect(() => {
     const nextSearchFilters = Object.fromEntries(
@@ -459,11 +429,9 @@ const BulkWeightRatioApp = () => {
   const handleClearSearch = () => {
     setSearchInputFilters({
       idProject: "",
-      itemCode: "",
-      itemName: "",
-      boqCode: "",
+      keyword: "",
     });
-    setDebouncedTextFilters({ itemCode: "", itemName: "", boqCode: "" });
+    setDebouncedTextFilters({ keyword: "" });
     setSelectedProjectOption(null);
     setProjectSearch("");
   };
@@ -609,22 +577,34 @@ const BulkWeightRatioApp = () => {
       {
         title: "Dự án",
         key: "project",
-        width: 300,
-        render: (_, record) =>
-          [record.project?.Name, record.project?.Project_definition]
-            .filter(Boolean)
-            .join(" - ") || "-",
+        width: 200,
+        render: (_, record) => (
+          <Flex
+            vertical
+            style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+          >
+            <Typography.Text>{record.project?.Name || "-"}</Typography.Text>
+            <Typography.Text type="secondary">
+              CODE: {record.project?.Project_definition || "-"}
+            </Typography.Text>
+          </Flex>
+        ),
       },
       {
         title: "Hạng mục",
         key: "item",
-        width: 340,
+        width: 200,
         fixed: "left",
         render: (_, record) => (
-          <Typography.Text>
-            {[record.itemName, record.itemCode].filter(Boolean).join(" - ") ||
-              "-"}
-          </Typography.Text>
+          <Flex
+            vertical
+            style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+          >
+            <Typography.Text>{record.itemName || "-"}</Typography.Text>
+            <Typography.Text type="secondary">
+              CODE: {record.itemCode || "-"}
+            </Typography.Text>
+          </Flex>
         ),
       },
 
@@ -646,6 +626,8 @@ const BulkWeightRatioApp = () => {
         dataIndex: "quantity",
 
         key: "quantity",
+
+        fixed: "right",
 
         width: 100,
 
@@ -708,25 +690,21 @@ const BulkWeightRatioApp = () => {
 
         width: 300,
 
-        render: (value) => value || "-",
+        render: (value, record) => (
+          <div>
+            <Typography.Text>{value || "-"}</Typography.Text>
+            <Typography.Text
+              type="secondary"
+              style={{ display: "block", fontSize: 12 }}
+            >
+              Mặc định: {formatNumber(record.weightRatio)}%
+            </Typography.Text>
+          </div>
+        ),
       },
 
       {
-        title: "Tỷ trọng mặc định",
-
-        dataIndex: "weightRatio",
-
-        key: "defaultWeightRatio",
-
-        width: 180,
-
-        align: "right",
-
-        render: (value) => <Tag>{formatNumber(value)}%</Tag>,
-      },
-
-      {
-        title: "Tỷ trọng áp dụng",
+        title: "Tỷ trọng (%)",
 
         key: "weightRatioInput",
 
@@ -741,7 +719,7 @@ const BulkWeightRatioApp = () => {
             value={weightRatios[record.id] ?? 0}
             addonAfter="%"
             style={{
-              width: 160,
+              width: 120,
             }}
             onChange={(value) => {
               updateWeightRatio(record.id, value);
@@ -1004,317 +982,182 @@ const BulkWeightRatioApp = () => {
   };
 
   /* =====================================================
-   * SEARCH INPUT COMPONENT
-   * ===================================================== */
-
-  const renderSearchInput = (label, field, placeholder) => {
-    return (
-      <div
-        style={{
-          minWidth: 180,
-          flex: "1 1 180px",
-        }}
-      >
-        <Typography.Text
-          type="secondary"
-          style={{
-            display: "block",
-            marginBottom: 4,
-            fontSize: 12,
-          }}
-        >
-          {label}
-        </Typography.Text>
-
-        <Input
-          allowClear
-          value={searchInputFilters[field]}
-          placeholder={placeholder}
-          onChange={(event) => {
-            updateSearchField(field, event.target.value);
-          }}
-        />
-      </div>
-    );
-  };
-
-  /* =====================================================
    * RENDER
    * ===================================================== */
 
+  const hasSearch = Boolean(
+    searchInputFilters.idProject || searchInputFilters.keyword,
+  );
+
   return (
-    <div>
-      {/* =================================================
-       * MASTER DATA
-       * ================================================= */}
-
-      <Card
-        size="small"
-        title={
-          <Flex
-            justify="space-between"
-            align="center"
-            wrap="wrap"
-            gap={8}
-            style={{
-              margin: "12px 0",
-            }}
-          >
-            <Typography.Text strong>Chọn Hạng mục</Typography.Text>
-
-            <Tag color={selectedRowKeys.length > 0 ? "blue" : undefined}>
-              Đã chọn: {selectedRowKeys.length}
-            </Tag>
-          </Flex>
-        }
-        style={{
-          marginBottom: 16,
-        }}
-      >
-        {/* =================================================
-         * SEARCH AREA
-         * ================================================= */}
-
-        <Card
-          size="small"
-          type="inner"
-          title={
-            <Flex align="center" gap={8}>
-              <SearchOutlined />
-
-              <Typography.Text strong>Tìm kiếm Hạng mục</Typography.Text>
-            </Flex>
-          }
-          extra={
-            <Flex
-              justify="flex-end"
-              align="center"
-              gap={8}
-              wrap="wrap"
-              style={{
-                margin: "12px 0",
-              }}
-            >
-              <Button
-                danger
-                size="small"
-                icon={<CloseOutlined />}
-                onClick={handleClearSearch}
-                disabled={loadingMasterData}
-              >
-                Xóa bộ lọc
-              </Button>
-            </Flex>
-          }
-          style={{
-            marginBottom: 16,
-          }}
+    <Flex vertical gap={16}>
+      <section aria-label="Chọn hạng mục">
+        <Flex
+          justify="space-between"
+          align="center"
+          wrap="wrap"
+          gap={8}
+          style={{ marginBottom: 12 }}
         >
-          <Flex wrap="wrap" gap={12} align="flex-end">
-            <div style={{ minWidth: 240, flex: "1 1 240px" }}>
-              <Typography.Text
-                type="secondary"
-                style={{ display: "block", marginBottom: 4, fontSize: 12 }}
-              >
-                Dự án
-              </Typography.Text>
-              <Select
-                style={{ width: "100%" }}
-                placeholder="Chọn dự án"
-                allowClear
-                showSearch
-                filterOption={false}
-                loading={loadingProjects}
-                value={searchInputFilters.idProject || undefined}
-                options={projectOptions}
-                onSearch={setProjectSearch}
-                onChange={(value, option) => {
-                  updateSearchField("idProject", value);
-                  setSelectedProjectOption(option || null);
-                  setProjectSearch("");
-                }}
-                notFoundContent={
-                  loadingProjects ? <Spin size="small" /> : "Không có dự án"
-                }
-              />
-            </div>
+          <Typography.Text strong>1. Chọn hạng mục</Typography.Text>
+          <Typography.Text type="secondary">
+            Đã chọn {selectedRowKeys.length}
+          </Typography.Text>
+        </Flex>
 
-            {renderSearchInput("Mã hạng mục", "itemCode", "Nhập mã hạng mục")}
-
-            {renderSearchInput("Tên hạng mục", "itemName", "Nhập tên hạng mục")}
-
-            {renderSearchInput("Mã BOQ", "boqCode", "Nhập mã BOQ")}
+        <Flex wrap="wrap" gap={8} style={{ marginBottom: 12 }}>
+          <Flex flex={1} align="center" gap={8}>
+            <Select
+              aria-label="Lọc theo dự án"
+              style={{ flex: "1 1 220px", minWidth: 0, maxWidth: 300 }}
+              placeholder="Tất cả dự án"
+              allowClear
+              showSearch
+              popupMatchSelectWidth={400}
+              filterOption={false}
+              loading={loadingProjects}
+              value={searchInputFilters.idProject || undefined}
+              options={projectOptions}
+              onSearch={setProjectSearch}
+              onChange={(value, option) => {
+                updateSearchField("idProject", value);
+                setSelectedProjectOption(option || null);
+                setProjectSearch("");
+              }}
+              notFoundContent={
+                loadingProjects ? <Spin size="small" /> : "Không có dự án"
+              }
+            />
+            <Input
+              aria-label="Tìm theo mã hạng mục, tên hạng mục hoặc mã BOQ"
+              style={{ flex: "2 1 280px", minWidth: 0, maxWidth: 300 }}
+              prefix={<SearchOutlined />}
+              allowClear
+              placeholder="Tìm mã, tên hạng mục hoặc mã BOQ"
+              value={searchInputFilters.keyword}
+              onChange={(event) =>
+                updateSearchField("keyword", event.target.value)
+              }
+            />
           </Flex>
-        </Card>
-
-        {/* =================================================
-         * TABLE
-         * ================================================= */}
+          <Button type="text" onClick={handleClearSearch} disabled={!hasSearch}>
+            Xóa lọc
+          </Button>
+        </Flex>
 
         <Table
           rowKey="id"
+          bordered
           rowSelection={rowSelection}
           columns={masterDataColumns}
           dataSource={masterData}
           loading={loadingMasterData}
-          scroll={{
-            x: 1200,
-            y: 380,
-          }}
+          scroll={{ x: 900, y: 300 }}
           size="small"
-          bordered
           pagination={{
             current: page,
-
-            pageSize: pageSize,
-
+            pageSize,
             total: totalMasterData,
-
             showSizeChanger: true,
-
             pageSizeOptions: [10, 20, 50, 100],
-
-            showTotal: (total) => `Tổng ${total} Hạng mục`,
-
+            size: "small",
+            showTotal: (total) => `${total} hạng mục`,
             onChange: (newPage, newPageSize) => {
-              /**
-               * Khi chuyển page:
-               *
-               * vẫn giữ nguyên
-               * appliedSearchFilters.
-               */
-              loadMasterData(
-                newPage,
-
-                newPageSize,
-
-                appliedSearchFilters,
-              );
+              loadMasterData(newPage, newPageSize, appliedSearchFilters);
             },
           }}
           locale={{
-            emptyText: loadingMasterData ? (
-              <Spin />
-            ) : (
+            emptyText: (
               <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
                   Object.keys(appliedSearchFilters).length > 0
-                    ? "Không tìm thấy Hạng mục phù hợp"
-                    : "Không có Hạng mục"
+                    ? "Không tìm thấy hạng mục phù hợp"
+                    : "Chưa có hạng mục"
                 }
               />
             ),
           }}
         />
-      </Card>
+      </section>
 
-      {/* =================================================
-       * PROCESS TYPES
-       * ================================================= */}
-
-      <Card
-        size="small"
-        title={
-          <Flex
-            justify="space-between"
-            align="center"
-            wrap="wrap"
-            gap={8}
-            style={{
-              margin: "12px 0",
-            }}
-          >
-            <Typography.Text strong>
-              Thiết lập tỷ trọng Công đoạn thi công
-            </Typography.Text>
-
-            <Tag color={isWeightRatioValid ? "success" : "error"}>
-              Tổng: {formatNumber(totalWeightRatio)}%
-            </Tag>
-          </Flex>
-        }
-      >
-        {!isWeightRatioValid ? (
-          <Alert
-            type="error"
-            showIcon
-            message={"Tổng tỷ trọng phải bằng 100%"}
-            description={`Hiện tại tổng tỷ trọng là ${formatNumber(totalWeightRatio)}%. Vui lòng điều chỉnh lại trước khi cập nhật.`}
-            style={{
-              marginBottom: 16,
-            }}
-          />
-        ) : (
-          <Alert
-            type="success"
-            showIcon
-            message={"Tỷ trọng hợp lệ"}
-            description={
-              "Tổng tỷ trọng các Công đoạn thi công hiện tại bằng 100%."
-            }
-            style={{
-              marginBottom: 16,
-            }}
-          />
-        )}
-
+      <section aria-label="Điều chỉnh tỷ trọng">
+        <Flex
+          justify="space-between"
+          align="center"
+          wrap="wrap"
+          gap={8}
+          style={{ marginBottom: 12 }}
+        >
+          <Typography.Text strong>2. Điều chỉnh tỷ trọng</Typography.Text>
+          <Typography.Text type="secondary">Tổng cần bằng 100%</Typography.Text>
+        </Flex>
         <Table
           rowKey="id"
+          bordered
           columns={processTypeColumns}
           dataSource={processTypes}
           loading={loadingProcessTypes}
           size="small"
-          bordered
           pagination={false}
           locale={{
-            emptyText: loadingProcessTypes ? (
-              <Spin />
-            ) : (
-              <Empty description={"Không có Công đoạn thi công"} />
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Chưa có công đoạn"
+              />
             ),
           }}
         />
+      </section>
 
-        <Divider />
-
-        {/* =================================================
-         * FOOTER
-         * ================================================= */}
-
-        <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
-          <div>
-            {selectedRowKeys.length === 0 ? (
-              <Typography.Text type="warning">
-                Vui lòng chọn Hạng mục ở bảng phía trên.
-              </Typography.Text>
-            ) : (
-              <Typography.Text>
-                Sẽ áp dụng cho{" "}
-                <Typography.Text strong>
-                  {selectedRowKeys.length}
-                </Typography.Text>{" "}
-                Hạng mục.
-              </Typography.Text>
-            )}
-          </div>
-
-          <Button
-            type="primary"
-            size="large"
-            icon={<SaveOutlined />}
-            loading={submitting}
-            disabled={
-              selectedRowKeys.length === 0 ||
-              !isWeightRatioValid ||
-              processTypes.length === 0
-            }
-            onClick={handleSubmit}
+      <Flex
+        justify="space-between"
+        align="center"
+        wrap="wrap"
+        gap={12}
+        style={{
+          position: "sticky",
+          bottom: 0,
+          zIndex: 2,
+          background: "var(--colorBgContainer, #fff)",
+          borderTop: "1px solid var(--colorBorderSecondary, #f0f0f0)",
+          padding: "12px 0",
+        }}
+      >
+        <div aria-live="polite">
+          <Typography.Text
+            strong
+            type={isWeightRatioValid ? "success" : "danger"}
           >
-            Cập nhật
-          </Button>
-        </Flex>
-      </Card>
-    </div>
+            Tổng: {formatNumber(totalWeightRatio)}% / 100%
+          </Typography.Text>
+          <Typography.Text
+            type="secondary"
+            style={{ display: "block", fontSize: 12 }}
+          >
+            {!isWeightRatioValid
+              ? "Điều chỉnh tổng tỷ trọng về 100% để cập nhật."
+              : selectedRowKeys.length === 0
+                ? "Chọn hạng mục để tiếp tục."
+                : `Áp dụng cho ${selectedRowKeys.length} hạng mục đã chọn.`}
+          </Typography.Text>
+        </div>
+        <Button
+          type="primary"
+          icon={<SaveOutlined />}
+          loading={submitting}
+          disabled={
+            selectedRowKeys.length === 0 ||
+            !isWeightRatioValid ||
+            processTypes.length === 0
+          }
+          onClick={handleSubmit}
+        >
+          Cập nhật tỷ trọng
+        </Button>
+      </Flex>
+    </Flex>
   );
 };
 
