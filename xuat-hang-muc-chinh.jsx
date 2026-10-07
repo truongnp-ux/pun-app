@@ -1,7 +1,17 @@
 const { React, antd, antdIcons } = ctx.libs;
 
-const { Table, Button, Card, Space, Tag, Input, message, Flex, Typography } =
-  antd;
+const {
+  Table,
+  Button,
+  Card,
+  Space,
+  Tag,
+  Input,
+  Select,
+  message,
+  Flex,
+  Typography,
+} = antd;
 
 const { DownloadOutlined, ReloadOutlined, SearchOutlined, CloseOutlined } =
   antdIcons;
@@ -13,8 +23,9 @@ const { useState, useEffect, useRef } = React;
 // =========================================================
 
 const COLLECTION = "PUN_Master_Data_App";
+const PROJECT_COLLECTION = "PUN_Projects";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 50;
 
 const SEARCH_DELAY = 1000;
 
@@ -50,6 +61,63 @@ function MasterDataList() {
   const [exporting, setExporting] = useState(false);
 
   const [keyword, setKeyword] = useState("");
+  const [projectId, setProjectId] = useState(null);
+  const [projectSearch, setProjectSearch] = useState("");
+  const [projectOptions, setProjectOptions] = useState([]);
+  const [selectedProjectOption, setSelectedProjectOption] = useState(null);
+  const [projectLoading, setProjectLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setProjectLoading(true);
+    const search = projectSearch.trim();
+    const timer = setTimeout(
+      async () => {
+        try {
+          const response = await ctx.request({
+            url: `${PROJECT_COLLECTION}:list`,
+            method: "get",
+            params: {
+              page: 1,
+              pageSize: 200,
+              fields: ["id", "Project_definition", "Name"],
+              sort: ["Project_definition", "id"],
+              filter: JSON.stringify(
+                search
+                  ? {
+                      $or: [
+                        { Project_definition: { $includes: search } },
+                        { Name: { $includes: search } },
+                      ],
+                    }
+                  : {},
+              ),
+            },
+          });
+          if (cancelled) return;
+          const options = new Map();
+          for (const project of response?.data?.data || []) {
+            options.set(project.id, {
+              value: project.id,
+              label: [project.Project_definition, project.Name]
+                .filter(Boolean)
+                .join(" - "),
+            });
+          }
+          setProjectOptions([...options.values()]);
+        } catch (error) {
+          if (!cancelled) message.error("Không thể tải danh sách dự án.");
+        } finally {
+          if (!cancelled) setProjectLoading(false);
+        }
+      },
+      search ? SEARCH_DELAY : 0,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [projectSearch]);
 
   const [pagination, setPagination] = useState({
     current: 1,
@@ -73,7 +141,7 @@ function MasterDataList() {
   // BUILD FILTER
   // =======================================================
 
-  const buildFilter = (searchKeyword = "") => {
+  const buildFilter = (searchKeyword = "", selectedProjectId = projectId) => {
     const filter = {
       $and: [
         {
@@ -85,6 +153,10 @@ function MasterDataList() {
     };
 
     const search = String(searchKeyword || "").trim();
+
+    if (selectedProjectId != null) {
+      filter.$and.push({ idProject: { $eq: selectedProjectId } });
+    }
 
     // -----------------------------------------------------
     // SEARCH FILTER
@@ -125,13 +197,14 @@ function MasterDataList() {
     page = 1,
     pageSize = PAGE_SIZE,
     searchKeyword = "",
+    selectedProjectId = projectId,
   ) => {
     const requestId = ++requestIdRef.current;
 
     setLoading(true);
 
     try {
-      const filter = buildFilter(searchKeyword);
+      const filter = buildFilter(searchKeyword, selectedProjectId);
 
       const response = await ctx.request({
         url: `${COLLECTION}:list`,
@@ -145,11 +218,14 @@ function MasterDataList() {
 
           filter: JSON.stringify(filter),
 
+          appends: ["project"],
+
           // Sort mặc định
           sort: ["-id"],
 
           fields: [
             "id",
+            "idProject",
             "itemName",
             "itemCode",
             "boqCode",
@@ -186,6 +262,7 @@ function MasterDataList() {
         total: Number(total) || 0,
       });
     } catch (error) {
+      if (requestId !== requestIdRef.current) return;
       console.error("Load PUN_Master_Data_App error:", error);
 
       message.error(
@@ -209,6 +286,7 @@ function MasterDataList() {
 
     // Cleanup debounce khi unmount
     return () => {
+      requestIdRef.current += 1;
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
       }
@@ -322,9 +400,11 @@ function MasterDataList() {
 
           // Sort mặc định -id
           sort: ["-id"],
+          appends: ["project"],
 
           fields: [
             "id",
+            "idProject",
             "itemName",
             "itemCode",
             "boqCode",
@@ -410,13 +490,17 @@ function MasterDataList() {
 
         "Mã hạng mục": record.itemCode ?? "",
 
+        "Dự án": record.project?.Name ?? "",
+
+        "Mã dự án": record.project?.Project_definition ?? "",
+
         "Mã BOQ": record.boqCode ?? "",
 
         "Số lượng": `${formatNumber(record.quantity, 0)} ${record.unit}`,
 
-        "Số lượng đã phân bổ": `${formatNumber(record.allocatedQuantity, 0)} ${record.unit}`,
+        "Số lượng đã phân bổ": `${record.allocatedQuantity ? formatNumber(record.allocatedQuantity, 0) : 0} ${record.unit}`,
 
-        "Số lượng còn lại": `${formatNumber(record.remainingQuantity, 0)} ${record.unit}`,
+        "Số lượng còn lại": `${record.remainingQuantity ? formatNumber(record.remainingQuantity, 0) : 0} ${record.unit}`,
       }));
 
       // ---------------------------------------------------
@@ -426,6 +510,8 @@ function MasterDataList() {
       const worksheet = XLSX.utils.json_to_sheet(excelData);
 
       worksheet["!cols"] = [
+        { wch: 50 }, // Tên hạng mục
+        { wch: 25 }, // Mã hạng mục
         {
           wch: 50,
         },
@@ -494,10 +580,32 @@ function MasterDataList() {
       width: 220,
 
       render: (value, record) => (
-        <Typography.Text>
-          {value}
-          {`(${record.itemCode})`}
-        </Typography.Text>
+        <Flex
+          vertical
+          style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+        >
+          <Typography.Text>{value}</Typography.Text>
+          <Typography.Text type="secondary">
+            CODE: {record.itemCode}
+          </Typography.Text>
+        </Flex>
+      ),
+    },
+
+    {
+      title: "Dự án",
+      key: "project",
+      width: 240,
+      render: (_, record) => (
+        <Flex
+          vertical
+          style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+        >
+          <Typography.Text>{record.project?.Name || "-"}</Typography.Text>
+          <Typography.Text type="secondary">
+            CODE: {record.project?.Project_definition || "-"}
+          </Typography.Text>
+        </Flex>
       ),
     },
 
@@ -581,23 +689,55 @@ function MasterDataList() {
 
       <Flex
         justify="space-between"
+        wrap="wrap"
         gap={20}
         align="center"
         style={{
           marginBottom: 12,
         }}
       >
-        <Input
-          allowClear
-          style={{
-            width: 500,
-          }}
-          placeholder="Tìm tên hạng mục, mã hạng mục, mã BOQ..."
-          prefix={<SearchOutlined />}
-          value={keyword}
-          onChange={handleSearchChange}
-          onClear={handleClearSearch}
-        />
+        <Flex gap={8} align="center">
+          <Select
+            aria-label="Lọc theo dự án"
+            allowClear
+            showSearch
+            filterOption={false}
+            placeholder="Tất cả dự án"
+            style={{ width: 300, maxWidth: "100%" }}
+            popupMatchSelectWidth={400}
+            value={projectId ?? undefined}
+            loading={projectLoading}
+            options={
+              selectedProjectOption &&
+              !projectOptions.some(
+                (option) => option.value === selectedProjectOption.value,
+              )
+                ? [selectedProjectOption, ...projectOptions]
+                : projectOptions
+            }
+            onSearch={setProjectSearch}
+            onChange={(value, option) => {
+              clearTimeout(searchTimeoutRef.current);
+              const nextProjectId = value ?? null;
+              setProjectId(nextProjectId);
+              setSelectedProjectOption(option || null);
+              setProjectSearch("");
+              loadData(1, PAGE_SIZE, keyword, nextProjectId);
+            }}
+          />
+          <Input
+            allowClear
+            style={{
+              width: 300,
+              maxWidth: "100%",
+            }}
+            placeholder="Tìm tên hạng mục, mã hạng mục, mã BOQ..."
+            prefix={<SearchOutlined />}
+            value={keyword}
+            onChange={handleSearchChange}
+            onClear={handleClearSearch}
+          />
+        </Flex>
 
         <Flex gap={8} align="center">
           <Tag color="blue">Đã chọn: {selectedRowKeys.length}</Tag>
@@ -611,21 +751,7 @@ function MasterDataList() {
             }}
             loading={loading}
           >
-            Bỏ chọn tất cả
-          </Button>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => {
-              // Hủy debounce search
-              if (searchTimeoutRef.current) {
-                clearTimeout(searchTimeoutRef.current);
-              }
-
-              loadData(1, PAGE_SIZE, keyword);
-            }}
-            loading={loading}
-          >
-            Tải lại
+            Bỏ chọn
           </Button>
         </Flex>
       </Flex>
@@ -656,7 +782,8 @@ function MasterDataList() {
         }}
         onChange={handleTableChange}
         scroll={{
-          x: 800,
+          x: 900,
+          y: 600,
         }}
       />
     </Card>
