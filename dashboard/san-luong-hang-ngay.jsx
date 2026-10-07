@@ -56,6 +56,8 @@ const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_Construction_Declaration';
 const NON_BOQ_DECLARATION_COLLECTION = 'PUN_Construction_Declaration_Non_BOQ';
 const CONSTRUCTION_CODE_COLLECTION = 'PUN_Construction_Codes';
 
+const PAYROLL_PERIOD_COLLECTION = 'PUN_Payroll_Periods';
+
 const PAGE_SIZE = 200;
 const SEARCH_DEBOUNCE = 500;
 
@@ -73,6 +75,38 @@ const getDefaultDateRange = () => {
     return [monday.startOf('day'), sunday.endOf('day')];
 };
 
+const getPeriodRange = (period) => {
+    if (!period?.startDate || !period?.endDate) return null;
+    const start = dayjs(period.startDate).startOf('day');
+    const end = dayjs(period.endDate).endOf('day');
+    return start.isValid() && end.isValid() && !start.isAfter(end) ? [start, end] : null;
+};
+
+const getDefaultPayrollPeriod = (periods, today = dayjs()) => {
+    const todayStr = today.format('YYYY-MM-DD');
+    const currentMonthStr = today.format('YYYY-MM');
+
+    let defaultPeriod = periods.find(period => {
+        if (!period.startDate || !period.endDate) return false;
+        const start = dayjs(period.startDate).format('YYYY-MM-DD');
+        const end = dayjs(period.endDate).format('YYYY-MM-DD');
+        return todayStr >= start && todayStr <= end;
+    });
+
+    if (!defaultPeriod) {
+        defaultPeriod = periods.find(period =>
+            period.startDate &&
+            dayjs(period.startDate).format('YYYY-MM') === currentMonthStr,
+        );
+    }
+
+    if (!defaultPeriod && periods.length > 0) {
+        defaultPeriod = periods[0];
+    }
+
+    return defaultPeriod;
+};
+
 const formatCurrency = (value) => {
     if (value === null || value === undefined || value === '') {
         return '0đ';
@@ -86,6 +120,46 @@ const formatCurrency = (value) => {
 
 const getResponseData = (response) => {
     return response?.data?.data || [];
+};
+
+// hasNext is authoritative when supplied; totalPage supports the other API shape.
+const hasNextPage = (meta, requestedPage) => {
+  if (typeof meta?.hasNext === "boolean") return meta.hasNext;
+  const totalPage = Number(meta?.totalPage);
+  const page = Number(meta?.page ?? requestedPage);
+  return (
+    Number.isFinite(totalPage) && Number.isFinite(page) && page < totalPage
+  );
+};
+
+// Select options only need the first page, including keyword searches.
+const fetchFirstPage = async (options, isCurrent = () => true) => {
+  if (!isCurrent()) return [];
+  const response = await ctx.request({
+    ...options,
+    params: { ...options.params, page: 1, pageSize: PAGE_SIZE },
+  });
+  return isCurrent() ? getResponseData(response) : [];
+};
+
+const fetchAllPages = async (options, isCurrent = () => true) => {
+  const records = [];
+  let page = 1;
+
+  while (isCurrent()) {
+    const response = await ctx.request({
+      ...options,
+      params: { ...options.params, page, pageSize: PAGE_SIZE },
+    });
+    if (!isCurrent()) return [];
+
+    const rows = getResponseData(response);
+    for (const row of rows) records.push(row);
+    if (!hasNextPage(response?.data?.meta, page)) break;
+    page += 1;
+  }
+
+  return records;
 };
 
 const normalizeId = (val) => {
@@ -115,6 +189,8 @@ const App = () => {
     const [form] = Form.useForm();
 
     const [projects, setProjects] = useState([]);
+    const [payrollPeriods, setPayrollPeriods] = useState([]);
+    const [periodLoading, setPeriodLoading] = useState(false);
     const [constructionCodes, setConstructionCodes] = useState([]);
     const [projectLoading, setProjectLoading] = useState(false);
     const [dataLoading, setDataLoading] = useState(false);
@@ -128,9 +204,13 @@ const App = () => {
 
     const projectSearchTimerRef = useRef(null);
     const fetchRequestRef = useRef(0);
+    const projectRequestRef = useRef(0);
+    const mountedRef = useRef(true);
+    const periodSelectionChangedRef = useRef(false);
 
     // Load Projects
     const loadProjects = useCallback(async (keyword = '') => {
+        const requestId = ++projectRequestRef.current;
         try {
             setProjectLoading(true);
             const search = String(keyword || '').trim();
@@ -143,44 +223,41 @@ const App = () => {
                 ];
             }
 
-            const response = await ctx.request({
+            const response = await fetchFirstPage({
                 url: `${PROJECT_COLLECTION}:list`,
                 method: 'get',
                 params: {
-                    page: 1,
-                    pageSize: PAGE_SIZE,
                     sort: ['-id'],
                     fields: ['id', 'Project_definition', 'Name'],
                     filter: JSON.stringify(filter),
                 },
-            });
+            }, () => requestId === projectRequestRef.current);
 
-            setProjects(getResponseData(response));
+            if (requestId !== projectRequestRef.current) return;
+            setProjects(response);
         } catch (error) {
             console.error('Load projects error:', error);
-            message.error('Không thể tải danh sách dự án.');
+            if (requestId === projectRequestRef.current) message.error('Không thể tải danh sách dự án.');
         } finally {
-            setProjectLoading(false);
+            if (requestId === projectRequestRef.current) setProjectLoading(false);
         }
     }, []);
 
     // Load Construction Codes
     const loadConstructionCodes = useCallback(async () => {
         try {
-            const response = await ctx.request({
+            const response = await fetchAllPages({
                 url: `${CONSTRUCTION_CODE_COLLECTION}:list`,
                 method: 'get',
                 params: {
-                    page: 1,
-                    pageSize: 1000,
-                    sort: ['code'],
+                    sort: ['code', 'id'],
                     fields: ['id', 'code'],
                 },
-            });
-            setConstructionCodes(getResponseData(response));
+            }, () => mountedRef.current);
+            if (mountedRef.current) setConstructionCodes(response);
         } catch (error) {
             console.error('Load construction codes error:', error);
-            setConstructionCodes([]);
+            if (mountedRef.current) setConstructionCodes([]);
         }
     }, []);
 
@@ -227,12 +304,10 @@ const App = () => {
             }
 
             const [boqRes, nonBoqRes] = await Promise.all([
-                ctx.request({
+                fetchAllPages({
                     url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
                     method: 'get',
                     params: {
-                        page: 1,
-                        pageSize: 50000,
                         sort: ['declarationDate', '-id'],
                         fields: ['id', 'declarationDate', 'productionAmount', 'createdAt'],
                         appends: [
@@ -248,25 +323,23 @@ const App = () => {
                         ],
                         filter: JSON.stringify({ $and: boqConditions }),
                     },
-                }),
-                ctx.request({
+                }, () => requestId === fetchRequestRef.current),
+                fetchAllPages({
                     url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
                     method: 'get',
                     params: {
-                        page: 1,
-                        pageSize: 50000,
                         sort: ['declarationDate', '-id'],
                         fields: ['id', 'idProject', 'idConstructionCode', 'declarationDate', 'createdAt', 'quantity', 'unit', 'itemName'],
                         appends: ['employeeWorkers', 'area', 'constructionCode', 'project'],
                         filter: JSON.stringify({ $and: nonBoqConditions }),
                     },
-                }),
+                }, () => requestId === fetchRequestRef.current),
             ]);
 
             if (requestId !== fetchRequestRef.current) return;
 
-            setBoqDeclarations(getResponseData(boqRes));
-            setNonBoqDeclarations(getResponseData(nonBoqRes));
+            setBoqDeclarations(boqRes);
+            setNonBoqDeclarations(nonBoqRes);
         } catch (error) {
             console.error('Load declarations error:', error);
             if (requestId === fetchRequestRef.current) {
@@ -281,18 +354,76 @@ const App = () => {
         }
     }, []);
 
+    const loadPayrollPeriods = useCallback(async () => {
+        try {
+            setPeriodLoading(true);
+            const periods = await fetchFirstPage({
+                url: `${PAYROLL_PERIOD_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                    sort: ['-startDate', '-id'],
+                    fields: ['id', 'name', 'startDate', 'endDate', 'status'],
+                },
+            }, () => mountedRef.current);
+            if (mountedRef.current) setPayrollPeriods(periods);
+            return periods;
+        } catch (error) {
+            console.error('Load payroll periods error:', error);
+            if (mountedRef.current) message.error('Không thể tải danh sách kỳ lương.');
+            return [];
+        } finally {
+            if (mountedRef.current) setPeriodLoading(false);
+        }
+    }, []);
+
+    const selectedPeriodId = Form.useWatch('payrollPeriodId', form);
+    const selectedPeriod = useMemo(() => payrollPeriods.find(
+        period => String(period.id) === String(selectedPeriodId),
+    ), [payrollPeriods, selectedPeriodId]);
+
+    const periodRange = getPeriodRange(selectedPeriod);
+    const disabledDate = (date) => Boolean(date && periodRange && (
+        date.isBefore(periodRange[0], 'day') || date.isAfter(periodRange[1], 'day')
+    ));
+    const periodOptions = useMemo(() => payrollPeriods.map(period => ({
+        value: period.id,
+        label: period.name,
+        disabled: !getPeriodRange(period),
+    })), [payrollPeriods]);
+
     // Initial Load
     useEffect(() => {
+        mountedRef.current = true;
+        periodSelectionChangedRef.current = false;
         const defaultRange = getDefaultDateRange();
         form.setFieldsValue({
             projectId: null,
+            payrollPeriodId: null,
             dateRange: defaultRange,
         });
 
         loadProjects();
         loadConstructionCodes();
-        loadData({ projectId: null, dateRange: defaultRange });
-    }, [form, loadProjects, loadConstructionCodes, loadData]);
+        let cancelled = false;
+        loadPayrollPeriods().then(periods => {
+            if (cancelled || periodSelectionChangedRef.current) return;
+            const period = getDefaultPayrollPeriod(periods);
+            const values = {
+                ...form.getFieldsValue(),
+                payrollPeriodId: period?.id ?? null,
+                dateRange: getPeriodRange(period) || defaultRange,
+            };
+            form.setFieldsValue(values);
+            loadData(values);
+        });
+        return () => {
+            cancelled = true;
+            mountedRef.current = false;
+            fetchRequestRef.current += 1;
+            projectRequestRef.current += 1;
+            clearTimeout(projectSearchTimerRef.current);
+        };
+    }, [form, loadProjects, loadConstructionCodes, loadPayrollPeriods, loadData]);
 
     const handleProjectSearch = (value) => {
         if (projectSearchTimerRef.current) {
@@ -303,15 +434,28 @@ const App = () => {
         }, SEARCH_DEBOUNCE);
     };
 
-    const handleValuesChange = (_, allValues) => {
+    const handleValuesChange = (changedValues, allValues) => {
+        if ('payrollPeriodId' in changedValues || 'dateRange' in changedValues) {
+            periodSelectionChangedRef.current = true;
+        }
+        if ('payrollPeriodId' in changedValues) {
+            const period = payrollPeriods.find(p => String(p.id) === String(allValues.payrollPeriodId));
+            const range = getPeriodRange(period);
+            // Clearing the period unlocks the calendar and preserves the chosen dates.
+            if (!range) return;
+            form.setFieldsValue({ dateRange: range });
+            loadData({ ...allValues, dateRange: range });
+            return;
+        }
         loadData(allValues);
     };
 
     const handleReset = () => {
-        const defaultRange = getDefaultDateRange();
+        const period = getDefaultPayrollPeriod(payrollPeriods);
         const resetValues = {
             projectId: null,
-            dateRange: defaultRange,
+            payrollPeriodId: period?.id ?? null,
+            dateRange: getPeriodRange(period) || getDefaultDateRange(),
         };
         form.setFieldsValue(resetValues);
         loadData(resetValues);
@@ -456,6 +600,21 @@ const App = () => {
                     onValuesChange={handleValuesChange}
                 >
                     <Flex gap={16} wrap align="center" style={{ width: '100%' }}>
+                        <Form.Item
+                            name="payrollPeriodId"
+                            label="Kỳ lương"
+                            style={{ flex: 1, maxWidth: 300, marginBottom: 0 }}
+                        >
+                            <Select
+                                allowClear
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Chọn kỳ lương"
+                                loading={periodLoading}
+                                options={periodOptions}
+                                notFoundContent={periodLoading ? <Spin size="small" /> : null}
+                            />
+                        </Form.Item>
                         {/* KHOẢNG THỜI GIAN */}
                         <Form.Item
                             name="dateRange"
@@ -466,18 +625,7 @@ const App = () => {
                                 format="DD/MM/YYYY"
                                 style={{ width: '100%' }}
                                 allowClear={false}
-                                ranges={{
-                                    'Hôm nay': [dayjs(), dayjs()],
-                                    'Tuần này': [dayjs().startOf('week'), dayjs().endOf('week')],
-                                    'Tuần trước': [dayjs().startOf('week').subtract(1, 'week'), dayjs().endOf('week').subtract(1, 'week')],
-                                    'Tháng này': [dayjs().startOf('month'), dayjs().endOf('month')],
-                                    'Tháng trước': [dayjs().startOf('month').subtract(1, 'month'), dayjs().endOf('month').subtract(1, 'month')],
-                                    'Quý 1': [dayjs().startOf('quarter'), dayjs().endOf('quarter')],
-                                    'Quý 2': [dayjs().startOf('quarter').add(1, 'quarter'), dayjs().endOf('quarter').add(1, 'quarter')],
-                                    'Quý 3': [dayjs().startOf('quarter').add(2, 'quarter'), dayjs().endOf('quarter').add(2, 'quarter')],
-                                    'Quý 4': [dayjs().startOf('quarter').add(3, 'quarter'), dayjs().endOf('quarter').add(3, 'quarter')],
-                                    'Năm nay': [dayjs().startOf('year'), dayjs().endOf('year')],
-                                }}
+                                disabledDate={disabledDate}
                             />
                         </Form.Item>
                         {/* DỰ ÁN */}
