@@ -1,7 +1,7 @@
 const { React, antd, antdIcons } = ctx.libs;
 const { useState, useEffect, useRef } = React;
 const { Button, Form, Popover, Select, message } = antd;
-const { EditOutlined } = antdIcons;
+const { EditOutlined, ReloadOutlined, SaveOutlined } = antdIcons;
 
 const MASTER_DATA_COLLECTION = "PUN_Master_Data_App";
 const MATERIAL_DATA_COLLECTION = "MD_Material_SAP";
@@ -15,6 +15,7 @@ function JsColumn() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [selectedGroup, setSelectedGroup] = useState(undefined);
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -111,7 +112,7 @@ function JsColumn() {
     };
   }, [open, search]);
 
-  const handleSelect = async (idProdGroup) => {
+  const saveProductGroup = async (idProdGroup) => {
     if (savingRef.current || record?.parentId !== null || record?.id == null)
       return;
     savingRef.current = true;
@@ -158,10 +159,20 @@ function JsColumn() {
           onOpenChange={(nextOpen) => {
             if (!saving) {
               setSearch("");
+              if (nextOpen) {
+                setSelectedGroup(
+                  record?.idProdGroup != null
+                    ? {
+                        value: record.idProdGroup,
+                        label: productGroup?.name ?? record.idProdGroup,
+                      }
+                    : undefined,
+                );
+              }
               setOpen(nextOpen);
             }
           }}
-          title="Chỉnh sửa nhóm sản phẩm"
+          title="Cập nhật nhóm sản phẩm"
           content={
             <div onClick={(event) => event.stopPropagation()}>
               <Form layout="vertical" style={{ width: 280 }}>
@@ -174,23 +185,43 @@ function JsColumn() {
                     placeholder="Chọn nhóm sản phẩm"
                     style={{ width: "100%" }}
                     labelInValue
-                    value={
-                      record?.idProdGroup != null
-                        ? {
-                            value: record.idProdGroup,
-                            label: productGroup?.name ?? record.idProdGroup,
-                          }
-                        : undefined
-                    }
+                    value={selectedGroup}
                     options={options}
                     loading={loading || saving}
                     disabled={saving}
                     notFoundContent={
                       loading ? "Đang tải..." : "Không tìm thấy nhóm sản phẩm"
                     }
-                    onChange={(option) => handleSelect(option.value)}
+                    onChange={setSelectedGroup}
                   />
                 </Form.Item>
+                {hasProductGroup && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      gap: 8,
+                      marginTop: 12,
+                    }}
+                  >
+                    <Button
+                      disabled={saving}
+                      icon={<ReloadOutlined />}
+                      onClick={() => saveProductGroup(null)}
+                    >
+                      Đặt lại nhóm mặc định
+                    </Button>
+                    <Button
+                      type="primary"
+                      loading={saving}
+                      icon={<SaveOutlined />}
+                      disabled={saving || selectedGroup?.value == null}
+                      onClick={() => saveProductGroup(selectedGroup.value)}
+                    >
+                      Lưu
+                    </Button>
+                  </div>
+                )}
               </Form>
             </div>
           }
