@@ -49,8 +49,6 @@ const EMPLOYEE_PROJECT_COLLECTION = "PUN_Employee_MDProjects";
 
 const EXECUTION_PLANS_COLLECTION = "PUN_Execution_Plans";
 
-const CONSTRUCTION_DECLARATION_COLLECTION = "PUN_Construction_Declaration";
-
 const PROCESS_TYPE_COLLECTION = "PUN_Process_Types";
 
 const PAGE_SIZE = 200;
@@ -109,6 +107,46 @@ const getResponseData = (response) => {
   return response?.data?.data || [];
 };
 
+// hasNext is authoritative when supplied; totalPage supports the other API shape.
+const hasNextPage = (meta, requestedPage) => {
+  if (typeof meta?.hasNext === "boolean") return meta.hasNext;
+  const totalPage = Number(meta?.totalPage);
+  const page = Number(meta?.page ?? requestedPage);
+  return (
+    Number.isFinite(totalPage) && Number.isFinite(page) && page < totalPage
+  );
+};
+
+// Select options only need the first page, including keyword searches.
+const fetchFirstPage = async (options, isCurrent = () => true) => {
+  if (!isCurrent()) return [];
+  const response = await ctx.request({
+    ...options,
+    params: { ...options.params, page: 1, pageSize: PAGE_SIZE },
+  });
+  return isCurrent() ? getResponseData(response) : [];
+};
+
+const fetchAllPages = async (options, isCurrent = () => true) => {
+  const records = [];
+  let page = 1;
+
+  while (isCurrent()) {
+    const response = await ctx.request({
+      ...options,
+      params: { ...options.params, page, pageSize: PAGE_SIZE },
+    });
+    if (!isCurrent()) return [];
+
+    const rows = getResponseData(response);
+    for (const row of rows) records.push(row);
+    if (!hasNextPage(response?.data?.meta, page)) break;
+    page += 1;
+  }
+
+  return records;
+};
+
 const normalizeId = (value) => {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "object") {
@@ -143,9 +181,6 @@ const App = () => {
   const [yesterdayExecutionPlans, setYesterdayExecutionPlans] = useState([]);
   const [weekExecutionPlans, setWeekExecutionPlans] = useState([]);
 
-  const [todayDeclarations, setTodayDeclarations] = useState([]);
-  const [yesterdayDeclarations, setYesterdayDeclarations] = useState([]);
-
   // =======================================================
   // LOADING
   // =======================================================
@@ -174,6 +209,7 @@ const App = () => {
   const masterDataRequestRef = useRef(0);
   const employeeRequestRef = useRef(0);
   const planRequestRef = useRef(0);
+  const planOptionsRef = useRef(null);
 
   // =======================================================
   // HELPER
@@ -185,169 +221,114 @@ const App = () => {
   };
 
   // =======================================================
-  // FETCH EXECUTION PLANS FOR A SPECIFIC DATE (filtered by startDate)
+  // FETCH EXECUTION PLANS FOR MULTIPLE DATES (filtered by startDate)
   // =======================================================
 
-  const fetchPlansForDate = useCallback(async (dateStr, filterValues = {}) => {
-    const { projectId, areaId, masterDataId } = filterValues;
-
-    const conditions = [
-      {
-        startDate: {
-          $dateOn: dateStr,
-        },
-      },
-    ];
-
-    if (projectId) {
-      conditions.push({
-        idProject: {
-          $eq: Number(projectId),
-        },
-      });
-    }
-
-    if (areaId) {
-      conditions.push({
-        idArea: {
-          $eq: Number(areaId),
-        },
-      });
-    }
-
-    if (masterDataId) {
-      conditions.push({
-        $or: [
-          {
-            idBoqAreaMapping: {
-              $eq: Number(masterDataId),
-            },
-          },
-          {
-            "executionPlanItems.idMasterDataApp": {
-              $eq: Number(masterDataId),
-            },
-          },
-        ],
-      });
-    }
-
-    if (masterDataId) {
-      conditions.push({
-        "executionPlanItems.idMasterDataApp": {
-          $eq: Number(masterDataId),
-        },
-      });
-    }
-
-    const filter = { $and: conditions };
-
-    const response = await ctx.request({
-      url: `${EXECUTION_PLANS_COLLECTION}:list`,
-      method: "get",
-      params: {
-        page: 1,
-        pageSize: 10000,
-        sort: ["-id"],
-        fields: [
-          "id",
-          "idProject",
-          "idBoqAreaMapping",
-          "idArea",
-          "startDate",
-          "endDate",
-          "status",
-        ],
-        appends: [
-          "project",
-          "area",
-          "executionPlanItems",
-          "executionPlanItems.masterDataApp",
-          "executionPlanItems.masterDataApp.processType",
-          "executionPlanItems.executionPlanParticipants",
-          "executionPlanItems.executionPlanParticipants.employee",
-          "executionPlanItems.executionPlanParticipants.employee.skillLevel",
-          "planAssignees",
-          "planAssignees.employee",
-          "planAssignees.employee.skillLevel",
-          "boqAreaMapping",
-          "boqAreaMapping.masterDataApp",
-          "boqAreaMapping.masterDataApp.processType",
-        ],
-        filter: JSON.stringify(filter),
-      },
-    });
-
-    return getResponseData(response);
-  }, []);
-
-  // =======================================================
-  // FETCH CONSTRUCTION DECLARATIONS FOR A SPECIFIC DATE (filtered by declarationDate)
-  // =======================================================
-
-  const fetchDeclarationsForDate = useCallback(
-    async (dateStr, masterDataAppIds = [], filterValues = {}) => {
+  const fetchPlansForDates = useCallback(
+    async (dateStrings, filterValues = {}, isCurrent = () => true) => {
       const { projectId, areaId, masterDataId } = filterValues;
 
       const conditions = [
         {
-          parentId: { $notEmpty: true },
-          declarationDate: {
-            $eq: dateStr,
-          },
+          $or: dateStrings.map((dateStr) => ({
+            startDate: { $dateOn: dateStr },
+          })),
         },
       ];
 
-      if (masterDataId) {
+      if (projectId) {
         conditions.push({
-          idMasterDataApp: {
-            $eq: Number(masterDataId),
-          },
-        });
-      } else if (masterDataAppIds && masterDataAppIds.length > 0) {
-        conditions.push({
-          idMasterDataApp: {
-            $in: masterDataAppIds,
+          idProject: {
+            $eq: Number(projectId),
           },
         });
       }
 
-      if (projectId) {
+      if (areaId) {
         conditions.push({
-          "masterDataApp.idProject": { $eq: Number(projectId) },
+          idArea: {
+            $eq: Number(areaId),
+          },
         });
       }
-      if (areaId) {
-        conditions.push({ "boqAreaMapping.idArea": { $eq: Number(areaId) } });
+
+      if (masterDataId) {
+        conditions.push({
+          $or: [
+            {
+              idBoqAreaMapping: {
+                $eq: Number(masterDataId),
+              },
+            },
+            {
+              "executionPlanItems.idMasterDataApp": {
+                $eq: Number(masterDataId),
+              },
+            },
+          ],
+        });
+      }
+
+      if (masterDataId) {
+        conditions.push({
+          "executionPlanItems.idMasterDataApp": {
+            $eq: Number(masterDataId),
+          },
+        });
       }
 
       const filter = { $and: conditions };
 
-      const response = await ctx.request({
-        url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: 10000,
-          sort: ["-id"],
-          fields: ["id", "idMasterDataApp", "declarationDate", "createdAt"],
-          appends: ["employeeWorkers", "masterDataApp", "boqAreaMapping"],
-          filter: JSON.stringify(filter),
+      const response = await fetchAllPages(
+        {
+          url: `${EXECUTION_PLANS_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["-id"],
+            fields: [
+              "id",
+              "idProject",
+              "idBoqAreaMapping",
+              "idArea",
+              "startDate",
+              "endDate",
+              "status",
+            ],
+            appends: [
+              "project",
+              "area",
+              "executionPlanItems",
+              "executionPlanItems.masterDataApp",
+              "executionPlanItems.masterDataApp.processType",
+              "executionPlanItems.executionPlanParticipants",
+              "executionPlanItems.executionPlanParticipants.employee",
+              "executionPlanItems.executionPlanParticipants.employee.skillLevel",
+              "planAssignees",
+              "planAssignees.employee",
+              "planAssignees.employee.skillLevel",
+              "boqAreaMapping",
+              "boqAreaMapping.masterDataApp",
+              "boqAreaMapping.masterDataApp.processType",
+            ],
+            filter: JSON.stringify(filter),
+          },
         },
-      });
+        isCurrent,
+      );
 
-      return getResponseData(response);
+      return response;
     },
     [],
   );
 
   // =======================================================
-  // LOAD DASHBOARD DATA (Parallel fetch for 7 days of week and yesterday)
+  // LOAD DASHBOARD DATA (One paginated query for the 7-day window)
   // =======================================================
 
   const loadExecutionPlans = useCallback(
     async (filterValues = {}) => {
       const requestId = ++planRequestRef.current;
+      const isCurrent = () => requestId === planRequestRef.current;
 
       try {
         setCardsLoading(true);
@@ -355,24 +336,30 @@ const App = () => {
         const currentPlanDate =
           filterValues.planDate || form.getFieldValue("planDate") || dayjs();
         const selectedDate = dayjs(currentPlanDate);
-        const selectedDateStr = selectedDate.format("YYYY-MM-DD");
-        const yesterdayDateStr = selectedDate
-          .subtract(1, "day")
-          .format("YYYY-MM-DD");
 
-        // 1. Parallel fetch for 7 days around selected date (-3 to +3)
+        // Fetch all 7 dates together, then group in one pass (-3 to +3).
         const weekDatesList = [];
         for (let i = -3; i <= 3; i++) {
           weekDatesList.push(selectedDate.add(i, "day").format("YYYY-MM-DD"));
         }
 
-        const weekPlansList = await Promise.all(
-          weekDatesList.map((dateStr) =>
-            fetchPlansForDate(dateStr, filterValues),
-          ),
+        const weekPlans = await fetchPlansForDates(
+          weekDatesList,
+          filterValues,
+          isCurrent,
         );
 
         if (requestId !== planRequestRef.current) return;
+
+        const plansByDate = new Map(weekDatesList.map((date) => [date, []]));
+        for (const plan of weekPlans) {
+          if (!plan.startDate) continue;
+          const dateStr = dayjs(plan.startDate).format("YYYY-MM-DD");
+          plansByDate.get(dateStr)?.push(plan);
+        }
+        const weekPlansList = weekDatesList.map((date) =>
+          plansByDate.get(date),
+        );
 
         const todayPlans = weekPlansList[3] || [];
         const yesterdayPlans = weekPlansList[2] || [];
@@ -380,58 +367,12 @@ const App = () => {
         setTodayExecutionPlans(todayPlans);
         setYesterdayExecutionPlans(yesterdayPlans);
         setWeekExecutionPlans(weekPlansList);
-
-        // 2. Extract masterDataAppIds for declarations
-        const todayMasterDataAppIds = [
-          ...new Set(
-            todayPlans.flatMap((p) =>
-              (p.executionPlanItems || [])
-                .map((item) =>
-                  normalizeId(item.idMasterDataApp || item.masterDataApp?.id),
-                )
-                .filter(Boolean),
-            ),
-          ),
-        ];
-
-        const yesterdayMasterDataAppIds = [
-          ...new Set(
-            yesterdayPlans.flatMap((p) =>
-              (p.executionPlanItems || [])
-                .map((item) =>
-                  normalizeId(item.idMasterDataApp || item.masterDataApp?.id),
-                )
-                .filter(Boolean),
-            ),
-          ),
-        ];
-
-        // 3. Parallel fetch for today and yesterday declarations (filtered by declarationDate)
-        const [todayDecls, yesterdayDecls] = await Promise.all([
-          fetchDeclarationsForDate(
-            selectedDateStr,
-            todayMasterDataAppIds,
-            filterValues,
-          ),
-          fetchDeclarationsForDate(
-            yesterdayDateStr,
-            yesterdayMasterDataAppIds,
-            filterValues,
-          ),
-        ]);
-
-        if (requestId !== planRequestRef.current) return;
-
-        setTodayDeclarations(todayDecls);
-        setYesterdayDeclarations(yesterdayDecls);
       } catch (error) {
         console.error("Load dashboard execution plans error:", error);
         if (requestId === planRequestRef.current) {
           setTodayExecutionPlans([]);
           setYesterdayExecutionPlans([]);
           setWeekExecutionPlans([]);
-          setTodayDeclarations([]);
-          setYesterdayDeclarations([]);
         }
       } finally {
         if (requestId === planRequestRef.current) {
@@ -439,7 +380,7 @@ const App = () => {
         }
       }
     },
-    [form, fetchPlansForDate, fetchDeclarationsForDate],
+    [form, fetchPlansForDates],
   );
 
   // =======================================================
@@ -448,12 +389,10 @@ const App = () => {
 
   const loadProcessTypes = useCallback(async () => {
     try {
-      const response = await ctx.request({
+      const response = await fetchAllPages({
         url: `${PROCESS_TYPE_COLLECTION}:list`,
         method: "get",
         params: {
-          page: 1,
-          pageSize: 1000,
           sort: ["id"],
           fields: ["id", "name", "code", "type"],
           filter: JSON.stringify({
@@ -461,59 +400,117 @@ const App = () => {
           }),
         },
       });
-      setProcessTypes(getResponseData(response));
+      setProcessTypes(response);
     } catch (error) {
       console.error("Load process types error:", error);
       setProcessTypes([]);
     }
   }, []);
 
+  // Share the ID lookup between Select loaders; never restrict it by a selected item.
+  const getPlanOptionIds = useCallback(() => {
+    const date = dayjs(form.getFieldValue("planDate") || dayjs()).format(
+      "YYYY-MM-DD",
+    );
+    if (planOptionsRef.current?.date === date)
+      return planOptionsRef.current.promise;
+
+    const entry = { date, promise: null };
+    planOptionsRef.current = entry;
+    entry.promise = fetchAllPages(
+      {
+        url: `${EXECUTION_PLANS_COLLECTION}:list`,
+        method: "get",
+        params: {
+          sort: ["id"],
+          fields: ["id", "idProject"],
+          appends: ["executionPlanItems.masterDataApp"],
+          filter: JSON.stringify({ startDate: { $dateOn: date } }),
+        },
+      },
+      () => planOptionsRef.current === entry,
+    )
+      .then((plans) => {
+        const projectIds = new Set();
+        const masterDataIds = new Set();
+        for (const plan of plans) {
+          const projectId = normalizeId(plan.idProject);
+          if (Number.isFinite(projectId)) projectIds.add(projectId);
+          for (const item of plan.executionPlanItems || []) {
+            const id = normalizeId(
+              item.idMasterDataApp || item.masterDataApp?.id,
+            );
+            if (Number.isFinite(id)) masterDataIds.add(id);
+          }
+        }
+        return {
+          projectIds: [...projectIds],
+          masterDataIds: [...masterDataIds],
+        };
+      })
+      .catch((error) => {
+        if (planOptionsRef.current === entry) planOptionsRef.current = null;
+        throw error;
+      });
+    return entry.promise;
+  }, [form]);
+
   // =======================================================
   // LOAD PROJECTS
   // =======================================================
 
-  const loadProjects = useCallback(async (keyword = "") => {
-    const requestId = ++projectRequestRef.current;
+  const loadProjects = useCallback(
+    async (keyword = "") => {
+      const requestId = ++projectRequestRef.current;
 
-    try {
-      setProjectLoading(true);
+      try {
+        setProjectLoading(true);
 
-      const search = String(keyword || "").trim();
-      const filter = {};
+        const search = String(keyword || "").trim();
+        const { projectIds } = await getPlanOptionIds();
+        if (requestId !== projectRequestRef.current) return;
+        if (!projectIds.length) {
+          setProjects([]);
+          return;
+        }
+        const filter = { id: { $in: projectIds } };
 
-      if (search) {
-        filter.$or = [
-          { Project_definition: { $includes: search } },
-          { Name: { $includes: search } },
-        ];
+        if (search) {
+          filter.$or = [
+            { Project_definition: { $includes: search } },
+            { Name: { $includes: search } },
+          ];
+        }
+
+        const response = await fetchFirstPage(
+          {
+            url: `${PROJECT_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["-id"],
+              fields: ["id", "Project_definition", "Name"],
+              filter: JSON.stringify(filter),
+            },
+          },
+          () => requestId === projectRequestRef.current,
+        );
+
+        if (requestId !== projectRequestRef.current) return;
+        setProjects(response);
+      } catch (error) {
+        console.error("Load projects error:", error);
+        if (requestId === projectRequestRef.current) {
+          message.error("Không thể tải danh sách dự án.");
+          setProjects([]);
+        }
+      } finally {
+        if (requestId === projectRequestRef.current) {
+          setProjectLoading(false);
+        }
       }
-
-      const response = await ctx.request({
-        url: `${PROJECT_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
-          sort: ["-id"],
-          fields: ["id", "Project_definition", "Name"],
-          filter: JSON.stringify(filter),
-        },
-      });
-
-      if (requestId !== projectRequestRef.current) return;
-      setProjects(getResponseData(response));
-    } catch (error) {
-      console.error("Load projects error:", error);
-      if (requestId === projectRequestRef.current) {
-        message.error("Không thể tải danh sách dự án.");
-        setProjects([]);
-      }
-    } finally {
-      if (requestId === projectRequestRef.current) {
-        setProjectLoading(false);
-      }
-    }
-  }, []);
+    },
+    [getPlanOptionIds],
+  );
 
   // =======================================================
   // LOAD AREAS
@@ -542,20 +539,21 @@ const App = () => {
 
       const filter = conditions.length > 0 ? { $and: conditions } : {};
 
-      const response = await ctx.request({
-        url: `${AREA_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
-          sort: ["fullName"],
-          fields: ["id", "fullName", "f_IDProject"],
-          filter: JSON.stringify(filter),
+      const response = await fetchFirstPage(
+        {
+          url: `${AREA_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["fullName", "id"],
+            fields: ["id", "fullName", "f_IDProject"],
+            filter: JSON.stringify(filter),
+          },
         },
-      });
+        () => requestId === areaRequestRef.current,
+      );
 
       if (requestId !== areaRequestRef.current) return;
-      setAreas(getResponseData(response));
+      setAreas(response);
     } catch (error) {
       console.error("Load areas error:", error);
       if (requestId === areaRequestRef.current) {
@@ -573,69 +571,82 @@ const App = () => {
   // LOAD MASTER DATA
   // =======================================================
 
-  const loadMasterData = useCallback(async (projectId, keyword = "") => {
-    const requestId = ++masterDataRequestRef.current;
+  const loadMasterData = useCallback(
+    async (projectId, keyword = "") => {
+      const requestId = ++masterDataRequestRef.current;
 
-    try {
-      setMasterDataLoading(true);
+      try {
+        setMasterDataLoading(true);
 
-      const search = String(keyword || "").trim();
-      const conditions = [{ parentId: { $notEmpty: true } }];
+        const search = String(keyword || "").trim();
+        const { masterDataIds } = await getPlanOptionIds();
+        if (requestId !== masterDataRequestRef.current) return;
+        if (!masterDataIds.length) {
+          setMasterData([]);
+          return;
+        }
+        const conditions = [
+          { parentId: { $notEmpty: true } },
+          { id: { $in: masterDataIds } },
+        ];
 
-      if (projectId) {
-        conditions.push({
-          idProject: { $eq: Number(projectId) },
-        });
+        if (projectId) {
+          conditions.push({
+            idProject: { $eq: Number(projectId) },
+          });
+        }
+
+        if (search) {
+          conditions.push({
+            $or: [
+              { itemCode: { $includes: search } },
+              { itemName: { $includes: search } },
+              { title: { $includes: search } },
+              { boqCode: { $includes: search } },
+            ],
+          });
+        }
+
+        const filter = conditions.length > 0 ? { $and: conditions } : {};
+
+        const response = await fetchFirstPage(
+          {
+            url: `${MASTER_DATA_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["itemName", "id"],
+              fields: [
+                "id",
+                "title",
+                "itemName",
+                "itemCode",
+                "projectCode",
+                "idProject",
+                "boqCode",
+              ],
+              appends: ["processType"],
+              filter: JSON.stringify(filter),
+            },
+          },
+          () => requestId === masterDataRequestRef.current,
+        );
+
+        if (requestId !== masterDataRequestRef.current) return;
+        setMasterData(response);
+      } catch (error) {
+        console.error("Load master data error:", error);
+        if (requestId === masterDataRequestRef.current) {
+          message.error("Không thể tải danh sách hạng mục.");
+          setMasterData([]);
+        }
+      } finally {
+        if (requestId === masterDataRequestRef.current) {
+          setMasterDataLoading(false);
+        }
       }
-
-      if (search) {
-        conditions.push({
-          $or: [
-            { itemCode: { $includes: search } },
-            { itemName: { $includes: search } },
-            { title: { $includes: search } },
-            { boqCode: { $includes: search } },
-          ],
-        });
-      }
-
-      const filter = conditions.length > 0 ? { $and: conditions } : {};
-
-      const response = await ctx.request({
-        url: `${MASTER_DATA_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
-          sort: ["itemName"],
-          fields: [
-            "id",
-            "title",
-            "itemName",
-            "itemCode",
-            "projectCode",
-            "idProject",
-            "boqCode",
-          ],
-          appends: ["processType"],
-          filter: JSON.stringify(filter),
-        },
-      });
-
-      if (requestId !== masterDataRequestRef.current) return;
-      setMasterData(getResponseData(response));
-    } catch (error) {
-      console.error("Load master data error:", error);
-      if (requestId === masterDataRequestRef.current) {
-        message.error("Không thể tải danh sách hạng mục.");
-        setMasterData([]);
-      }
-    } finally {
-      if (requestId === masterDataRequestRef.current) {
-        setMasterDataLoading(false);
-      }
-    }
-  }, []);
+    },
+    [getPlanOptionIds],
+  );
 
   // =======================================================
   // LOAD EMPLOYEES
@@ -654,6 +665,7 @@ const App = () => {
           { deletedAt: { $empty: true } },
           { code: { $notEmpty: true } },
           { idPosition: { $notIn: [1, 7, 8] } },
+          { idSkillLevel: { $notEmpty: true } },
         ];
 
         if (search) {
@@ -667,38 +679,42 @@ const App = () => {
 
         const filter = { $and: conditions };
 
-        const response = await ctx.request({
-          url: `${EMPLOYEE_COLLECTION}:list`,
-          method: "get",
-          params: {
-            page: 1,
-            pageSize: PAGE_SIZE,
-            sort: ["name"],
-            fields: ["id", "code", "name"],
-            appends: ["skillLevel"],
-            filter: JSON.stringify(filter),
+        const response = await fetchFirstPage(
+          {
+            url: `${EMPLOYEE_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["name", "id"],
+              fields: ["id", "code", "name"],
+              appends: ["skillLevel"],
+              filter: JSON.stringify(filter),
+            },
           },
-        });
+          () => requestId === employeeRequestRef.current,
+        );
 
         if (requestId !== employeeRequestRef.current) return;
-        setEmployees(getResponseData(response));
+        setEmployees(response);
         return;
       }
 
-      const mappingResponse = await ctx.request({
-        url: `${EMPLOYEE_PROJECT_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: 10000,
-          fields: ["id", "idEmployee", "idProject"],
-          filter: JSON.stringify({
-            idProject: { $eq: Number(projectId) },
-          }),
+      const mappingResponse = await fetchFirstPage(
+        {
+          url: `${EMPLOYEE_PROJECT_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+            fields: ["id", "idEmployee", "idProject"],
+            filter: JSON.stringify({
+              idProject: { $eq: Number(projectId) },
+            }),
+          },
         },
-      });
+        () => requestId === employeeRequestRef.current,
+      );
 
-      const mappings = getResponseData(mappingResponse);
+      if (requestId !== employeeRequestRef.current) return;
+      const mappings = mappingResponse;
       const employeeIds = [
         ...new Set(
           mappings
@@ -716,7 +732,10 @@ const App = () => {
         return;
       }
 
-      const conditions = [{ id: { $in: employeeIds } }];
+      const conditions = [
+        { id: { $in: employeeIds } },
+        { idSkillLevel: { $notEmpty: true } },
+      ];
 
       if (search) {
         conditions.push({
@@ -729,20 +748,22 @@ const App = () => {
 
       const filter = { $and: conditions };
 
-      const response = await ctx.request({
-        url: `${EMPLOYEE_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
-          sort: ["name"],
-          fields: ["id", "code", "name"],
-          filter: JSON.stringify(filter),
+      const response = await fetchFirstPage(
+        {
+          url: `${EMPLOYEE_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["name", "id"],
+            fields: ["id", "code", "name"],
+            appends: ["skillLevel"],
+            filter: JSON.stringify(filter),
+          },
         },
-      });
+        () => requestId === employeeRequestRef.current,
+      );
 
       if (requestId !== employeeRequestRef.current) return;
-      setEmployees(getResponseData(response));
+      setEmployees(response);
     } catch (error) {
       console.error("Load employees error:", error);
       if (requestId === employeeRequestRef.current) {
@@ -788,8 +809,11 @@ const App = () => {
   ]);
 
   const handleRefreshPage = useCallback(() => {
+    planOptionsRef.current = null;
+    loadProjects();
+    loadMasterData(getSelectedProject());
     loadExecutionPlans(form.getFieldsValue());
-  }, [loadExecutionPlans]);
+  }, [form, loadProjects, loadMasterData, loadExecutionPlans]);
 
   // =======================================================
   // SEARCH HANDLERS
@@ -871,11 +895,27 @@ const App = () => {
   // =======================================================
 
   const handleDateChange = (value) => {
+    if (projectSearchTimerRef.current)
+      clearTimeout(projectSearchTimerRef.current);
+    if (masterDataSearchTimerRef.current)
+      clearTimeout(masterDataSearchTimerRef.current);
     const currentValues = {
       ...form.getFieldsValue(),
       planDate: value,
+      projectId: null,
+      areaId: null,
+      masterDataId: null,
+      employeeId: null,
     };
-    form.setFieldValue("planDate", value);
+    form.setFieldsValue(currentValues);
+    setProjects([]);
+    setAreas([]);
+    setMasterData([]);
+    setEmployees([]);
+    loadProjects();
+    loadMasterData(null);
+    loadAreas(null);
+    loadEmployees(null);
     loadExecutionPlans(currentValues);
   };
 
@@ -884,6 +924,7 @@ const App = () => {
   // =======================================================
 
   const handleValuesChange = (changedValues, allValues) => {
+    if ("projectId" in changedValues || "planDate" in changedValues) return;
     loadExecutionPlans(allValues);
   };
 
@@ -908,6 +949,7 @@ const App = () => {
       employeeId: null,
     };
 
+    planOptionsRef.current = null;
     form.resetFields();
     form.setFieldsValue(resetValues);
 
@@ -928,43 +970,59 @@ const App = () => {
   // OPTIONS
   // =======================================================
 
-  const projectOptions = projects.map((project) => ({
-    value: Number(project.id),
-    label: `${project.Project_definition || ""}${project.Name ? ` - ${project.Name}` : ""}`,
-  }));
+  const projectOptions = useMemo(
+    () =>
+      projects.map((project) => ({
+        value: Number(project.id),
+        label: `${project.Project_definition || ""}${project.Name ? ` - ${project.Name}` : ""}`,
+      })),
+    [projects],
+  );
 
-  const areaOptions = areas.map((area) => ({
-    value: Number(area.id),
-    label: area.fullName || `Khu vực ${area.id}`,
-  }));
+  const areaOptions = useMemo(
+    () =>
+      areas.map((area) => ({
+        value: Number(area.id),
+        label: area.fullName || `Khu vực ${area.id}`,
+      })),
+    [areas],
+  );
 
-  const masterDataOptions = masterData.map((item) => ({
-    value: Number(item.id),
-    label: (
-      <Flex justify="space-between" align="center">
-        {item.itemName}
-        <Tag color="blue">{item.processType.name}</Tag>
-      </Flex>
-    ),
-  }));
+  const masterDataOptions = useMemo(
+    () =>
+      masterData.map((item) => ({
+        value: Number(item.id),
+        label: (
+          <Flex justify="space-between" align="center">
+            {item.itemName}
+            <Tag color="blue">{item.processType.name}</Tag>
+          </Flex>
+        ),
+      })),
+    [masterData],
+  );
 
-  const employeeOptions = employees.map((employee) => {
-    const code = employee.code || "";
-    return {
-      value: Number(employee.id),
-      label: (
-        <Flex justify="space-between" align="center">
-          {`${code ? `${code} - ` : ""}${employee.name}`}
-          <Tag color={employee?.skillLevel?.id === 1 ? "blue" : "default"}>
-            {employee?.skillLevel?.name}
-          </Tag>
-        </Flex>
-      ),
-    };
-  });
+  const employeeOptions = useMemo(
+    () =>
+      employees.map((employee) => {
+        const code = employee.code || "";
+        return {
+          value: Number(employee.id),
+          label: (
+            <Flex justify="space-between" align="center">
+              {`${code ? `${code} - ` : ""}${employee.name}`}
+              <Tag color={employee?.skillLevel?.id === 1 ? "blue" : "default"}>
+                {employee?.skillLevel?.name}
+              </Tag>
+            </Flex>
+          ),
+        };
+      }),
+    [employees],
+  );
 
   // =======================================================
-  // CARDS COMPUTATION BASED ON DATE-FILTERED PLANS & DECLARATIONS
+  // CARDS COMPUTATION BASED ON DATE-FILTERED PLANS
   // =======================================================
 
   const watchedEmployeeId = Form.useWatch("employeeId", form);
@@ -1296,8 +1354,6 @@ const App = () => {
   }, [
     todayExecutionPlans,
     yesterdayExecutionPlans,
-    todayDeclarations,
-    yesterdayDeclarations,
     selectedEmployeeId,
     selectedMasterDataId,
   ]);
@@ -1308,6 +1364,12 @@ const App = () => {
 
   useEffect(() => {
     return () => {
+      projectRequestRef.current += 1;
+      areaRequestRef.current += 1;
+      masterDataRequestRef.current += 1;
+      employeeRequestRef.current += 1;
+      planRequestRef.current += 1;
+      planOptionsRef.current = null;
       if (projectSearchTimerRef.current)
         clearTimeout(projectSearchTimerRef.current);
       if (areaSearchTimerRef.current) clearTimeout(areaSearchTimerRef.current);
@@ -1395,6 +1457,20 @@ const App = () => {
               gap: "16px",
             }}
           >
+            {/* NGÀY LẬP KẾ HOẠCH */}
+            <Form.Item
+              name="planDate"
+              label="Ngày lập kế hoạch"
+              style={{ marginBottom: 0 }}
+            >
+              <DatePicker
+                format="DD/MM/YYYY"
+                style={{ width: "100%" }}
+                allowClear={false}
+                onChange={handleDateChange}
+              />
+            </Form.Item>
+
             {/* DỰ ÁN */}
             <Form.Item
               name="projectId"
@@ -1413,20 +1489,6 @@ const App = () => {
                 popupMatchSelectWidth={400}
                 options={projectOptions}
                 notFoundContent={projectLoading ? <Spin size="small" /> : null}
-              />
-            </Form.Item>
-
-            {/* NGÀY LẶP KẾ HOẠCH */}
-            <Form.Item
-              name="planDate"
-              label="Ngày lập kế hoạch"
-              style={{ marginBottom: 0 }}
-            >
-              <DatePicker
-                format="DD/MM/YYYY"
-                style={{ width: "100%" }}
-                allowClear={false}
-                onChange={handleDateChange}
               />
             </Form.Item>
 
