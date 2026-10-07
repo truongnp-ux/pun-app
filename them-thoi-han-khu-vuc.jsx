@@ -7,6 +7,7 @@ const {
   Form,
   DatePicker,
   Select,
+  Input,
   message,
   Flex,
   Modal,
@@ -34,7 +35,7 @@ const PROJECT_COLLECTION = "MD_Project";
 // FRONTEND PAGE SIZE
 // =========================================================
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 
 // =========================================================
 // LOAD AREA PAGE SIZE
@@ -97,6 +98,9 @@ const App = () => {
 
   // Project đang được chọn
   const [activeProjectId, setActiveProjectId] = useState(null);
+
+  const [areaKeyword, setAreaKeyword] = useState("");
+  const areaRequestRef = useRef(0);
 
   // Debounce timer
   const searchTimerRef = useRef(null);
@@ -209,6 +213,7 @@ const App = () => {
     // ---------------------------------------------------
 
     setActiveProjectId(projectId);
+    areaRequestRef.current += 1;
 
     // ---------------------------------------------------
     // RESET PAGINATION
@@ -238,23 +243,37 @@ const App = () => {
     // LOAD AREAS
     // ---------------------------------------------------
 
-    loadAreas(projectId);
+    // Danh sách được tải trong effect khi dự án hoặc từ khóa thay đổi.
   };
 
   // =======================================================
   // BUILD AREA FILTER
   // =======================================================
 
-  const buildFilter = (projectId) => {
+  const buildFilter = (projectId, keyword = "") => {
     if (projectId === undefined || projectId === null || projectId === "") {
       return {};
     }
 
-    return {
+    const filter = {
       f_IDProject: {
         $eq: projectId,
       },
     };
+
+    const search = keyword.trim();
+
+    if (search) {
+      filter.$or = [
+        "dangCan",
+        "areaLevel2",
+        "areaLevel3",
+        "areaLevel4",
+        "fullName",
+      ].map((field) => ({ [field]: { $includes: search } }));
+    }
+
+    return filter;
   };
 
   // =======================================================
@@ -270,7 +289,8 @@ const App = () => {
   //
   // =======================================================
 
-  const loadAreas = async (projectId) => {
+  const loadAreas = async (projectId, keyword = "") => {
+    const requestId = ++areaRequestRef.current;
     if (projectId === undefined || projectId === null || projectId === "") {
       setRecords([]);
 
@@ -286,7 +306,7 @@ const App = () => {
       // FILTER
       // -------------------------------------------------
 
-      const filter = buildFilter(projectId);
+      const filter = buildFilter(projectId, keyword);
 
       // -------------------------------------------------
       // REQUEST PARAMS
@@ -346,29 +366,101 @@ const App = () => {
 
       const data = response?.data?.data || [];
 
+      if (requestId !== areaRequestRef.current) return;
+
+      // Tải theo nhóm ID để tránh URL quá dài khi có nhiều khu vực.
+      const periodsByArea = new Map();
+      const periodPageSize = 1000;
+
+      for (let offset = 0; offset < data.length; offset += 200) {
+        const areaIds = data.slice(offset, offset + 200).map((area) => area.id);
+
+        for (let page = 1; ; page += 1) {
+          const periodResponse = await ctx.request({
+            url: `${AREA_PERIOD_COLLECTION}:list`,
+            method: "get",
+            params: {
+              page,
+              pageSize: periodPageSize,
+              fields: ["id", "idArea", "startDate", "endDate"],
+              filter: JSON.stringify({ idArea: { $in: areaIds } }),
+              sort: ["-id"],
+            },
+          });
+
+          if (requestId !== areaRequestRef.current) return;
+
+          const periods = periodResponse?.data?.data || [];
+          for (const period of periods) {
+            const areaKey = String(period.idArea);
+            // Kết quả sắp theo ID giảm dần: giữ bản ghi có ID lớn nhất.
+            if (!periodsByArea.has(areaKey)) {
+              periodsByArea.set(areaKey, period);
+            }
+          }
+
+          const totalPages = periodResponse?.data?.meta?.totalPage;
+          if (
+            periods.length === 0 ||
+            (totalPages != null
+              ? page >= Number(totalPages)
+              : periods.length < periodPageSize)
+          ) {
+            break;
+          }
+        }
+      }
+
+      const areasWithPeriods = data.map((area) => {
+        const period = periodsByArea.get(String(area.id));
+        return {
+          ...area,
+          startDate: period?.startDate ?? null,
+          endDate: period?.endDate ?? null,
+        };
+      });
+
       console.log(`Loaded ${data.length} areas`);
 
       // -------------------------------------------------
       // SET FRONTEND DATA
       // -------------------------------------------------
 
-      setRecords(data);
+      setRecords(areasWithPeriods);
 
       setTotal(data.length);
 
       setCurrentPage(1);
     } catch (error) {
+      if (requestId !== areaRequestRef.current) return;
+
       console.error("Load PUN_Areas error:", error);
 
       setRecords([]);
 
       setTotal(0);
 
-      message.error("Không thể tải danh sách khu vực.");
+      message.error("Không thể tải danh sách khu vực và thời hạn thực hiện.");
     } finally {
-      setLoading(false);
+      if (requestId === areaRequestRef.current) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!activeProjectId) {
+      setLoading(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      loadAreas(activeProjectId, areaKeyword);
+    }, SEARCH_DEBOUNCE);
+
+    return () => {
+      clearTimeout(timer);
+      areaRequestRef.current += 1;
+    };
+  }, [activeProjectId, areaKeyword]);
 
   // =======================================================
   // INITIAL LOAD
@@ -591,74 +683,95 @@ const App = () => {
   // TABLE COLUMNS
   // =======================================================
 
+  const renderPeriodDate = (value) => {
+    if (!value) return "—";
+    const date = dayjs(value);
+    return date.isValid() ? date.format("DD/MM/YYYY") : "—";
+  };
+
   const columns = [
     {
       title: "Dự án",
 
       key: "Project",
 
-      width: 200,
+      width: 150,
       fixed: "left",
 
       render: (_, record) => {
-        return record?.Project?.Name || "";
+        return (
+          <Flex vertical>
+            <Typography.Text>{record?.Project?.Name || ""}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {record?.Project?.Project_definition || ""}
+            </Typography.Text>
+          </Flex>
+        );
       },
     },
 
     {
-      title: "Khu vực cấp 1",
+      title: "KV cấp 1",
 
       dataIndex: "dangCan",
 
       key: "dangCan",
 
-      width: 180,
+      width: 100,
     },
 
     {
-      title: "Khu vực cấp 2",
+      title: "KV cấp 2",
 
       dataIndex: "areaLevel2",
 
       key: "areaLevel2",
 
-      width: 180,
+      width: 100,
     },
 
     {
-      title: "Khu vực cấp 3",
+      title: "KV cấp 3",
 
       dataIndex: "areaLevel3",
 
       key: "areaLevel3",
 
-      width: 180,
+      width: 100,
     },
 
     {
-      title: "Khu vực cấp 4",
+      title: "KV cấp 4",
 
       dataIndex: "areaLevel4",
 
       key: "areaLevel4",
 
-      width: 180,
+      width: 100,
     },
 
-    // {
-    //     title:
-    //         'Tên đầy đủ',
-
-    //     dataIndex:
-    //         'fullName',
-
-    //     key:
-    //         'fullName',
-
-    //     width:
-    //         250,
-
-    // },
+    {
+      title: "Tên đầy đủ",
+      dataIndex: "fullName",
+      key: "fullName",
+      width: 200,
+    },
+    {
+      title: "Ngày bắt đầu",
+      dataIndex: "startDate",
+      key: "startDate",
+      width: 110,
+      fixed: "right",
+      render: renderPeriodDate,
+    },
+    {
+      title: "Ngày kết thúc",
+      dataIndex: "endDate",
+      key: "endDate",
+      width: 110,
+      fixed: "right",
+      render: renderPeriodDate,
+    },
   ];
 
   // =======================================================
@@ -815,57 +928,78 @@ const App = () => {
                 PROJECT FILTER
             ================================================= */}
 
-          <div
+          <Flex
+            gap={8}
+            align="center"
             style={{
               marginBottom: 16,
             }}
           >
-            <div
-              style={{
-                marginBottom: 6,
+            <div>
+              <div
+                style={{
+                  marginBottom: 6,
 
-                fontWeight: 500,
-              }}
-            >
-              Dự án
+                  fontWeight: 500,
+                }}
+              >
+                Dự án
+              </div>
+
+              <Select
+                showSearch
+                allowClear
+                style={{
+                  width: 300,
+                }}
+                placeholder="Tìm và chọn dự án"
+                popupMatchSelectWidth={400}
+                filterOption={false}
+                value={activeProjectId}
+                loading={projectLoading}
+                options={projectOptions}
+                searchValue={projectKeyword}
+                onSearch={handleProjectSearch}
+                onChange={handleProjectChange}
+                onClear={() => {
+                  setProjectKeyword("");
+
+                  setActiveProjectId(null);
+
+                  setRecords([]);
+
+                  setTotal(0);
+
+                  setCurrentPage(1);
+
+                  setSelectedRowKeys([]);
+
+                  loadProjects("");
+                }}
+                onOpenChange={(open) => {
+                  if (open) {
+                    loadProjects(projectKeyword);
+                  }
+                }}
+              />
             </div>
-
-            <Select
-              showSearch
-              allowClear
-              style={{
-                width: 360,
-              }}
-              placeholder="Tìm và chọn dự án"
-              filterOption={false}
-              value={activeProjectId}
-              loading={projectLoading}
-              options={projectOptions}
-              searchValue={projectKeyword}
-              onSearch={handleProjectSearch}
-              onChange={handleProjectChange}
-              onClear={() => {
-                setProjectKeyword("");
-
-                setActiveProjectId(null);
-
-                setRecords([]);
-
-                setTotal(0);
-
-                setCurrentPage(1);
-
-                setSelectedRowKeys([]);
-
-                loadProjects("");
-              }}
-              onOpenChange={(open) => {
-                if (open) {
-                  loadProjects(projectKeyword);
-                }
-              }}
-            />
-          </div>
+            <div>
+              <div style={{ marginBottom: 6, fontWeight: 500 }}>Khu vực</div>
+              <Input
+                allowClear
+                aria-label="Tìm khu vực cấp 1 đến cấp 4 hoặc tên đầy đủ"
+                placeholder="Tìm khu vực cấp 1–4 hoặc tên đầy đủ"
+                style={{ width: 300, maxWidth: "100%" }}
+                disabled={!activeProjectId}
+                value={areaKeyword}
+                onChange={(event) => {
+                  areaRequestRef.current += 1;
+                  setAreaKeyword(event.target.value);
+                  setCurrentPage(1);
+                }}
+              />
+            </div>
+          </Flex>
           <Flex justify="flex-end" align="center" gap={6} wrap="wrap">
             <Typography.Text>
               Đã chọn: {selectedRowKeys.length} khu vực
@@ -897,7 +1031,8 @@ const App = () => {
           bordered
           size="middle"
           scroll={{
-            x: 400,
+            x: 900,
+            y: 500,
           }}
           locale={{
             emptyText: activeProjectId
@@ -951,7 +1086,7 @@ const App = () => {
           onClick={handleUpdate}
           icon={<SaveOutlined />}
         >
-          Cập nhật
+          Lưu
         </Button>
       </Flex>
     </div>
