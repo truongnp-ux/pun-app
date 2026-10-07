@@ -1,27 +1,21 @@
 const { React, antd, antdIcons } = ctx.libs;
 
 const {
-    Table,
-    Button,
-    Typography,
-    Input,
-    Form,
-    message,
-    Flex,
-    Modal,
-    Select,
-    Card,
+  Table,
+  Button,
+  Typography,
+  Input,
+  Form,
+  message,
+  Flex,
+  Modal,
+  Select,
+  Card,
 } = antd;
-
 
 const { SearchOutlined } = antdIcons;
 
-const {
-    useState,
-    useEffect,
-    useRef
-} = React;
-
+const { useState, useEffect, useRef } = React;
 
 // =========================================================
 // CONFIG
@@ -29,1651 +23,1056 @@ const {
 
 const SEARCH_DEBOUNCE = 1000;
 
-const COLLECTION =
-    'MD_IPO';
+const COLLECTION = "MD_IPO";
 
-const PUN_IPO_COLLECTION =
-    'PUN_IPO_Data';
+const PUN_IPO_COLLECTION = "PUN_IPO_Data";
 
-const PROJECT_COLLECTION =
-    'MD_Project';
+const PROJECT_COLLECTION = "MD_Project";
 
-const MASTER_DATA_COLLECTION =
-    'PUN_Master_Data_App';
+const MASTER_DATA_COLLECTION = "PUN_Master_Data_App";
 
 const PAGE_SIZE = 50;
 
-const workflowKey =
-    'aizm44fb7vy';
+const workflowKey = "aizm44fb7vy";
 
 // Số lượng bắt đầu hiển thị cảnh báo
-const WARNING_SELECTION_COUNT =
-    10;
+const WARNING_SELECTION_COUNT = 10;
 
 // sourceType trong PUN_Master_Data_App
-const SOURCE_TYPE =
-    'MD_IPO';
-
+const SOURCE_TYPE = "MD_IPO";
 
 // =========================================================
 // APP
 // =========================================================
 
 const App = () => {
+  const projectSearchTimeoutRef = useRef(null);
+  const projectRequestRef = useRef(0);
+  // =======================================================
+  // FORM
+  // =======================================================
 
-    const projectSearchTimeoutRef = useRef(null);
-    // =======================================================
-    // FORM
-    // =======================================================
+  const [form] = Form.useForm();
 
-    const [form] =
-        Form.useForm();
-
-
-    // =======================================================
-    // STATE
-    // =======================================================
-
-    const [
-        currentPage,
-        setCurrentPage,
-    ] = useState(1);
-
-
-    const [
-        total,
-        setTotal,
-    ] = useState(0);
-
-
-    const [
-        records,
-        setRecords,
-    ] = useState([]);
-
-
-    // Lưu toàn bộ ID đã chọn ở tất cả các page
-    const [
-        selectedRowKeys,
-        setSelectedRowKeys,
-    ] = useState([]);
-
-
-    // =======================================================
-    // PRODUCT GROUP
-    //
-    // Mapping:
-    //
-    // {
-    //     223289: 1,
-    //     223290: 2
-    // }
-    //
-    // key   = MD_IPO.id
-    // value = PUN_Product_Groups.id
-    // =======================================================
-
-
-    const [
-        loading,
-        setLoading,
-    ] = useState(false);
-
-
-    const [
-        activeFilter,
-        setActiveFilter,
-    ] = useState({});
-
-    const [searchValues, setSearchValues] = useState({
-        ID_Project: [],
-        search: '',
-    });
-
-
-    const [
-        projectOptions,
-        setProjectOptions,
-    ] = useState([]);
-
-
-    const [
-        projectLoading,
-        setProjectLoading,
-    ] = useState(false);
-
-
-    // =======================================================
-    // LOAD PROJECTS
-    // =======================================================
-
-    const loadProjects = async (
-        keyword = ''
-    ) => {
-
-        try {
-
-            setProjectLoading(
-                true
-            );
-
-            setProjectOptions([]);
-
-
-            const params = {
-
-                page:
-                    1,
-
-                pageSize:
-                    100,
-
-                sort: [
-                    '-id',
-                ],
-
-                fields: [
-                    'id',
-                    'Project_definition',
-                    'Name',
-                ],
-
-            };
-
-
-            // -------------------------------------------------
-            // SEARCH PROJECT
-            // -------------------------------------------------
-
-            if (
-                keyword &&
-                keyword.trim() !== ''
-            ) {
-
-                params.filter =
-                    JSON.stringify({
-
-                        $or: [
-
-                            {
-                                Project_definition: {
-                                    $includes:
-                                        keyword.trim(),
-                                },
-                            },
-
-                            {
-                                Name: {
-                                    $includes:
-                                        keyword.trim(),
-                                },
-                            },
-
-                        ],
-
-                    });
-
-            }
-
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PROJECT_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params,
-
-                });
-
-
-            const data =
-                response?.data?.data ||
-                [];
-
-
-            const options =
-                data
-                    .filter(
-                        project =>
-                            project.Project_definition
-                    )
-                    .map(
-                        project => ({
-
-                            value:
-                                project.Project_definition,
-
-                            label:
-                                `${project.Project_definition}` +
-                                `${project.Name
-                                    ? ` - ${project.Name}`
-                                    : ''
-                                }`,
-
-                        })
-                    );
-
-
-            setProjectOptions(
-                options
-            );
-
-
-        } catch (error) {
-
-            console.error(
-                'Load MD_Project error:',
-                error
-            );
-
-            message.error(
-                'Không thể tải danh sách dự án.'
-            );
-
-        } finally {
-
-            setProjectLoading(
-                false
-            );
-
+  // =======================================================
+  // STATE
+  // =======================================================
+
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const [total, setTotal] = useState(0);
+
+  const [records, setRecords] = useState([]);
+
+  // Lưu toàn bộ ID đã chọn ở tất cả các page
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+
+  // =======================================================
+  // PRODUCT GROUP
+  //
+  // Mapping:
+  //
+  // {
+  //     223289: 1,
+  //     223290: 2
+  // }
+  //
+  // key   = MD_IPO.id
+  // value = PUN_Product_Groups.id
+  // =======================================================
+
+  const [loading, setLoading] = useState(false);
+
+  const [activeFilter, setActiveFilter] = useState({});
+
+  const [searchValues, setSearchValues] = useState({
+    ID_Project: [],
+    search: "",
+  });
+
+  const [projectOptions, setProjectOptions] = useState([]);
+
+  const [projectLoading, setProjectLoading] = useState(false);
+
+  // =======================================================
+  // LOAD PROJECTS
+  // =======================================================
+
+  const loadProjects = async (keyword = "") => {
+    const requestId = ++projectRequestRef.current;
+    try {
+      setProjectLoading(true);
+
+      const params = {
+        page: 1,
+
+        pageSize: 100,
+
+        sort: ["-id"],
+
+        fields: ["id", "Project_definition", "Name"],
+      };
+
+      // -------------------------------------------------
+      // SEARCH PROJECT
+      // -------------------------------------------------
+
+      if (keyword && keyword.trim() !== "") {
+        params.filter = JSON.stringify({
+          $or: [
+            {
+              Project_definition: {
+                $includes: keyword.trim(),
+              },
+            },
+
+            {
+              Name: {
+                $includes: keyword.trim(),
+              },
+            },
+          ],
+        });
+      }
+
+      const response = await ctx.request({
+        url: `${PROJECT_COLLECTION}:list`,
+
+        method: "get",
+
+        params,
+      });
+
+      const data = response?.data?.data || [];
+
+      if (requestId !== projectRequestRef.current) return;
+
+      // Select dùng mã dự án làm value: mỗi mã chỉ được có một option.
+      // API sắp ID giảm dần nên giữ bản ghi đầu tiên cho mỗi mã.
+      const optionsByCode = new Map();
+      for (const project of data) {
+        if (!project.Project_definition) continue;
+        const code = String(project.Project_definition);
+        if (!optionsByCode.has(code)) {
+          optionsByCode.set(code, {
+            value: code,
+            label: `${code}${project.Name ? ` - ${project.Name}` : ""}`,
+          });
         }
+      }
 
-    };
+      setProjectOptions([...optionsByCode.values()]);
+    } catch (error) {
+      if (requestId !== projectRequestRef.current) return;
+      console.error("Load MD_Project error:", error);
 
+      message.error("Không thể tải danh sách dự án.");
+    } finally {
+      if (requestId === projectRequestRef.current) setProjectLoading(false);
+    }
+  };
 
-    // =======================================================
-    // LOAD IMPORTED SOURCE IDS
-    // =======================================================
+  // =======================================================
+  // LOAD IMPORTED SOURCE IDS
+  // =======================================================
 
-    const loadImportedSourceIds =
-        async () => {
+  const loadImportedSourceIds = async () => {
+    try {
+      const response = await ctx.request({
+        url: `${MASTER_DATA_COLLECTION}:list`,
 
-            try {
+        method: "get",
 
-                const response =
-                    await ctx.request({
+        params: {
+          page: 1,
 
-                        url:
-                            `${MASTER_DATA_COLLECTION}:list`,
+          pageSize: 10000,
 
-                        method:
-                            'get',
+          fields: ["sourceId"],
 
-                        params: {
+          filter: JSON.stringify({
+            sourceType: {
+              $eq: SOURCE_TYPE,
+            },
+          }),
+        },
+      });
 
-                            page:
-                                1,
+      const data = response?.data?.data || [];
 
-                            pageSize:
-                                10000,
+      const sourceIds = data
+        .map((item) => item.sourceId)
+        .filter(
+          (id) => id !== null && id !== undefined && String(id).trim() !== "",
+        )
+        .map((id) => Number(id))
+        .filter((id) => !Number.isNaN(id));
 
-                            fields: [
-                                'sourceId',
-                            ],
+      console.log("Imported MD_IPO sourceIds:", sourceIds);
 
-                            filter:
-                                JSON.stringify({
+      return sourceIds;
+    } catch (error) {
+      console.error("Load imported source IDs error:", error);
 
-                                    sourceType: {
+      return [];
+    }
+  };
 
-                                        $eq:
-                                            SOURCE_TYPE,
+  // =======================================================
+  // BUILD FILTER
+  // =======================================================
 
-                                    },
+  function buildFilter(values = {}) {
+    const projectIds = Array.isArray(values.ID_Project)
+      ? values.ID_Project.filter(Boolean)
+      : [];
 
-                                }),
+    const search = String(values.search || "").trim();
 
-                        },
-
-                    });
-
-
-                const data =
-                    response?.data?.data ||
-                    [];
-
-
-                const sourceIds =
-                    data
-                        .map(
-                            item =>
-                                item.sourceId
-                        )
-                        .filter(
-                            id =>
-                                id !== null &&
-                                id !== undefined &&
-                                String(id).trim() !== ''
-                        )
-                        .map(
-                            id =>
-                                Number(id)
-                        )
-                        .filter(
-                            id =>
-                                !Number.isNaN(id)
-                        );
-
-
-                console.log(
-                    'Imported MD_IPO sourceIds:',
-                    sourceIds
-                );
-
-
-                return sourceIds;
-
-
-            } catch (error) {
-
-                console.error(
-                    'Load imported source IDs error:',
-                    error
-                );
-
-                return [];
-
-            }
-
-        };
-
-
-    // =======================================================
-    // BUILD FILTER
-    // =======================================================
-
-    function buildFilter(values = {}) {
-        const projectIds = Array.isArray(values.ID_Project)
-            ? values.ID_Project.filter(Boolean)
-            : [];
-
-        const search = String(values.search || '').trim();
-
-        // ==========================================
-        // 1. Điều kiện tìm kiếm dạng $or
-        // ==========================================
-        const searchOrCondition = search
-            ? {
-                $or: [
-                    {
-                        ID_Factory_Order: {
-                            $includes: search,
-                        },
-                    },
-                    {
-                        Area: {
-                            $includes: search,
-                        },
-                    },
-                    {
-                        ID_Material: {
-                            $includes: search,
-                        },
-                    },
-                    {
-                        Material_description: {
-                            $includes: search,
-                        },
-                    },
-                    {
-                        BOQ: {
-                            $includes: search,
-                        },
-                    },
-                    {
-                        lineNumber: {
-                            $includes: search,
-                        },
-                    },
-                ],
-            }
-            : null;
-
-        // ==========================================
-        // 2. Có lọc theo dự án
-        // ==========================================
-        const projectCondition =
-            projectIds.length > 0
-                ? {
-                    ID_Project: {
-                        $in: projectIds,
-                    },
-                }
-                : null;
-
-        // ==========================================
-        // 3. Không có dự án + không có search
-        // ==========================================
-        if (!projectCondition && !searchOrCondition) {
-            return {};
+    // ==========================================
+    // 1. Điều kiện tìm kiếm dạng $or
+    // ==========================================
+    const searchOrCondition = search
+      ? {
+          $or: [
+            {
+              ID_Factory_Order: {
+                $includes: search,
+              },
+            },
+            {
+              Area: {
+                $includes: search,
+              },
+            },
+            {
+              ID_Material: {
+                $includes: search,
+              },
+            },
+            {
+              Material_description: {
+                $includes: search,
+              },
+            },
+            {
+              BOQ: {
+                $includes: search,
+              },
+            },
+            {
+              lineNumber: {
+                $includes: search,
+              },
+            },
+          ],
         }
+      : null;
 
-        // ==========================================
-        // 4. Chỉ có dự án
-        // ==========================================
-        if (projectCondition && !searchOrCondition) {
-            return projectCondition;
-        }
+    // ==========================================
+    // 2. Có lọc theo dự án
+    // ==========================================
+    const projectCondition =
+      projectIds.length > 0
+        ? {
+            ID_Project: {
+              $in: projectIds,
+            },
+          }
+        : null;
 
-        // ==========================================
-        // 5. Chỉ có search
-        //    $or đứng độc lập
-        // ==========================================
-        if (!projectCondition && searchOrCondition) {
-            return searchOrCondition;
-        }
-
-        // ==========================================
-        // 6. Có cả dự án + search
-        //    Project AND (Search1 OR Search2 OR ...)
-        // ==========================================
-        return {
-            $and: [
-                projectCondition,
-                searchOrCondition,
-            ],
-        };
+    // ==========================================
+    // 3. Không có dự án + không có search
+    // ==========================================
+    if (!projectCondition && !searchOrCondition) {
+      return {};
     }
 
-    // =======================================================
-    // BUILD FINAL FILTER
-    // =======================================================
+    // ==========================================
+    // 4. Chỉ có dự án
+    // ==========================================
+    if (projectCondition && !searchOrCondition) {
+      return projectCondition;
+    }
 
-    const buildFinalFilter = (
-        searchFilter,
-        importedSourceIds
-    ) => {
+    // ==========================================
+    // 5. Chỉ có search
+    //    $or đứng độc lập
+    // ==========================================
+    if (!projectCondition && searchOrCondition) {
+      return searchOrCondition;
+    }
 
-        const conditions =
-            [];
+    // ==========================================
+    // 6. Có cả dự án + search
+    //    Project AND (Search1 OR Search2 OR ...)
+    // ==========================================
+    return {
+      $and: [projectCondition, searchOrCondition],
+    };
+  }
 
+  // =======================================================
+  // BUILD FINAL FILTER
+  // =======================================================
 
-        // ---------------------------------------------------
-        // SOURCE = PS
-        // ---------------------------------------------------
+  const buildFinalFilter = (searchFilter, importedSourceIds) => {
+    const conditions = [];
 
-        conditions.push({
+    // ---------------------------------------------------
+    // SOURCE = PS
+    // ---------------------------------------------------
 
-            Source: {
+    conditions.push({
+      Source: {
+        $eq: "PS",
+      },
+      Status_IPO: {
+        $includes: "1 - Approve",
+      },
+    });
 
-                $eq:
-                    'PS',
+    // ---------------------------------------------------
+    // FILTER SEARCH
+    // ---------------------------------------------------
 
-            },
-            Status_IPO: {
-                $includes: '1 - Approve'
-            }
+    if (searchFilter && Object.keys(searchFilter).length > 0) {
+      conditions.push(searchFilter);
+    }
 
-        });
+    // ---------------------------------------------------
+    // EXCLUDE IMPORTED
+    // ---------------------------------------------------
 
+    if (Array.isArray(importedSourceIds) && importedSourceIds.length > 0) {
+      conditions.push({
+        id: {
+          $notIn: importedSourceIds,
+        },
+      });
+    }
 
-        // ---------------------------------------------------
-        // FILTER SEARCH
-        // ---------------------------------------------------
+    // ---------------------------------------------------
+    // RETURN
+    // ---------------------------------------------------
 
-        if (
-            searchFilter &&
-            Object.keys(
-                searchFilter
-            ).length > 0
-        ) {
+    if (conditions.length === 0) {
+      return {};
+    }
 
-            conditions.push(
-                searchFilter
-            );
+    if (conditions.length === 1) {
+      return conditions[0];
+    }
 
-        }
+    return {
+      $and: conditions,
+    };
+  };
 
+  // =======================================================
+  // LOAD DATA
+  // =======================================================
 
-        // ---------------------------------------------------
-        // EXCLUDE IMPORTED
-        // ---------------------------------------------------
+  const loadData = async (page = 1, filter = activeFilter) => {
+    try {
+      setLoading(true);
 
-        if (
-            Array.isArray(
-                importedSourceIds
-            ) &&
-            importedSourceIds.length > 0
-        ) {
+      // -------------------------------------------------
+      // IMPORTED IDS
+      // -------------------------------------------------
 
-            conditions.push({
+      const importedSourceIds = await loadImportedSourceIds();
 
-                id: {
+      // -------------------------------------------------
+      // FINAL FILTER
+      // -------------------------------------------------
 
-                    $notIn:
-                        importedSourceIds,
+      const finalFilter = buildFinalFilter(filter, importedSourceIds);
 
-                },
+      console.log("Search Filter:", filter);
 
-            });
+      console.log("Imported Source IDs:", importedSourceIds);
 
-        }
+      console.log("Final MD_IPO Filter:", finalFilter);
 
+      // -------------------------------------------------
+      // PARAMS
+      // -------------------------------------------------
 
-        // ---------------------------------------------------
-        // RETURN
-        // ---------------------------------------------------
+      const params = {
+        page,
 
-        if (
-            conditions.length === 0
-        ) {
+        pageSize: PAGE_SIZE,
 
-            return {};
+        fields: [
+          "id",
 
-        }
+          "ID_Project",
 
+          "Project_name",
 
-        if (
-            conditions.length === 1
-        ) {
+          "ID_Factory_Order",
 
-            return conditions[0];
+          "BOQ",
 
-        }
+          "lineNumber",
 
+          "BOQ_type",
 
-        return {
+          "Base_Unit",
 
-            $and:
-                conditions,
+          "Quantity_IPO",
 
-        };
+          "Pricing_Transfer",
 
+          "ID_Material",
+
+          "Material_description",
+
+          "Area",
+
+          "Source",
+          "currency",
+        ],
+      };
+
+      // -------------------------------------------------
+      // FILTER
+      // -------------------------------------------------
+
+      if (Object.keys(finalFilter).length > 0) {
+        params.filter = JSON.stringify(finalFilter);
+      }
+
+      // -------------------------------------------------
+      // REQUEST
+      // -------------------------------------------------
+
+      const response = await ctx.request({
+        url: `${PUN_IPO_COLLECTION}:list`,
+
+        method: "get",
+
+        params,
+      });
+
+      console.log("MD_IPO response:", response);
+
+      // -------------------------------------------------
+      // DATA
+      // -------------------------------------------------
+
+      const data = response?.data?.data || [];
+
+      const count =
+        response?.data?.meta?.count || response?.data?.meta?.total || 0;
+
+      setRecords(data);
+
+      setTotal(count);
+
+      setCurrentPage(page);
+    } catch (error) {
+      console.error("Load MD_IPO error:", error);
+
+      message.error("Không thể tải dữ liệu.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // =======================================================
+  // INITIAL LOAD
+  // =======================================================
+
+  useEffect(() => {
+    loadData(1, {});
+
+    loadProjects();
+
+    return () => {
+      clearTimeout(projectSearchTimeoutRef.current);
+      projectRequestRef.current += 1;
+    };
+  }, []);
+
+  // =======================================================
+  // SEARCH
+  // =======================================================
+
+  const handleSearch = (values = {}) => {
+    const nextValues = {
+      ID_Project: Array.isArray(values.ID_Project) ? values.ID_Project : [],
+      search: String(values.search || "").trim(),
     };
 
+    // Lưu lại giá trị thực tế của 2 ô tìm kiếm
+    setSearchValues(nextValues);
 
-    // =======================================================
-    // LOAD DATA
-    // =======================================================
+    // Chuyển giá trị UI thành NocoBase filter
+    const newFilter = buildFilter(nextValues);
 
-    const loadData = async (
-        page = 1,
-        filter = activeFilter
-    ) => {
+    setActiveFilter(newFilter);
+    setCurrentPage(1);
+    setSelectedRowKeys([]);
 
-        try {
+    loadData(1, newFilter);
+  };
 
-            setLoading(
-                true
-            );
+  // =======================================================
+  // ROW SELECTION
+  // =======================================================
 
+  const rowSelection = {
+    selectedRowKeys,
+    preserveSelectedRowKeys: true,
 
-            // -------------------------------------------------
-            // IMPORTED IDS
-            // -------------------------------------------------
+    onChange: (newSelectedRowKeys) => {
+      setSelectedRowKeys(newSelectedRowKeys);
+    },
+  };
 
-            const importedSourceIds =
-                await loadImportedSourceIds();
+  // =======================================================
+  // TABLE COLUMNS
+  // =======================================================
 
+  const columns = [
+    // {
+    //     title:
+    //         'Mã dự án',
 
-            // -------------------------------------------------
-            // FINAL FILTER
-            // -------------------------------------------------
+    //     dataIndex:
+    //         'ID_Project',
 
-            const finalFilter =
-                buildFinalFilter(
-                    filter,
-                    importedSourceIds
-                );
+    //     key:
+    //         'ID_Project',
 
+    // },
 
-            console.log(
-                'Search Filter:',
-                filter
-            );
+    {
+      title: "Tên dự án",
 
-            console.log(
-                'Imported Source IDs:',
-                importedSourceIds
-            );
+      dataIndex: "Project_name",
 
-            console.log(
-                'Final MD_IPO Filter:',
-                finalFilter
-            );
+      key: "Project_name",
 
+      width: 150,
 
-            // -------------------------------------------------
-            // PARAMS
-            // -------------------------------------------------
-
-            const params = {
-
-                page,
-
-                pageSize:
-                    PAGE_SIZE,
-
-                fields: [
-
-                    'id',
-
-                    'ID_Project',
-
-                    'Project_name',
-
-                    'ID_Factory_Order',
-
-                    'BOQ',
-
-                    'lineNumber',
-
-                    'BOQ_type',
-
-                    'Base_Unit',
-
-                    'Quantity_IPO',
-
-                    'Pricing_Transfer',
-
-                    'ID_Material',
-
-                    'Material_description',
-
-                    'Area',
-
-                    'Source',
-                    'currency'
-
-                ],
-
-            };
-
-
-            // -------------------------------------------------
-            // FILTER
-            // -------------------------------------------------
-
-            if (
-                Object.keys(
-                    finalFilter
-                ).length > 0
-            ) {
-
-                params.filter =
-                    JSON.stringify(
-                        finalFilter
-                    );
-
-            }
-
-
-            // -------------------------------------------------
-            // REQUEST
-            // -------------------------------------------------
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PUN_IPO_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params,
-
-                });
-
-
-            console.log(
-                'MD_IPO response:',
-                response
-            );
-
-
-            // -------------------------------------------------
-            // DATA
-            // -------------------------------------------------
-
-            const data =
-                response?.data?.data ||
-                [];
-
-
-            const count =
-                response?.data?.meta?.count ||
-                response?.data?.meta?.total ||
-                0;
-
-
-            setRecords(
-                data
-            );
-
-
-            setTotal(
-                count
-            );
-
-
-            setCurrentPage(
-                page
-            );
-
-
-        } catch (error) {
-
-            console.error(
-                'Load MD_IPO error:',
-                error
-            );
-
-            message.error(
-                'Không thể tải dữ liệu.'
-            );
-
-        } finally {
-
-            setLoading(
-                false
-            );
-
-        }
-
-    };
-
-
-    // =======================================================
-    // INITIAL LOAD
-    // =======================================================
-
-    useEffect(() => {
-
-        loadData(
-            1,
-            {}
+      render: (text, record) => {
+        return (
+          <Typography.Text>
+            {text} - {record.ID_Project}
+          </Typography.Text>
         );
+      },
+    },
 
-        loadProjects();
+    // {
+    //     title:
+    //         'Mã nhà máy',
 
-    }, []);
+    //     dataIndex:
+    //         'ID_Factory_Order',
 
+    //     key:
+    //         'ID_Factory_Order',
 
-    // =======================================================
-    // SEARCH
-    // =======================================================
+    // },
 
-    const handleSearch = (values = {}) => {
-        const nextValues = {
-            ID_Project: Array.isArray(values.ID_Project)
-                ? values.ID_Project
-                : [],
-            search: String(values.search || '').trim(),
-        };
+    // {
+    //     title:
+    //         'Mã thành phẩm',
 
-        // Lưu lại giá trị thực tế của 2 ô tìm kiếm
-        setSearchValues(nextValues);
+    //     dataIndex:
+    //         'ID_Material',
 
-        // Chuyển giá trị UI thành NocoBase filter
-        const newFilter = buildFilter(nextValues);
+    //     key:
+    //         'ID_Material',
 
-        setActiveFilter(newFilter);
-        setCurrentPage(1);
-        setSelectedRowKeys([]);
+    // },
 
-        loadData(1, newFilter);
-    };
+    {
+      title: "Tên thành phẩm",
 
+      dataIndex: "Material_description",
 
-    // =======================================================
-    // ROW SELECTION
-    // =======================================================
+      key: "Material_description",
+      width: 200,
 
-    const rowSelection = {
-        selectedRowKeys,
-        preserveSelectedRowKeys: true,
+      fixed: "left",
+      render: (text, record) => {
+        return (
+          <Typography.Text>
+            {text} - {record.ID_Material}
+          </Typography.Text>
+        );
+      },
+    },
 
-        onChange: (
-            newSelectedRowKeys
-        ) => {
-            setSelectedRowKeys(
-                newSelectedRowKeys
-            );
-        },
-    };
+    {
+      title: "Khu vực",
 
+      dataIndex: "Area",
 
-    // =======================================================
-    // TABLE COLUMNS
-    // =======================================================
+      key: "Area",
+    },
 
-    const columns = [
+    {
+      title: "Mã BOQ",
 
-        // {
-        //     title:
-        //         'Mã dự án',
+      dataIndex: "BOQ",
 
-        //     dataIndex:
-        //         'ID_Project',
+      key: "BOQ",
+      width: 100,
+    },
 
-        //     key:
-        //         'ID_Project',
+    // {
+    //     title:
+    //         'Line BOQ',
 
-        // },
+    //     dataIndex:
+    //         'lineNumber',
 
+    //     key:
+    //         'lineNumber',
 
-        {
-            title:
-                'Tên dự án',
+    // },
 
-            dataIndex:
-                'Project_name',
+    // {
+    //     title:
+    //         'Đơn vị',
 
-            key:
-                'Project_name',
+    //     dataIndex:
+    //         'Base_Unit',
 
-            width:
-                150,
+    //     key:
+    //         'Base_Unit',
 
-            render:
-                (text, record) => {
-                    return (
-                        <Typography.Text>
-                            {text} - {record.ID_Project}
-                        </Typography.Text>
-                    )
-                }
+    // },
 
-        },
+    // ===================================================
+    // GIÁ COST
+    // ===================================================
 
+    {
+      title: "Giá Cost",
 
-        // {
-        //     title:
-        //         'Mã nhà máy',
+      dataIndex: "Pricing_Transfer",
 
-        //     dataIndex:
-        //         'ID_Factory_Order',
+      key: "Pricing_Transfer",
 
-        //     key:
-        //         'ID_Factory_Order',
+      align: "right",
 
-        // },
-
-
-        // {
-        //     title:
-        //         'Mã thành phẩm',
-
-        //     dataIndex:
-        //         'ID_Material',
-
-        //     key:
-        //         'ID_Material',
-
-        // },
-
-
-        {
-            title:
-                'Tên thành phẩm',
-
-            dataIndex:
-                'Material_description',
-
-            key:
-                'Material_description',
-            width:
-                200,
-
-            fixed: 'left',
-            render: (text, record) => {
-                return (
-                    <Typography.Text>
-                        {text} - {record.ID_Material}
-                    </Typography.Text>
-                )
-            }
-
-        },
-
-
-
-
-
-
-
-
-        {
-            title:
-                'Khu vực',
-
-            dataIndex:
-                'Area',
-
-            key:
-                'Area',
-
-        },
-
-
-        {
-            title:
-                'Mã BOQ',
-
-            dataIndex:
-                'BOQ',
-
-            key:
-                'BOQ',
-            width:
-                100,
-
-        },
-
-
-        // {
-        //     title:
-        //         'Line BOQ',
-
-        //     dataIndex:
-        //         'lineNumber',
-
-        //     key:
-        //         'lineNumber',
-
-        // },
-
-
-        // {
-        //     title:
-        //         'Đơn vị',
-
-        //     dataIndex:
-        //         'Base_Unit',
-
-        //     key:
-        //         'Base_Unit',
-
-        // },
-
-        // ===================================================
-        // GIÁ COST
-        // ===================================================
-
-        {
-            title:
-                'Giá Cost',
-
-            dataIndex:
-                'Pricing_Transfer',
-
-            key:
-                'Pricing_Transfer',
-
-            align:
-                'right',
-
-            render: (
-                value, record
-            ) => {
-
-                if (
-                    value === null ||
-                    value === undefined ||
-                    value === ''
-                ) {
-
-                    return '';
-
-                }
-
-
-                const numberValue =
-                    Number(value);
-
-
-                if (
-                    Number.isNaN(
-                        numberValue
-                    )
-                ) {
-
-                    return value;
-
-                }
-
-
-                return <Typography> {value.toLocaleString('vi-VN')} {record.currency}</Typography>;
-
-            },
-
-        },
-
-        {
-            title:
-                'Số lượng',
-
-            dataIndex:
-                'Quantity_IPO',
-
-            key:
-                'Quantity_IPO',
-            render: (value, record) => {
-                return (
-                    <Typography>
-                        {value} {record.Base_Unit}
-                    </Typography>
-                )
-            }
-
-        },
-
-    ];
-
-
-    // =======================================================
-    // SUBMIT IMPORT
-    // =======================================================
-
-    const submitImport = async () => {
-
-        const selectedCount =
-            selectedRowKeys.length;
-
-        // ---------------------------------------------------
-        // BUILD filterByTk[]
-        // ---------------------------------------------------
-
-        const filterParams =
-            selectedRowKeys
-                .map(
-                    id =>
-                        `filterByTk[]=${encodeURIComponent(
-                            String(id)
-                        )}`
-                )
-                .join('&');
-
-
-        // ---------------------------------------------------
-        // REQUEST URL
-        // ---------------------------------------------------
-
-        const url =
-            `${COLLECTION}:trigger?` +
-            `${filterParams}` +
-            `&triggerWorkflows=` +
-            `${encodeURIComponent(
-                workflowKey
-            )}`;
-
-        try {
-
-            setLoading(
-                true
-            );
-
-
-            // -------------------------------------------------
-            // SUBMIT
-            // -------------------------------------------------
-
-            await ctx.request({
-
-                url,
-
-                method:
-                    'post',
-
-            });
-
-
-            // -------------------------------------------------
-            // SUCCESS
-            // -------------------------------------------------
-
-            message.success(
-                `Import ${selectedCount} hạng mục thành công.`
-            );
-
-
-            // -------------------------------------------------
-            // CLEAR
-            // -------------------------------------------------
-
-            setSelectedRowKeys(
-                []
-            );
-
-
-            // -------------------------------------------------
-            // CLOSE
-            // -------------------------------------------------
-
-            ctx.view.close();
-
-
-        } catch (error) {
-
-            console.error(
-                'Import error:',
-                error
-            );
-
-
-            console.error(
-                'Import error response:',
-                error?.response?.data
-            );
-
-
-            message.error(
-                'Import dữ liệu thất bại. Vui lòng thử lại.'
-            );
-
-
-        } finally {
-
-            setLoading(
-                false
-            );
-
+      render: (value, record) => {
+        if (value === null || value === undefined || value === "") {
+          return "";
         }
 
-    };
+        const numberValue = Number(value);
 
-
-    // =======================================================
-    // HANDLE IMPORT
-    // =======================================================
-
-    const handleImport = () => {
-
-        const selectedCount =
-            selectedRowKeys.length;
-
-
-        // ---------------------------------------------------
-        // KHÔNG CHỌN
-        // ---------------------------------------------------
-
-        if (
-            selectedCount === 0
-        ) {
-
-            message.warning(
-                'Vui lòng chọn ít nhất một dòng dữ liệu.'
-            );
-
-            return;
-
+        if (Number.isNaN(numberValue)) {
+          return value;
         }
 
+        return (
+          <Typography>
+            {" "}
+            {value.toLocaleString("vi-VN")} {record.currency}
+          </Typography>
+        );
+      },
+    },
 
-        // ---------------------------------------------------
-        // > 10
-        // ---------------------------------------------------
+    {
+      title: "Số lượng",
 
-        if (
-            selectedCount >
-            WARNING_SELECTION_COUNT
-        ) {
+      dataIndex: "Quantity_IPO",
 
-            Modal.confirm({
+      key: "Quantity_IPO",
+      render: (value, record) => {
+        return (
+          <Typography>
+            {value} {record.Base_Unit}
+          </Typography>
+        );
+      },
+    },
+  ];
 
-                title:
-                    'Cảnh báo',
+  // =======================================================
+  // SUBMIT IMPORT
+  // =======================================================
 
-                content:
-                    `Bạn đã chọn ${selectedCount} hạng mục. ` +
-                    `Quá trình lưu dữ liệu sẽ tốn một khoảng thời gian. ` +
-                    `Bạn có muốn tiếp tục?`,
+  const submitImport = async () => {
+    const selectedCount = selectedRowKeys.length;
 
-                okText:
-                    'Tiếp tục',
+    // ---------------------------------------------------
+    // BUILD filterByTk[]
+    // ---------------------------------------------------
 
-                cancelText:
-                    'Huỷ',
+    const filterParams = selectedRowKeys
+      .map((id) => `filterByTk[]=${encodeURIComponent(String(id))}`)
+      .join("&");
 
-                centered:
-                    true,
+    // ---------------------------------------------------
+    // REQUEST URL
+    // ---------------------------------------------------
 
-                onOk:
-                    async () => {
+    const url =
+      `${COLLECTION}:trigger?` +
+      `${filterParams}` +
+      `&triggerWorkflows=` +
+      `${encodeURIComponent(workflowKey)}`;
 
-                        await submitImport();
+    try {
+      setLoading(true);
 
-                    },
+      // -------------------------------------------------
+      // SUBMIT
+      // -------------------------------------------------
 
-            });
+      await ctx.request({
+        url,
 
-            return;
+        method: "post",
+      });
 
-        }
+      // -------------------------------------------------
+      // SUCCESS
+      // -------------------------------------------------
 
+      message.success(`Import ${selectedCount} hạng mục thành công.`);
 
-        // ---------------------------------------------------
-        // <= 10
-        // ---------------------------------------------------
+      // -------------------------------------------------
+      // CLEAR
+      // -------------------------------------------------
 
-        Modal.confirm({
+      setSelectedRowKeys([]);
 
-            title:
-                'Xác nhận Import',
+      // -------------------------------------------------
+      // CLOSE
+      // -------------------------------------------------
 
-            content:
-                `Bạn đã chọn ${selectedCount} hạng mục. ` +
-                `Hệ thống sẽ tự động tạo các hạng mục con theo các công đoạn thi công.`,
+      ctx.view.close();
+    } catch (error) {
+      console.error("Import error:", error);
 
-            okText:
-                'Xác nhận',
+      console.error("Import error response:", error?.response?.data);
 
-            cancelText:
-                'Hủy',
+      message.error("Import dữ liệu thất bại. Vui lòng thử lại.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
-            centered:
-                true,
+  // =======================================================
+  // HANDLE IMPORT
+  // =======================================================
 
-            onOk:
-                async () => {
+  const handleImport = () => {
+    const selectedCount = selectedRowKeys.length;
 
-                    await submitImport();
+    // ---------------------------------------------------
+    // KHÔNG CHỌN
+    // ---------------------------------------------------
 
-                },
+    if (selectedCount === 0) {
+      message.warning("Vui lòng chọn ít nhất một dòng dữ liệu.");
 
-        });
+      return;
+    }
 
-    };
+    // ---------------------------------------------------
+    // > 10
+    // ---------------------------------------------------
 
+    if (selectedCount > WARNING_SELECTION_COUNT) {
+      Modal.confirm({
+        title: "Cảnh báo",
 
-    // =======================================================
-    // RENDER
-    // =======================================================
+        content:
+          `Bạn đã chọn ${selectedCount} hạng mục. ` +
+          `Quá trình lưu dữ liệu sẽ tốn một khoảng thời gian. ` +
+          `Bạn có muốn tiếp tục?`,
 
-    return (
+        okText: "Tiếp tục",
 
-        <div
-            style={{
-                width:
-                    '100%',
-            }}
-        >
+        cancelText: "Huỷ",
 
+        centered: true,
 
-            {/* ===================================================
+        onOk: async () => {
+          await submitImport();
+        },
+      });
+
+      return;
+    }
+
+    // ---------------------------------------------------
+    // <= 10
+    // ---------------------------------------------------
+
+    Modal.confirm({
+      title: "Xác nhận Import",
+
+      content:
+        `Bạn đã chọn ${selectedCount} hạng mục. ` +
+        `Hệ thống sẽ tự động tạo các hạng mục con theo các công đoạn thi công.`,
+
+      okText: "Xác nhận",
+
+      cancelText: "Hủy",
+
+      centered: true,
+
+      onOk: async () => {
+        await submitImport();
+      },
+    });
+  };
+
+  // =======================================================
+  // RENDER
+  // =======================================================
+
+  return (
+    <div
+      style={{
+        width: "100%",
+      }}
+    >
+      {/* ===================================================
                 FILTER
             =================================================== */}
 
-            <div
-                style={{
+      <div
+        style={{
+          padding: 16,
 
-                    padding:
-                        16,
+          marginBottom: 16,
 
-                    marginBottom:
-                        16,
+          border: "1px solid #f0f0f0",
 
-                    border:
-                        '1px solid #f0f0f0',
+          borderRadius: 6,
 
-                    borderRadius:
-                        6,
+          background: "#fafafa",
 
-                    background:
-                        '#fafafa',
+          width: "100%",
 
-                    width:
-                        '100%',
+          boxSizing: "border-box",
+        }}
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          // onFinish={
+          //     handleSearch
+          // }
+        >
+          <div
+            style={{
+              display: "grid",
 
-                    boxSizing:
-                        'border-box',
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
 
-                }}
-            >
+              gap: "0 12px",
 
-                <Form
-                    form={
-                        form
-                    }
-                    layout="vertical"
-                // onFinish={
-                //     handleSearch
-                // }
-                >
-
-                    <div
-                        style={{
-
-                            display:
-                                'grid',
-
-                            gridTemplateColumns:
-                                'repeat(auto-fit, minmax(220px, 1fr))',
-
-                            gap:
-                                '0 12px',
-
-                            width:
-                                '100%',
-
-                        }}
-                    >
-                        {/* =========================================
+              width: "100%",
+            }}
+          >
+            {/* =========================================
                             DỰ ÁN
                         ========================================= */}
 
-                        <Form.Item
-                            label="Tìm kiếm theo dự án"
-                            name="ID_Project"
-                            style={{
-                                marginBottom:
-                                    12,
-                            }}
-                        >
-
-                            <Select
-                                mode="multiple"
-                                allowClear
-                                showSearch
-                                filterOption={
-                                    false
-                                }
-                                loading={
-                                    projectLoading
-                                }
-                                placeholder="Chọn dự án"
-                                options={
-                                    projectOptions
-                                }
-
-                                style={{
-                                    width:
-                                        '100%',
-                                }}
-
-                                onSearch={s => {
-                                    if (projectSearchTimeoutRef.current) {
-                                        clearTimeout(projectSearchTimeoutRef.current);
-                                    }
-
-                                    projectSearchTimeoutRef.current = setTimeout(() => {
-                                        const sTr = (s || '').trim();
-
-                                        if (sTr.length >= 3 || sTr.length === 0) {
-                                            loadProjects(sTr);
-                                        }
-                                    }, SEARCH_DEBOUNCE);
-                                }}
-
-                                onDeselect={() => {
-                                    if (projectSearchTimeoutRef.current) {
-                                        clearTimeout(projectSearchTimeoutRef.current);
-                                    }
-
-                                    loadProjects('');
-                                }}
-
-                                onClear={() => {
-                                    if (projectSearchTimeoutRef.current) {
-                                        clearTimeout(projectSearchTimeoutRef.current);
-                                    }
-
-                                    loadProjects('');
-                                }}
-
-                                onDropdownVisibleChange={open => {
-                                    if (!open) {
-                                        if (projectSearchTimeoutRef.current) {
-                                            clearTimeout(projectSearchTimeoutRef.current);
-                                        }
-
-                                        loadProjects('');
-                                    }
-                                }}
-
-                                onChange={(projectValues) => {
-                                    const nextValues = {
-                                        ...searchValues,
-                                        ID_Project: Array.isArray(projectValues)
-                                            ? projectValues
-                                            : [],
-                                    };
-
-                                    handleSearch(nextValues);
-                                }}
-
-                            />
-
-                        </Form.Item>
-
-
-
-
-                    </div>
-
-                </Form>
-
-            </div>
-            <Card
-                title="Danh sách IPO"
-                extra={
-
-                    <Flex
-                        justify="end"
-                        align="center"
-                        gap={12}
-                        wrap="wrap"
-                    >
-
-                        <Typography.Title
-                            level={5}
-                            style={{
-                                marginBottom:
-                                    0,
-                            }}
-                        >
-
-                            Đã chọn:{' '}
-
-                            {
-                                selectedRowKeys.length
-                            }
-
-                        </Typography.Title>
-
-
-                        <Button
-                            danger
-                            disabled={
-                                selectedRowKeys.length ===
-                                0
-                            }
-                            onClick={() => {
-
-                                setSelectedRowKeys(
-                                    []
-                                );
-
-                            }}
-                        >
-
-                            Bỏ chọn
-
-                        </Button>
-
-                    </Flex>
-                }
+            <Form.Item
+              label="Tìm kiếm theo dự án"
+              name="ID_Project"
+              style={{
+                marginBottom: 12,
+              }}
             >
-                <Flex
-                    justify="start"
-                    align="center"
-                    gap={12}
-                    wrap="wrap"
-                    style={{
-                        marginBottom: 16,
-                    }}
-                >
-                    <Input
-                        placeholder="Tìm kiếm"
-                        allowClear
-                        prefix={<SearchOutlined />}
-                        style={{
-                            width: 300,
-                        }}
-                        onChange={(e) => {
-                            const nextValues = {
-                                ...searchValues,
-                                search: e.target.value,
-                            };
-                            setSearchValues(nextValues);
-                            handleSearch(nextValues);
-                        }}
-                    />
-                </Flex>
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                filterOption={false}
+                loading={projectLoading}
+                placeholder="Chọn dự án"
+                options={projectOptions}
+                style={{
+                  width: "100%",
+                }}
+                onSearch={(s) => {
+                  projectRequestRef.current += 1;
+                  setProjectLoading(false);
+                  if (projectSearchTimeoutRef.current) {
+                    clearTimeout(projectSearchTimeoutRef.current);
+                  }
 
-                <Table
+                  projectSearchTimeoutRef.current = setTimeout(() => {
+                    const sTr = (s || "").trim();
 
-                    rowKey="id"
+                    if (sTr.length >= 3 || sTr.length === 0) {
+                      loadProjects(sTr);
+                    }
+                  }, SEARCH_DEBOUNCE);
+                }}
+                onDeselect={() => {
+                  if (projectSearchTimeoutRef.current) {
+                    clearTimeout(projectSearchTimeoutRef.current);
+                  }
 
-                    rowSelection={
-                        rowSelection
+                  loadProjects("");
+                }}
+                onClear={() => {
+                  if (projectSearchTimeoutRef.current) {
+                    clearTimeout(projectSearchTimeoutRef.current);
+                  }
+
+                  loadProjects("");
+                }}
+                onDropdownVisibleChange={(open) => {
+                  if (!open) {
+                    if (projectSearchTimeoutRef.current) {
+                      clearTimeout(projectSearchTimeoutRef.current);
                     }
 
-                    columns={
-                        columns
-                    }
+                    loadProjects("");
+                  }
+                }}
+                onChange={(projectValues) => {
+                  const nextValues = {
+                    ...searchValues,
+                    ID_Project: Array.isArray(projectValues)
+                      ? projectValues
+                      : [],
+                  };
 
-                    dataSource={
-                        records
-                    }
+                  handleSearch(nextValues);
+                }}
+              />
+            </Form.Item>
+          </div>
+        </Form>
+      </div>
+      <Card
+        title="Danh sách IPO"
+        extra={
+          <Flex justify="end" align="center" gap={12} wrap="wrap">
+            <Typography.Title
+              level={5}
+              style={{
+                marginBottom: 0,
+              }}
+            >
+              Đã chọn: {selectedRowKeys.length}
+            </Typography.Title>
 
-                    loading={
-                        loading
-                    }
+            <Button
+              danger
+              disabled={selectedRowKeys.length === 0}
+              onClick={() => {
+                setSelectedRowKeys([]);
+              }}
+            >
+              Bỏ chọn
+            </Button>
+          </Flex>
+        }
+      >
+        <Flex
+          justify="start"
+          align="center"
+          gap={12}
+          wrap="wrap"
+          style={{
+            marginBottom: 16,
+          }}
+        >
+          <Input
+            placeholder="Tìm kiếm"
+            allowClear
+            prefix={<SearchOutlined />}
+            style={{
+              width: 300,
+            }}
+            onChange={(e) => {
+              const nextValues = {
+                ...searchValues,
+                search: e.target.value,
+              };
+              setSearchValues(nextValues);
+              handleSearch(nextValues);
+            }}
+          />
+        </Flex>
 
-                    bordered
+        <Table
+          rowKey="id"
+          rowSelection={rowSelection}
+          columns={columns}
+          dataSource={records}
+          loading={loading}
+          bordered
+          size="middle"
+          scroll={{
+            x: "max-content",
+            y: 500,
+          }}
+          pagination={{
+            current: currentPage,
 
-                    size="middle"
+            pageSize: PAGE_SIZE,
 
-                    scroll={{
-                        x:
-                            'max-content',
-                        y: 500,
-                    }}
+            total: total,
 
-                    pagination={{
+            showSizeChanger: false,
 
-                        current:
-                            currentPage,
+            showTotal: (total, range) => `${range[0]}-${range[1]} / ${total}`,
 
-                        pageSize:
-                            PAGE_SIZE,
+            onChange: (page) => {
+              loadData(page, activeFilter);
+            },
+          }}
+        />
+      </Card>
 
-                        total:
-                            total,
-
-                        showSizeChanger:
-                            false,
-
-                        showTotal: (
-                            total,
-                            range
-                        ) =>
-                            `${range[0]}-${range[1]} / ${total}`,
-
-                        onChange: (
-                            page
-                        ) => {
-
-                            loadData(
-                                page,
-                                activeFilter
-                            );
-
-                        },
-
-                    }}
-
-                />
-            </Card>
-
-
-            {/* ===================================================
+      {/* ===================================================
                 BOTTOM ACTION
             =================================================== */}
 
-            <Flex
+      <Flex
+        justify="space-between"
+        align="center"
+        gap={12}
+        wrap="wrap"
+        style={{
+          marginTop: 16,
 
-                justify="space-between"
+          paddingBottom: 8,
+        }}
+      >
+        <Typography.Text type="secondary">
+          Tổng số hạng mục đã chọn: {selectedRowKeys.length}
+        </Typography.Text>
 
-                align="center"
-
-                gap={12}
-
-                wrap="wrap"
-
-                style={{
-
-                    marginTop:
-                        16,
-
-                    paddingBottom:
-                        8,
-
-                }}
-
-            >
-
-                <Typography.Text
-                    type="secondary"
-                >
-
-                    Tổng số hạng mục đã chọn:{' '}
-
-                    {
-                        selectedRowKeys.length
-                    }
-
-                </Typography.Text>
-
-
-                <Button
-
-                    type="primary"
-
-                    disabled={
-                        selectedRowKeys.length ===
-                        0
-                    }
-
-                    loading={
-                        loading
-                    }
-
-                    onClick={
-                        handleImport
-                    }
-
-                >
-
-                    Import
-
-                    {
-                        selectedRowKeys.length > 0
-                            ? ` (${selectedRowKeys.length})`
-                            : ''
-                    }
-
-                </Button>
-
-            </Flex>
-
-        </div>
-
-    );
-
+        <Button
+          type="primary"
+          disabled={selectedRowKeys.length === 0}
+          loading={loading}
+          onClick={handleImport}
+        >
+          Import
+          {selectedRowKeys.length > 0 ? ` (${selectedRowKeys.length})` : ""}
+        </Button>
+      </Flex>
+    </div>
+  );
 };
-
 
 // =========================================================
 // RENDER
 // =========================================================
 
-ctx.render(
-    <App />
-);
+ctx.render(<App />);

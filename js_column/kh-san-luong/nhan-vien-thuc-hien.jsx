@@ -4,7 +4,8 @@ const { React, antd } = ctx.libs;
 // ANT DESIGN
 // =========================================================
 
-const { Tag } = antd;
+const { Tag, Typography, Flex } = antd;
+const { Text } = Typography;
 
 // =========================================================
 // CONFIG
@@ -12,7 +13,19 @@ const { Tag } = antd;
 
 const DECLARATION_WORKER_COLLECTION = "PUN_Construction_Declaration_Workers";
 
-const EMPLOYEE_COLLECTION = "PUN_Employees";
+const formatCurrency = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "";
+
+  return number.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+};
 
 // =========================================================
 // TẠO ELEMENT HIỂN THỊ
@@ -84,7 +97,14 @@ if (!declarationId || Number.isNaN(declarationId)) {
 
         pageSize: 1000,
 
-        fields: ["id", "idConstructionDeclaration", "idEmployee"],
+        fields: [
+          "id",
+          "idConstructionDeclaration",
+          "idEmployee",
+          "actualTotalAmount",
+        ],
+
+        appends: ["employee", "employee.skillLevel"],
 
         filter: JSON.stringify({
           idConstructionDeclaration: {
@@ -103,114 +123,41 @@ if (!declarationId || Number.isNaN(declarationId)) {
     if (!Array.isArray(declarationWorkers) || declarationWorkers.length === 0) {
       ctx.render(result);
     } else {
-      // =============================================
-      // LẤY DANH SÁCH ID NHÂN VIÊN
-      // =============================================
+      // Mỗi bản ghi hiển thị nhân viên và số tiền thực hiện tương ứng.
+      declarationWorkers.forEach((worker) => {
+        const employee = worker.employee;
+        const employeeId = employee?.id ?? worker.idEmployee;
+        const employeeSkillLevel = employee?.skillLevel?.name || "";
+        const employeeName =
+          employee?.name ||
+          employee?.fullName ||
+          employee?.code ||
+          (employeeId != null ? `ID: ${employeeId}` : "Chưa có nhân viên");
+        const amount = formatCurrency(worker.actualTotalAmount);
 
-      const employeeIds = declarationWorkers
+        const tagContainer = document.createElement("span");
+        tagContainer.style.display = "inline-flex";
+        tagContainer.style.maxWidth = "100%";
 
-        .map((item) => Number(item?.idEmployee))
-
-        .filter((id) => !Number.isNaN(id) && id > 0);
-
-      // =============================================
-      // LOẠI BỎ ID TRÙNG
-      // NHƯNG GIỮ NGUYÊN THỨ TỰ
-      // =============================================
-
-      const uniqueEmployeeIds = [...new Set(employeeIds)];
-
-      // =============================================
-      // KHÔNG CÓ ID NHÂN VIÊN HỢP LỆ
-      // =============================================
-
-      if (uniqueEmployeeIds.length === 0) {
-        ctx.render(result);
-      } else {
-        // =========================================
-        // LOAD DANH SÁCH NHÂN VIÊN
-        // =========================================
-
-        const response = await ctx.request({
-          url: `${EMPLOYEE_COLLECTION}:list`,
-
-          method: "get",
-
-          params: {
-            page: 1,
-
-            pageSize: uniqueEmployeeIds.length,
-
-            fields: ["id", "name", "fullName", "code"],
-
-            filter: JSON.stringify({
-              id: {
-                $in: uniqueEmployeeIds,
-              },
-            }),
-          },
-        });
-
-        const employees = response?.data?.data || [];
-
-        // =========================================
-        // TẠO MAP
-        //
-        // employee ID
-        //        ↓
-        // employee info
-        // =========================================
-
-        const employeeMap = new Map(
-          employees.map((employee) => [Number(employee.id), employee]),
+        ctx.render(
+          <Tag color="blue">
+            <Flex gap="small">
+              <Text style={{ color: "inherit" }}>
+                {employeeName}({employeeSkillLevel})
+              </Text>
+              {amount && (
+                <>
+                  {" - "}
+                  <Text style={{ color: "#52c41a" }}>{amount} VNĐ</Text>
+                </>
+              )}
+            </Flex>
+          </Tag>,
+          tagContainer,
         );
 
-        // =========================================
-        // CLEAR NỘI DUNG CŨ
-        // =========================================
-
-        result.innerHTML = "";
-
-        // =========================================
-        // TẠO TAG CHO TỪNG NHÂN VIÊN
-        //
-        // GIỮ NGUYÊN THỨ TỰ
-        // TRONG
-        // PUN_Construction_Declaration_Workers
-        // =========================================
-
-        uniqueEmployeeIds.forEach((employeeId) => {
-          const employee = employeeMap.get(employeeId);
-
-          const employeeName =
-            employee?.name ||
-            employee?.fullName ||
-            employee?.code ||
-            `ID: ${employeeId}`;
-
-          // =====================================
-          // TẠO CONTAINER CHO TAG
-          // =====================================
-
-          const tagContainer = document.createElement("span");
-
-          tagContainer.style.display = "inline-flex";
-
-          tagContainer.style.maxWidth = "100%";
-
-          // =====================================
-          // RENDER ANT DESIGN TAG
-          // =====================================
-
-          ctx.render(
-            <Tag color="blue">{employeeName}</Tag>,
-
-            tagContainer,
-          );
-
-          result.appendChild(tagContainer);
-        });
-      }
+        result.appendChild(tagContainer);
+      });
     }
   } catch (error) {
     console.error("Load declaration worker names error:", error);
