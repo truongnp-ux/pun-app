@@ -29,7 +29,7 @@ const PROJECT_COLLECTION = "MD_Project";
 
 const PRODUCT_GROUP_COLLECTION = "PUN_Product_Groups";
 
-const MASTER_DATA_COLLECTION = "PUN_Master_Data_App";
+const PUN_REPORT_BOQ_IMPORTED_COLLECTION = "PUN_Report_BOQ_Imported";
 
 const PAGE_SIZE = 50;
 
@@ -306,38 +306,22 @@ const App = () => {
   const loadImportedSourceIds = async () => {
     try {
       const response = await ctx.request({
-        url: `${MASTER_DATA_COLLECTION}:list`,
+        url: `${PUN_REPORT_BOQ_IMPORTED_COLLECTION}:list`,
 
         method: "get",
 
         params: {
           page: 1,
 
-          pageSize: 10000,
+          pageSize: 1,
 
-          fields: ["sourceId"],
-
-          filter: JSON.stringify({
-            sourceType: {
-              $eq: SOURCE_TYPE,
-            },
-          }),
+          fields: ["sourceIds"],
         },
       });
 
       const data = response?.data?.data || [];
 
-      const sourceIds = data
-
-        .map((item) => item.sourceId)
-
-        .filter(
-          (id) => id !== null && id !== undefined && String(id).trim() !== "",
-        )
-
-        .map((id) => Number(id))
-
-        .filter((id) => !Number.isNaN(id));
+      const sourceIds = data.length > 0 ? data[0].sourceIds : [];
 
       console.log("Imported TD_ReportBOQ sourceIds:", sourceIds);
 
@@ -1193,47 +1177,56 @@ const App = () => {
       }}
     >
       {/* ===================================================
-                FILTER
+                TABLE CARD
             =================================================== */}
 
-      <div
-        style={{
-          padding: 16,
+      <Card
+        title="Danh sách BOQ"
+        extra={
+          <Flex justify="end" align="center" gap={12} wrap="wrap">
+            <Typography.Title
+              level={5}
+              style={{
+                marginBottom: 0,
+              }}
+            >
+              Đã chọn: {selectedRowKeys.length}
+            </Typography.Title>
 
-          marginBottom: 16,
+            <Button
+              danger
+              disabled={selectedRowKeys.length === 0}
+              onClick={() => {
+                setSelectedRowKeys([]);
 
-          border: "1px solid #f0f0f0",
-
-          borderRadius: 6,
-
-          background: "#fafafa",
-
-          width: "100%",
-
-          boxSizing: "border-box",
-        }}
+                setProductGroupMap({});
+              }}
+            >
+              Bỏ chọn
+            </Button>
+          </Flex>
+        }
       >
-        <Form form={form} layout="vertical" onFinish={handleSearch}>
-          <div
-            style={{
-              display: "grid",
+        {/* =================================================
+                    SEARCH
+                ================================================= */}
 
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-
-              gap: "0 12px",
-
-              width: "100%",
-            }}
-          >
-            {/* =================================================
-                            DỰ ÁN
-                        ================================================= */}
-
+        <Flex
+          justify="start"
+          align="end"
+          gap={12}
+          wrap="wrap"
+          style={{
+            marginBottom: 16,
+          }}
+        >
+          <Form form={form} layout="vertical" onFinish={handleSearch}>
             <Form.Item
               label="Theo dự án"
               name="ID_Project_Definition"
               style={{
-                marginBottom: 12,
+                marginBottom: 0,
+                width: 300,
               }}
             >
               <Select
@@ -1243,6 +1236,7 @@ const App = () => {
                 filterOption={false}
                 loading={projectLoading}
                 placeholder="Chọn dự án"
+                popupMatchSelectWidth={400}
                 options={projectOptions}
                 onSearch={(keyword) => {
                   projectRequestRef.current += 1;
@@ -1287,54 +1281,7 @@ const App = () => {
                 }}
               />
             </Form.Item>
-          </div>
-        </Form>
-      </div>
-
-      {/* ===================================================
-                TABLE CARD
-            =================================================== */}
-
-      <Card
-        title="Danh sách BOQ"
-        extra={
-          <Flex justify="end" align="center" gap={12} wrap="wrap">
-            <Typography.Title
-              level={5}
-              style={{
-                marginBottom: 0,
-              }}
-            >
-              Đã chọn: {selectedRowKeys.length}
-            </Typography.Title>
-
-            <Button
-              danger
-              disabled={selectedRowKeys.length === 0}
-              onClick={() => {
-                setSelectedRowKeys([]);
-
-                setProductGroupMap({});
-              }}
-            >
-              Bỏ chọn
-            </Button>
-          </Flex>
-        }
-      >
-        {/* =================================================
-                    SEARCH
-                ================================================= */}
-
-        <Flex
-          justify="start"
-          align="center"
-          gap={12}
-          wrap="wrap"
-          style={{
-            marginBottom: 16,
-          }}
-        >
+          </Form>
           <Input
             value={searchValues.search}
             placeholder="Tìm kiếm"

@@ -93,22 +93,43 @@ const escapeHtml = (value) =>
     /[&<>"']/g,
     (char) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        char
+      char
       ],
   );
 const workerMoney = (item) => {
   const workers = item.employeeWorkers || [];
   return workers.length
     ? workers.reduce(
-        (sum, worker) =>
-          sum +
-          number(
-            worker.actualTotalAmount || worker.totalAmount || worker.amount,
-          ),
-        0,
-      )
+      (sum, worker) =>
+        sum +
+        number(
+          worker.actualTotalAmount || worker.totalAmount || worker.amount,
+        ),
+      0,
+    )
     : number(item.actualTotalAmount || item.totalAmount);
 };
+
+const PAGE_SIZE = 200;
+const SEARCH_DEBOUNCE = 500;
+
+const hasNextPage = (meta, page) => {
+  if (typeof meta?.hasNext === "boolean") return meta.hasNext;
+  return Number(meta?.page ?? page) < Number(meta?.totalPage);
+};
+
+async function loadFirstPage(collection, params, isCancelled = () => false) {
+  if (isCancelled()) return [];
+  const response = await ctx.request({
+    url: `${collection}:list`,
+    method: "get",
+    params: { ...params, page: 1, pageSize: PAGE_SIZE },
+  });
+  if (isCancelled()) return [];
+  const rows = response?.data?.data;
+  if (!Array.isArray(rows)) throw new Error(`Không thể đọc dữ liệu ${collection}.`);
+  return rows;
+}
 
 async function loadAll(
   collection,
@@ -121,17 +142,22 @@ async function loadAll(
     const response = await ctx.request({
       url: `${collection}:list`,
       method: "get",
-      params: { ...params, sort, page, pageSize: 500 },
+      params: { ...params, sort, page, pageSize: PAGE_SIZE },
     });
     if (isCancelled()) return [];
     const rows = response?.data?.data;
     if (!Array.isArray(rows))
       throw new Error(`Không thể đọc dữ liệu ${collection}.`);
     result.push(...rows);
+    const meta = response?.data?.meta;
+    if (typeof meta?.hasNext === "boolean" || meta?.totalPage != null) {
+      if (!hasNextPage(meta, page)) break;
+      continue;
+    }
     const total = response?.data?.meta?.count ?? response?.data?.meta?.total;
     if (
       !rows.length ||
-      (total != null ? result.length >= Number(total) : rows.length < 500)
+      (total != null ? result.length >= Number(total) : rows.length < PAGE_SIZE)
     )
       break;
   }
@@ -371,6 +397,8 @@ function AreaChart({ rows }) {
 function App() {
   const [projects, setProjects] = useState([]);
   const [projectId, setProjectId] = useState(null);
+  const [projectSearch, setProjectSearch] = useState("");
+  const selectedProjectRef = useRef(null);
   const [projectLoading, setProjectLoading] = useState(true);
   const [projectError, setProjectError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -381,36 +409,50 @@ function App() {
     let cancelled = false;
     setProjectLoading(true);
     setProjectError(null);
-    loadAll(
+    const timer = setTimeout(() => loadFirstPage(
       "PUN_Projects",
-      { fields: ["id", "Project_definition", "Name"] },
+      {
+        fields: ["id", "Project_definition", "Name"],
+        sort: ["-id"],
+        filter: JSON.stringify(projectSearch.trim() ? {
+          $or: [
+            { Project_definition: { $includes: projectSearch.trim() } },
+            { Name: { $includes: projectSearch.trim() } },
+          ],
+        } : {}),
+      },
       () => cancelled,
     )
       .then((list) => {
         if (cancelled) return;
-        setProjects(list);
-        setProjectId((current) =>
-          list.some((item) => String(item.id) === String(current))
-            ? current
-            : (list[0]?.id ?? null),
-        );
+        const selected = selectedProjectRef.current;
+        setProjects(selected && !list.some(item => String(item.id) === String(selected.id))
+          ? [selected, ...list] : list);
+        if (!selected && !projectSearch && list.length) {
+          selectedProjectRef.current = list[0];
+          setProjectId(list[0].id);
+        }
       })
       .catch(() => {
         if (!cancelled) setProjectError("Không thể tải danh sách dự án.");
       })
       .finally(() => {
         if (!cancelled) setProjectLoading(false);
-      });
+      }), projectSearch ? SEARCH_DEBOUNCE : 0);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [revision]);
+  }, [revision, projectSearch]);
 
   useEffect(() => {
     let cancelled = false;
     setData({ areas: [], unallocated: [] });
     setError(null);
-    if (projectId == null) return;
+    if (projectId == null) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const filter = JSON.stringify({ idProject: { $eq: projectId } });
     Promise.all([
@@ -663,9 +705,13 @@ function App() {
           <Select
             aria-label="Dự án"
             showSearch
-            optionFilterProp="label"
+            filterOption={false}
+            onSearch={setProjectSearch}
             value={projectId}
-            onChange={setProjectId}
+            onChange={(value) => {
+              selectedProjectRef.current = projects.find(item => String(item.id) === String(value)) || null;
+              setProjectId(value);
+            }}
             loading={projectLoading}
             style={{ width: 440, maxWidth: "100%" }}
             placeholder="Chọn dự án"
@@ -892,8 +938,8 @@ function App() {
                         {value == null
                           ? "—"
                           : number(value).toLocaleString("vi-VN", {
-                              maximumFractionDigits: 6,
-                            })}
+                            maximumFractionDigits: 6,
+                          })}
                         {row.unit ? ` ${row.unit}` : ""}
                       </span>
                     ),
@@ -905,7 +951,7 @@ function App() {
                     render: (_, row) =>
                       money(
                         row.boqValue ??
-                          number(row.remainingQuantity) * number(row.costPrice),
+                        number(row.remainingQuantity) * number(row.costPrice),
                       ),
                   },
                 ]}

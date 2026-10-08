@@ -29,7 +29,7 @@ const PUN_IPO_COLLECTION = "PUN_IPO_Data";
 
 const PROJECT_COLLECTION = "MD_Project";
 
-const MASTER_DATA_COLLECTION = "PUN_Master_Data_App";
+const PUN_IPO_IMPORTED_COLLECTION = "PUN_IPO_Imported";
 
 const PAGE_SIZE = 50;
 
@@ -179,36 +179,24 @@ const App = () => {
   const loadImportedSourceIds = async () => {
     try {
       const response = await ctx.request({
-        url: `${MASTER_DATA_COLLECTION}:list`,
+        url: `${PUN_IPO_IMPORTED_COLLECTION}:list`,
 
         method: "get",
 
         params: {
           page: 1,
 
-          pageSize: 10000,
+          pageSize: 1,
 
-          fields: ["sourceId"],
-
-          filter: JSON.stringify({
-            sourceType: {
-              $eq: SOURCE_TYPE,
-            },
-          }),
+          fields: ["sourceIds"],
         },
       });
 
       const data = response?.data?.data || [];
 
-      const sourceIds = data
-        .map((item) => item.sourceId)
-        .filter(
-          (id) => id !== null && id !== undefined && String(id).trim() !== "",
-        )
-        .map((id) => Number(id))
-        .filter((id) => !Number.isNaN(id));
+      const sourceIds = data.length > 0 ? data[0].sourceIds : [];
 
-      console.log("Imported MD_IPO sourceIds:", sourceIds);
+      console.log("Imported TD_ReportBOQ sourceIds:", sourceIds);
 
       return sourceIds;
     } catch (error) {
@@ -842,54 +830,47 @@ const App = () => {
         width: "100%",
       }}
     >
-      {/* ===================================================
-                FILTER
-            =================================================== */}
+      <Card
+        title="Danh sách IPO"
+        extra={
+          <Flex justify="end" align="center" gap={12} wrap="wrap">
+            <Typography.Title
+              level={5}
+              style={{
+                marginBottom: 0,
+              }}
+            >
+              Đã chọn: {selectedRowKeys.length}
+            </Typography.Title>
 
-      <div
-        style={{
-          padding: 16,
-
-          marginBottom: 16,
-
-          border: "1px solid #f0f0f0",
-
-          borderRadius: 6,
-
-          background: "#fafafa",
-
-          width: "100%",
-
-          boxSizing: "border-box",
-        }}
+            <Button
+              danger
+              disabled={selectedRowKeys.length === 0}
+              onClick={() => {
+                setSelectedRowKeys([]);
+              }}
+            >
+              Bỏ chọn
+            </Button>
+          </Flex>
+        }
       >
-        <Form
-          form={form}
-          layout="vertical"
-          // onFinish={
-          //     handleSearch
-          // }
+        <Flex
+          justify="start"
+          align="end"
+          gap={12}
+          wrap="wrap"
+          style={{
+            marginBottom: 16,
+          }}
         >
-          <div
-            style={{
-              display: "grid",
-
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-
-              gap: "0 12px",
-
-              width: "100%",
-            }}
-          >
-            {/* =========================================
-                            DỰ ÁN
-                        ========================================= */}
-
+          <Form form={form} layout="vertical">
             <Form.Item
-              label="Tìm kiếm theo dự án"
+              label="Dự án"
               name="ID_Project"
               style={{
-                marginBottom: 12,
+                marginBottom: 0,
+                width: 300,
               }}
             >
               <Select
@@ -897,6 +878,7 @@ const App = () => {
                 allowClear
                 showSearch
                 filterOption={false}
+                popupMatchSelectWidth={400}
                 loading={projectLoading}
                 placeholder="Chọn dự án"
                 options={projectOptions}
@@ -953,45 +935,9 @@ const App = () => {
                 }}
               />
             </Form.Item>
-          </div>
-        </Form>
-      </div>
-      <Card
-        title="Danh sách IPO"
-        extra={
-          <Flex justify="end" align="center" gap={12} wrap="wrap">
-            <Typography.Title
-              level={5}
-              style={{
-                marginBottom: 0,
-              }}
-            >
-              Đã chọn: {selectedRowKeys.length}
-            </Typography.Title>
-
-            <Button
-              danger
-              disabled={selectedRowKeys.length === 0}
-              onClick={() => {
-                setSelectedRowKeys([]);
-              }}
-            >
-              Bỏ chọn
-            </Button>
-          </Flex>
-        }
-      >
-        <Flex
-          justify="start"
-          align="center"
-          gap={12}
-          wrap="wrap"
-          style={{
-            marginBottom: 16,
-          }}
-        >
+          </Form>
           <Input
-            placeholder="Tìm kiếm"
+            placeholder="Tìm kiếm mã/tên thành phẩm, mã BOQ"
             allowClear
             prefix={<SearchOutlined />}
             style={{
@@ -1018,7 +964,7 @@ const App = () => {
           size="middle"
           scroll={{
             x: "max-content",
-            y: 500,
+            y: 400,
           }}
           pagination={{
             current: currentPage,

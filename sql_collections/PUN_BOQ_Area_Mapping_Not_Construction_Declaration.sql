@@ -4,7 +4,7 @@
 SELECT
     bam."id" AS "idBoqAreaMapping",
     bam."idMasterDataApp" AS "idMasterDataApp",
-
+    bam."createdAt" AS "createdAt",
     m."itemCode" AS "itemCode",
     m."itemName" AS "itemName",
     m."idProject" AS "idProject",

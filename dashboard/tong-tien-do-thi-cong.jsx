@@ -52,7 +52,7 @@ const CONSTRUCTION_DECLARATION_COLLECTION =
 // Danh mục loại Master Data (thay cho BUILT-IN / FITOUT / LOOSE & DOOR cố định)
 const MASTER_DATA_TYPES_COLLECTION = "PUN_Master_Data_Types_V2";
 
-const PAGE_SIZE = 100000;
+const PAGE_SIZE = 200;
 const SEARCH_DEBOUNCE = 500;
 const NA = "N/A";
 
@@ -64,6 +64,46 @@ const dayjs = ctxDayjs || window.dayjs;
 
 const getResponseData = (response) => {
   return response?.data?.data || [];
+};
+
+// hasNext is authoritative when supplied; totalPage supports the other API shape.
+const hasNextPage = (meta, requestedPage) => {
+  if (typeof meta?.hasNext === "boolean") return meta.hasNext;
+  const totalPage = Number(meta?.totalPage);
+  const page = Number(meta?.page ?? requestedPage);
+  return (
+    Number.isFinite(totalPage) && Number.isFinite(page) && page < totalPage
+  );
+};
+
+// Select options only need the first page, including keyword searches.
+const fetchFirstPage = async (options, isCurrent = () => true) => {
+  if (!isCurrent()) return [];
+  const response = await ctx.request({
+    ...options,
+    params: { ...options.params, page: 1, pageSize: PAGE_SIZE },
+  });
+  return isCurrent() ? getResponseData(response) : [];
+};
+
+const fetchAllPages = async (options, isCurrent = () => true) => {
+  const records = [];
+  let page = 1;
+
+  while (isCurrent()) {
+    const response = await ctx.request({
+      ...options,
+      params: { ...options.params, page, pageSize: PAGE_SIZE },
+    });
+    if (!isCurrent()) return [];
+
+    const rows = getResponseData(response);
+    for (const row of rows) records.push(row);
+    if (!hasNextPage(response?.data?.meta, page)) break;
+    page += 1;
+  }
+
+  return records;
 };
 
 const normalizeId = (value) => {
@@ -384,12 +424,15 @@ const App = () => {
   const [rawPlanItems, setRawPlanItems] = useState([]);
 
   const projectSearchTimerRef = useRef(null);
+  const projectRequestRef = useRef(0);
+  const fetchRequestRef = useRef(0);
 
   // =======================================================
   // LOAD PROJECTS
   // =======================================================
 
   const loadProjects = useCallback(async (keyword = "") => {
+    const requestId = ++projectRequestRef.current;
     try {
       setProjectLoading(true);
       const search = String(keyword || "").trim();
@@ -402,24 +445,24 @@ const App = () => {
         ];
       }
 
-      const response = await ctx.request({
+      const response = await fetchFirstPage({
         url: `${PROJECTS_COLLECTION}:list`,
         method: "get",
         params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
           sort: ["-id"],
           fields: ["id", "Project_definition", "Name"],
           filter: JSON.stringify(filter),
         },
-      });
+      }, () => requestId === projectRequestRef.current);
 
-      setProjects(getResponseData(response));
+      if (requestId !== projectRequestRef.current) return;
+      setProjects(response);
+      return response;
     } catch (error) {
       console.error("Load projects error:", error);
-      message.error("Không thể tải danh sách dự án.");
+      if (requestId === projectRequestRef.current) message.error("Không thể tải danh sách dự án.");
     } finally {
-      setProjectLoading(false);
+      if (requestId === projectRequestRef.current) setProjectLoading(false);
     }
   }, []);
 
@@ -428,33 +471,51 @@ const App = () => {
   // =======================================================
 
   const loadData = useCallback(async (filterValues = {}) => {
+    const requestId = ++fetchRequestRef.current;
+    const isCurrent = () => requestId === fetchRequestRef.current;
     setDataLoading(true);
     try {
       const { projectId } = filterValues;
+      if (projectId == null || projectId === "" || !Number.isFinite(Number(projectId))) {
+        setRawPlanItems([]);
+        return;
+      }
 
       // 1. Danh sách dự án
-      const projectsRes = await ctx.request({
+      const projectsRes = await fetchAllPages({
         url: `${PROJECTS_COLLECTION}:list`,
         method: "get",
         params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
+          sort: ["id"],
           fields: ["id", "Project_definition", "Name"],
-          ...(projectId
-            ? { filter: JSON.stringify({ id: { $eq: Number(projectId) } }) }
-            : {}),
+          filter: JSON.stringify({ id: { $eq: Number(projectId) } }),
         },
-      });
-      const projectList = getResponseData(projectsRes);
+      }, isCurrent);
+      if (!isCurrent()) return;
+      const projectList = projectsRes;
       const projectIds = projectList
         .map((p) => Number(p.id))
         .filter((id) => !isNaN(id));
 
       if (projectIds.length === 0) {
-        setRawPlanItems(SAMPLE_BASELINE_DATA);
-        setDataLoading(false);
+        setRawPlanItems([]);
+        if (isCurrent()) setDataLoading(false);
         return;
       }
+
+      const allocatedAreas = await fetchAllPages({
+        url: `${ALLOCATED_AREAS_COLLECTION}:list`,
+        method: "get",
+        params: {
+          sort: ["id"],
+          fields: ["id", "idArea", "fullName", "idProject"],
+          filter: JSON.stringify({ idProject: { $in: projectIds } }),
+        },
+      }, isCurrent)
+        .catch(() => []);
+      if (!isCurrent()) return;
+      const areaIds = [...new Set(allocatedAreas.map(area => normalizeId(area.idArea ?? area.id))
+        .filter(id => id != null && Number.isFinite(id)))];
 
       // 2. Fetch song song
       const [
@@ -464,92 +525,76 @@ const App = () => {
         declarationsRes,
         masterTypesRes,
       ] = await Promise.all([
-        ctx
-          .request({
-            url: `${ALLOCATED_AREAS_COLLECTION}:list`,
-            method: "get",
-            params: {
-              page: 1,
-              pageSize: PAGE_SIZE,
-              fields: ["id", "idArea", "fullName", "idProject"],
-              filter: JSON.stringify({ idProject: { $in: projectIds } }),
-            },
-          })
-          .catch(() => null),
+        Promise.resolve(allocatedAreas),
 
-        ctx
-          .request({
-            url: `${AREA_PERIODS_COLLECTION}:list`,
-            method: "get",
-            params: {
-              page: 1,
-              pageSize: PAGE_SIZE,
-              fields: ["id", "idArea", "startDate", "endDate"],
-            },
-          })
-          .catch(() => null),
+        areaIds.length ? fetchAllPages({
+          url: `${AREA_PERIODS_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+            fields: ["id", "idArea", "startDate", "endDate"],
+            filter: JSON.stringify({ idArea: { $in: areaIds } }),
+          },
+        }, isCurrent)
+          .catch(() => []) : Promise.resolve([]),
 
-        ctx
-          .request({
-            url: `${ALLOCATED_MASTER_DATA_COLLECTION}:list`,
-            method: "get",
-            params: {
-              page: 1,
-              pageSize: PAGE_SIZE,
-              fields: [
-                "ID",
-                "idProject",
-                "idArea",
-                "masterDataProductGroup",
-                "masterDataProductGroupId",
-                "masterDataTypeId",
-              ],
-              filter: JSON.stringify({ idProject: { $in: projectIds } }),
-            },
-          })
-          .catch(() => null),
+        fetchAllPages({
+          url: `${ALLOCATED_MASTER_DATA_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["ID", "idProject", "idArea", "masterDataTypeId"],
+            fields: [
+              "ID",
+              "idProject",
+              "idArea",
+              "masterDataProductGroup",
+              "masterDataProductGroupId",
+              "masterDataTypeId",
+            ],
+            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+          },
+        }, isCurrent)
+          .catch(() => []),
 
-        ctx
-          .request({
-            url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-            method: "get",
-            params: {
-              page: 1,
-              pageSize: PAGE_SIZE,
-              fields: [
-                "id",
-                "idProject",
-                "idMasterData",
-                "idArea",
-                "masterDataProductGroup",
-                "masterDataProductGroupId",
-                "masterDataTypeId",
-              ],
-              filter: JSON.stringify({ idProject: { $in: projectIds } }),
-            },
-          })
-          .catch(() => null),
+        fetchAllPages({
+          url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+            fields: [
+              "id",
+              "idProject",
+              "idMasterData",
+              "idArea",
+              "masterDataProductGroup",
+              "masterDataProductGroupId",
+              "masterDataTypeId",
+            ],
+            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+          },
+        }, isCurrent)
+          .catch(() => []),
 
         // Loại master data: { id: "B001-BUILTIN", title: "B001 - BUILT IN", idProject }
-        ctx
-          .request({
-            url: `${MASTER_DATA_TYPES_COLLECTION}:list`,
-            method: "get",
-            params: {
-              page: 1,
-              pageSize: PAGE_SIZE,
-              fields: ["id", "title", "idProject"],
-              filter: JSON.stringify({ idProject: { $in: projectIds } }),
-            },
-          })
-          .catch(() => null),
+        fetchAllPages({
+          url: `${MASTER_DATA_TYPES_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+            fields: ["id", "title", "idProject"],
+            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+          },
+        }, isCurrent)
+          .catch(() => []),
       ]);
 
-      const allocatedAreasList = getResponseData(allocatedAreasRes);
-      const areaPeriodsList = getResponseData(areaPeriodsRes);
-      const allocatedDataList = getResponseData(allocatedMasterDataRes);
-      const declarationsList = getResponseData(declarationsRes);
-      const masterTypesList = getResponseData(masterTypesRes);
+      if (!isCurrent()) return;
+
+      const allocatedAreasList = allocatedAreasRes;
+      const areaPeriodsList = areaPeriodsRes;
+      const allocatedDataList = allocatedMasterDataRes;
+      const declarationsList = declarationsRes;
+      const masterTypesList = masterTypesRes;
 
       // Map loại master data: `${idProject}|${typeId}` -> { id, idProject, name }
       const typeMap = {};
@@ -708,10 +753,11 @@ const App = () => {
         setRawPlanItems([]);
       }
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Load data error:", error);
       setRawPlanItems([]);
     } finally {
-      setDataLoading(false);
+      if (isCurrent()) setDataLoading(false);
     }
   }, []);
 
@@ -724,8 +770,19 @@ const App = () => {
     };
     form.setFieldsValue(initialValues);
 
-    loadProjects();
-    loadData(initialValues);
+    let cancelled = false;
+    loadProjects().then(list => {
+      if (cancelled || !list) return;
+      const values = { ...form.getFieldsValue(), projectId: list[0] ? Number(list[0].id) : null };
+      form.setFieldsValue(values);
+      loadData(values);
+    });
+    return () => {
+      cancelled = true;
+      projectRequestRef.current += 1;
+      fetchRequestRef.current += 1;
+      clearTimeout(projectSearchTimerRef.current);
+    };
   }, [form, loadProjects, loadData]);
 
   // Handlers
@@ -738,20 +795,22 @@ const App = () => {
   };
 
   const handleValuesChange = (changedValues, allValues) => {
-    if (changedValues.projectId !== undefined) {
+    if (Object.prototype.hasOwnProperty.call(changedValues, "projectId")) {
       loadData(allValues);
     }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     const resetValues = {
       evalDate: dayjs("2026-09-15"),
       projectId: null,
       statusFilter: null,
     };
-    form.resetFields();
+    clearTimeout(projectSearchTimerRef.current);
+    const list = await loadProjects();
+    if (!list) return;
+    resetValues.projectId = list[0] ? Number(list[0].id) : null;
     form.setFieldsValue(resetValues);
-    loadProjects();
     loadData(resetValues);
   };
 
@@ -1077,7 +1136,7 @@ const App = () => {
             >
               <Select
                 showSearch
-                allowClear
+                allowClear={false}
                 placeholder="Chọn dự án"
                 style={{ width: "100%" }}
                 loading={projectLoading}
@@ -1158,7 +1217,7 @@ const App = () => {
             title="Chênh lệch trung bình"
             icon={
               summaryCards.avgDiffNum !== null &&
-              summaryCards.avgDiffNum < 0 ? (
+                summaryCards.avgDiffNum < 0 ? (
                 <FallOutlined style={{ fontSize: 18 }} />
               ) : (
                 <RiseOutlined style={{ fontSize: 18 }} />

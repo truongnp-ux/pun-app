@@ -11,6 +11,7 @@ SELECT
     m."projectCode" AS "projectCode",
     m."projectName" AS "projectName",
     m."unit" AS "unit",
+    m."createdAt" AS "createdAt",
    'Khu vực chưa xác định' AS "areaName",
 
     (

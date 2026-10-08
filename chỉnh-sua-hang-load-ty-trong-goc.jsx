@@ -25,6 +25,8 @@ const {
   ReloadOutlined,
   SaveOutlined,
   CheckOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
   CloseOutlined,
   EditOutlined,
 } = antdIcons;
@@ -39,7 +41,7 @@ const MASTER_DATA_COLLECTION = "PUN_Master_Data_App";
 const PROCESS_TYPE_COLLECTION = "PUN_Process_Types";
 const PROJECT_COLLECTION = "PUN_Projects";
 const PROJECT_SEARCH_DELAY = 1000;
-
+const PAGE_SIZE = 20;
 /**
  * Workflow Key thực tế
  */
@@ -111,7 +113,7 @@ const BulkWeightRatioApp = () => {
 
   const [page, setPage] = useState(1);
 
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
   const [totalMasterData, setTotalMasterData] = useState(0);
 
@@ -135,9 +137,9 @@ const BulkWeightRatioApp = () => {
 
   const [appliedSearchFilters, setAppliedSearchFilters] = useState({});
 
-  const [debouncedTextFilters, setDebouncedTextFilters] = useState({
-    keyword: "",
-  });
+  const [selectAllLoading, setSelectAllLoading] = useState(false);
+  const selectAllInProgressRef = useRef(false);
+  const selectionBusy = selectAllLoading || submitting;
   const masterDataRequestRef = useRef(0);
 
   const [projects, setProjects] = useState([]);
@@ -228,6 +230,8 @@ const BulkWeightRatioApp = () => {
    * ----------------------------------------------------- */
 
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const allMasterRowsSelected =
+    totalMasterData > 0 && selectedRowKeys.length === totalMasterData;
 
   /* -----------------------------------------------------
    * Weight Ratios
@@ -260,7 +264,18 @@ const BulkWeightRatioApp = () => {
   /**
    * Cập nhật một field search.
    */
+  const resetMasterSelection = () => {
+    setSelectedRowKeys([]);
+    setMasterData([]);
+    setTotalMasterData(0);
+    setPage(1);
+    ++masterDataRequestRef.current;
+    setLoadingMasterData(true);
+  };
+
   const updateSearchField = (field, value) => {
+    if (selectionBusy || selectAllInProgressRef.current) return;
+    resetMasterSelection();
     setSearchInputFilters((previous) => ({
       ...previous,
 
@@ -366,6 +381,8 @@ const BulkWeightRatioApp = () => {
       const total =
         response?.data?.meta?.count ??
         response?.data?.meta?.totalCount ??
+        response?.data?.meta?.total ??
+        response?.data?.total ??
         response?.data?.count ??
         (Array.isArray(rows) ? rows.length : 0);
 
@@ -373,7 +390,7 @@ const BulkWeightRatioApp = () => {
 
       setMasterData(Array.isArray(rows) ? rows : []);
 
-      setTotalMasterData(total);
+      setTotalMasterData(Number(total) || 0);
 
       setPage(targetPage);
 
@@ -399,39 +416,29 @@ const BulkWeightRatioApp = () => {
    * ===================================================== */
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const next = {
-        keyword: searchInputFilters.keyword.trim(),
-      };
-      setDebouncedTextFilters((previous) =>
-        Object.keys(next).every((field) => next[field] === previous[field])
-          ? previous
-          : next,
-      );
-    }, PROJECT_SEARCH_DELAY);
-    return () => clearTimeout(timer);
-  }, [searchInputFilters.keyword]);
-
-  useEffect(() => {
-    const nextSearchFilters = Object.fromEntries(
-      Object.entries({
-        ...debouncedTextFilters,
-        idProject: searchInputFilters.idProject,
-      }).filter(([, value]) => value !== "" && value != null),
-    );
-    setAppliedSearchFilters(nextSearchFilters);
-    loadMasterData(1, pageSize, nextSearchFilters);
-    return () => {
-      masterDataRequestRef.current += 1;
+    const nextSearchFilters = {
+      idProject: searchInputFilters.idProject,
+      keyword: searchInputFilters.keyword.trim(),
     };
-  }, [debouncedTextFilters, searchInputFilters.idProject]);
+    const keywordChanged =
+      nextSearchFilters.keyword !== (appliedSearchFilters.keyword || "");
+    const timer = setTimeout(
+      () => {
+        setAppliedSearchFilters(nextSearchFilters);
+        loadMasterData(1, pageSize, nextSearchFilters);
+      },
+      keywordChanged && nextSearchFilters.keyword ? PROJECT_SEARCH_DELAY : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      ++masterDataRequestRef.current;
+    };
+  }, [searchInputFilters]);
 
   const handleClearSearch = () => {
-    setSearchInputFilters({
-      idProject: "",
-      keyword: "",
-    });
-    setDebouncedTextFilters({ keyword: "" });
+    if (selectionBusy || selectAllInProgressRef.current) return;
+    resetMasterSelection();
+    setSearchInputFilters({ idProject: "", keyword: "" });
     setSelectedProjectOption(null);
     setProjectSearch("");
   };
@@ -511,11 +518,11 @@ const BulkWeightRatioApp = () => {
    * SELECTED MASTER DATA
    * ===================================================== */
 
-  const selectedMasterData = useMemo(() => {
-    const selectedIds = new Set(selectedRowKeys.map((id) => String(id)));
-
-    return masterData.filter((item) => selectedIds.has(String(item.id)));
-  }, [masterData, selectedRowKeys]);
+  // Workflow chỉ cần ID; giữ đủ lựa chọn ở mọi trang.
+  const selectedMasterData = useMemo(
+    () => selectedRowKeys.map((id) => ({ id })),
+    [selectedRowKeys],
+  );
 
   /* =====================================================
    * TOTAL WEIGHT RATIO
@@ -676,61 +683,6 @@ const BulkWeightRatioApp = () => {
   }, []);
 
   /* =====================================================
-   * PROCESS TYPE COLUMNS
-   * ===================================================== */
-
-  const processTypeColumns = useMemo(() => {
-    return [
-      {
-        title: "Tên công đoạn",
-
-        dataIndex: "name",
-
-        key: "name",
-
-        width: 300,
-
-        render: (value, record) => (
-          <div>
-            <Typography.Text>{value || "-"}</Typography.Text>
-            <Typography.Text
-              type="secondary"
-              style={{ display: "block", fontSize: 12 }}
-            >
-              Mặc định: {formatNumber(record.weightRatio)}%
-            </Typography.Text>
-          </div>
-        ),
-      },
-
-      {
-        title: "Tỷ trọng (%)",
-
-        key: "weightRatioInput",
-
-        width: 220,
-
-        align: "right",
-
-        render: (_, record) => (
-          <InputNumber
-            min={0}
-            max={100}
-            value={weightRatios[record.id] ?? 0}
-            addonAfter="%"
-            style={{
-              width: 120,
-            }}
-            onChange={(value) => {
-              updateWeightRatio(record.id, value);
-            }}
-          />
-        ),
-      },
-    ];
-  }, [weightRatios]);
-
-  /* =====================================================
    * ROW SELECTION
    * ===================================================== */
 
@@ -738,40 +690,103 @@ const BulkWeightRatioApp = () => {
     selectedRowKeys,
 
     onChange: (keys) => {
+      if (loadingMasterData || selectionBusy) return;
       setSelectedRowKeys(keys);
     },
+    preserveSelectedRowKeys: true,
+    getCheckboxProps: () => ({ disabled: loadingMasterData || selectionBusy }),
   };
 
-  /* =====================================================
-   * RESET
-   * ===================================================== */
-
-  const handleReset = () => {
-    setSelectedRowKeys([]);
-
-    const resetRatios = {};
-
-    processTypes.forEach((item) => {
-      resetRatios[item.id] = toNumber(item.weightRatio);
+  const getAllFilteredMasterData = async () => {
+    const filter = JSON.stringify({
+      parentId: { $empty: true },
+      ...buildSearchFilter(appliedSearchFilters),
     });
+    const records = [];
+    const seenIds = new Set();
+    let expectedTotal = null;
 
-    setWeightRatios(resetRatios);
+    for (let page = 1; ; page += 1) {
+      const response = await ctx.request({
+        url: `${MASTER_DATA_COLLECTION}:list`,
+        method: "get",
+        params: {
+          page,
+          pageSize: 200,
+          filter,
+          sort: ["id"],
+          fields: ["id"],
+        },
+      });
+      const rows = response?.data?.data;
+      if (!Array.isArray(rows)) {
+        throw new Error("Dữ liệu trả về không hợp lệ. Vui lòng thử lại.");
+      }
+      const total =
+        response?.data?.meta?.count ??
+        response?.data?.meta?.totalCount ??
+        response?.data?.meta?.total ??
+        response?.data?.count ??
+        response?.data?.total;
+      if (total != null && Number.isFinite(Number(total))) {
+        if (expectedTotal !== null && expectedTotal !== Number(total)) {
+          throw new Error(
+            "Danh sách đã thay đổi trong lúc tải. Vui lòng chọn lại.",
+          );
+        }
+        expectedTotal = Number(total);
+      }
+      if (!rows.length) {
+        if (expectedTotal !== null && records.length !== expectedTotal) {
+          throw new Error("Chưa tải đủ hạng mục. Vui lòng chọn lại.");
+        }
+        break;
+      }
+      for (const record of rows) {
+        const id = String(record.id);
+        if (record.id == null || seenIds.has(id)) {
+          throw new Error(
+            "Danh sách phân trang không nhất quán. Vui lòng chọn lại.",
+          );
+        }
+        seenIds.add(id);
+        records.push(record);
+      }
+      if (expectedTotal !== null && records.length >= expectedTotal) {
+        if (records.length !== expectedTotal) {
+          throw new Error(
+            "Danh sách đã thay đổi trong lúc tải. Vui lòng chọn lại.",
+          );
+        }
+        break;
+      }
+    }
+    return records;
   };
 
-  /* =====================================================
-   * RELOAD
-   * ===================================================== */
-
-  const handleReload = async () => {
-    setSelectedRowKeys([]);
-
-    await Promise.all([
-      loadMasterData(1, pageSize, appliedSearchFilters),
-
-      loadProcessTypes(),
-    ]);
-
-    message.success("Đã làm mới dữ liệu.");
+  const handleSelectAll = async () => {
+    if (loadingMasterData || submitting || selectAllInProgressRef.current)
+      return;
+    if (allMasterRowsSelected) {
+      setSelectedRowKeys([]);
+      return;
+    }
+    selectAllInProgressRef.current = true;
+    setSelectAllLoading(true);
+    try {
+      const records = await getAllFilteredMasterData();
+      setSelectedRowKeys(records.map((record) => record.id));
+      setTotalMasterData(records.length);
+      if (!records.length) {
+        message.warning("Không có hạng mục phù hợp với bộ lọc hiện tại.");
+      }
+    } catch (error) {
+      console.error("Select all master data error:", error);
+      message.error(error?.message || "Không thể chọn tất cả hạng mục");
+    } finally {
+      selectAllInProgressRef.current = false;
+      setSelectAllLoading(false);
+    }
   };
 
   /* =====================================================
@@ -779,6 +794,8 @@ const BulkWeightRatioApp = () => {
    * ===================================================== */
 
   const validateBeforeSubmit = () => {
+    if (loadingMasterData || selectionBusy || selectAllInProgressRef.current)
+      return false;
     if (selectedRowKeys.length === 0) {
       message.warning("Vui lòng chọn ít nhất một Hạng mục.");
 
@@ -985,10 +1002,6 @@ const BulkWeightRatioApp = () => {
    * RENDER
    * ===================================================== */
 
-  const hasSearch = Boolean(
-    searchInputFilters.idProject || searchInputFilters.keyword,
-  );
-
   return (
     <Flex vertical gap={16}>
       <section aria-label="Chọn hạng mục">
@@ -1000,14 +1013,12 @@ const BulkWeightRatioApp = () => {
           style={{ marginBottom: 12 }}
         >
           <Typography.Text strong>1. Chọn hạng mục</Typography.Text>
-          <Typography.Text type="secondary">
-            Đã chọn {selectedRowKeys.length}
-          </Typography.Text>
         </Flex>
 
         <Flex wrap="wrap" gap={8} style={{ marginBottom: 12 }}>
           <Flex flex={1} align="center" gap={8}>
             <Select
+              disabled={selectionBusy}
               aria-label="Lọc theo dự án"
               style={{ flex: "1 1 220px", minWidth: 0, maxWidth: 300 }}
               placeholder="Tất cả dự án"
@@ -1029,6 +1040,7 @@ const BulkWeightRatioApp = () => {
               }
             />
             <Input
+              disabled={selectionBusy}
               aria-label="Tìm theo mã hạng mục, tên hạng mục hoặc mã BOQ"
               style={{ flex: "2 1 280px", minWidth: 0, maxWidth: 300 }}
               prefix={<SearchOutlined />}
@@ -1040,9 +1052,38 @@ const BulkWeightRatioApp = () => {
               }
             />
           </Flex>
-          <Button type="text" onClick={handleClearSearch} disabled={!hasSearch}>
-            Xóa lọc
-          </Button>
+
+          <Flex align="center" gap={8}>
+            <Tag color="blue">Đã chọn {selectedRowKeys.length}</Tag>
+            <Button
+              icon={
+                allMasterRowsSelected ? (
+                  <CloseCircleOutlined />
+                ) : (
+                  <CheckCircleOutlined />
+                )
+              }
+              variant="outlined"
+              color={allMasterRowsSelected ? "red" : "blue"}
+              loading={selectAllLoading}
+              disabled={loadingMasterData || selectionBusy}
+              title={
+                allMasterRowsSelected
+                  ? "Bỏ chọn tất cả hạng mục trên mọi trang"
+                  : "Chọn tất cả hạng mục khớp bộ lọc trên mọi trang"
+              }
+              onClick={handleSelectAll}
+            >
+              {allMasterRowsSelected ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={handleClearSearch}
+              disabled={selectionBusy}
+            >
+              Đặt lại
+            </Button>
+          </Flex>
         </Flex>
 
         <Table
@@ -1063,6 +1104,7 @@ const BulkWeightRatioApp = () => {
             size: "small",
             showTotal: (total) => `${total} hạng mục`,
             onChange: (newPage, newPageSize) => {
+              if (loadingMasterData || selectionBusy) return;
               loadMasterData(newPage, newPageSize, appliedSearchFilters);
             },
           }}
@@ -1071,7 +1113,10 @@ const BulkWeightRatioApp = () => {
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
-                  Object.keys(appliedSearchFilters).length > 0
+                  Boolean(
+                    appliedSearchFilters.idProject ||
+                    appliedSearchFilters.keyword,
+                  )
                     ? "Không tìm thấy hạng mục phù hợp"
                     : "Chưa có hạng mục"
                 }
@@ -1092,23 +1137,52 @@ const BulkWeightRatioApp = () => {
           <Typography.Text strong>2. Điều chỉnh tỷ trọng</Typography.Text>
           <Typography.Text type="secondary">Tổng cần bằng 100%</Typography.Text>
         </Flex>
-        <Table
-          rowKey="id"
-          bordered
-          columns={processTypeColumns}
-          dataSource={processTypes}
-          loading={loadingProcessTypes}
-          size="small"
-          pagination={false}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="Chưa có công đoạn"
-              />
-            ),
-          }}
-        />
+        <Spin spinning={loadingProcessTypes}>
+          {processTypes.length > 0 ? (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+                gap: 12,
+              }}
+            >
+              {processTypes.map((processType) => (
+                <Flex
+                  key={processType.id}
+                  vertical
+                  gap={6}
+                  style={{
+                    minWidth: 0,
+                    padding: 12,
+                    border: "1px solid var(--colorBorderSecondary, #f0f0f0)",
+                    borderRadius: 8,
+                  }}
+                >
+                  <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
+                    {processType.name || "-"}
+                  </Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Mặc định: {formatNumber(processType.weightRatio)}%
+                  </Typography.Text>
+                  <InputNumber
+                    aria-label={`Tỷ trọng ${processType.name || "công đoạn"} (%)`}
+                    min={0}
+                    max={100}
+                    value={weightRatios[processType.id] ?? 0}
+                    addonAfter="%"
+                    style={{ width: "100%", marginTop: "auto" }}
+                    onChange={(value) => updateWeightRatio(processType.id, value)}
+                  />
+                </Flex>
+              ))}
+            </div>
+          ) : (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="Chưa có công đoạn"
+            />
+          )}
+        </Spin>
       </section>
 
       <Flex
@@ -1148,6 +1222,8 @@ const BulkWeightRatioApp = () => {
           icon={<SaveOutlined />}
           loading={submitting}
           disabled={
+            loadingMasterData ||
+            selectionBusy ||
             selectedRowKeys.length === 0 ||
             !isWeightRatioValid ||
             processTypes.length === 0

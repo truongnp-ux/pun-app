@@ -80,6 +80,46 @@ const getResponseData = (response) => {
   return response?.data?.data || [];
 };
 
+// hasNext is authoritative when supplied; totalPage supports the other API shape.
+const hasNextPage = (meta, requestedPage) => {
+  if (typeof meta?.hasNext === "boolean") return meta.hasNext;
+  const totalPage = Number(meta?.totalPage);
+  const page = Number(meta?.page ?? requestedPage);
+  return (
+    Number.isFinite(totalPage) && Number.isFinite(page) && page < totalPage
+  );
+};
+
+// Select options only need the first page, including keyword searches.
+const fetchFirstPage = async (options, isCurrent = () => true) => {
+  if (!isCurrent()) return [];
+  const response = await ctx.request({
+    ...options,
+    params: { ...options.params, page: 1, pageSize: PAGE_SIZE },
+  });
+  return isCurrent() ? getResponseData(response) : [];
+};
+
+const fetchAllPages = async (options, isCurrent = () => true) => {
+  const records = [];
+  let page = 1;
+
+  while (isCurrent()) {
+    const response = await ctx.request({
+      ...options,
+      params: { ...options.params, page, pageSize: PAGE_SIZE },
+    });
+    if (!isCurrent()) return [];
+
+    const rows = getResponseData(response);
+    for (const row of rows) records.push(row);
+    if (!hasNextPage(response?.data?.meta, page)) break;
+    page += 1;
+  }
+
+  return records;
+};
+
 const normalizeId = (val) => {
   if (val === null || val === undefined || val === "") return null;
   if (typeof val === "object") return val.id ? String(val.id) : null;
@@ -397,9 +437,13 @@ const App = () => {
 
   const projectSearchTimerRef = useRef(null);
   const fetchRequestRef = useRef(0);
+  const projectRequestRef = useRef(0);
+  const yearRequestRef = useRef(0);
+  const periodRequestRef = useRef(0);
 
   // Load Projects
   const loadProjects = useCallback(async (keyword = "") => {
+    const requestId = ++projectRequestRef.current;
     try {
       setProjectLoading(true);
       const search = String(keyword || "").trim();
@@ -412,29 +456,32 @@ const App = () => {
         ];
       }
 
-      const response = await ctx.request({
-        url: `${PROJECT_COLLECTION}:list`,
-        method: "get",
-        params: {
-          page: 1,
-          pageSize: PAGE_SIZE,
-          sort: ["-id"],
-          fields: ["id", "Project_definition", "Name"],
-          filter: JSON.stringify(filter),
+      const response = await fetchFirstPage(
+        {
+          url: `${PROJECT_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["-id"],
+            fields: ["id", "Project_definition", "Name"],
+            filter: JSON.stringify(filter),
+          },
         },
-      });
+        () => requestId === projectRequestRef.current,
+      );
 
-      setProjects(getResponseData(response));
+      if (requestId !== projectRequestRef.current) return;
+      setProjects(response);
     } catch (error) {
       console.error("Load projects error:", error);
-      message.error("Không thể tải danh sách dự án.");
+      if (requestId === projectRequestRef.current)
+        message.error("Không thể tải danh sách dự án.");
     } finally {
-      setProjectLoading(false);
+      if (requestId === projectRequestRef.current) setProjectLoading(false);
     }
   }, []);
 
-  // Load 12-month Declarations for Current Year (for Chart 1)
   const loadYearData = useCallback(async (projectId = null) => {
+    const requestId = ++yearRequestRef.current;
     setYearLoading(true);
     try {
       const currentYear = dayjs().year();
@@ -466,12 +513,11 @@ const App = () => {
 
       const [boqRes, nonBoqRes, workingHoursRes, salaryRatesRes] =
         await Promise.all([
-          ctx.request({
+          fetchAllPages({
             url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
             method: "get",
             params: {
-              page: 1,
-              pageSize: 50000,
+              sort: ["id"],
               fields: ["id", "declarationDate", "productionAmount", "status"],
               appends: [
                 "employeeWorkers",
@@ -482,13 +528,12 @@ const App = () => {
               ],
               filter: JSON.stringify({ $and: yearBoqConditions }),
             },
-          }),
-          ctx.request({
+          }, () => requestId === yearRequestRef.current),
+          fetchAllPages({
             url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
             method: "get",
             params: {
-              page: 1,
-              pageSize: 50000,
+              sort: ["id"],
               fields: ["id", "declarationDate", "status"],
               appends: [
                 "employeeWorkers",
@@ -499,13 +544,12 @@ const App = () => {
               ],
               filter: JSON.stringify({ $and: yearNonBoqConditions }),
             },
-          }),
-          ctx.request({
+          }, () => requestId === yearRequestRef.current),
+          fetchAllPages({
             url: `${WORKING_HOURS_COLLECTION}:list`,
             method: "get",
             params: {
-              page: 1,
-              pageSize: 50000,
+              sort: ["id"],
               fields: [
                 "id",
                 "idEmployee",
@@ -521,15 +565,14 @@ const App = () => {
                     workingDate: { $dateBetween: [yearStartDate, yearEndDate] },
                   },
                 ],
-              }),
+              }, () => requestId === yearRequestRef.current),
             },
-          }),
-          ctx.request({
+          }, () => requestId === yearRequestRef.current),
+          fetchAllPages({
             url: `${SALARY_RATES_COLLECTION}:list`,
             method: "get",
             params: {
-              page: 1,
-              pageSize: 1000,
+              sort: ["id"],
               fields: ["id", "idSkillLevel", "rateType", "rate", "status"],
               appends: ["skillLevel"],
               filter: JSON.stringify({
@@ -537,15 +580,17 @@ const App = () => {
                   { rateType: { $eq: "SKILL_LEVEL" } },
                   { status: { $eq: "ACTIVE" } },
                 ],
-              }),
+              }, () => requestId === yearRequestRef.current),
             },
-          }),
+          }, () => requestId === yearRequestRef.current),
         ]);
 
-      const yearBoq = getResponseData(boqRes);
-      const yearNonBoq = getResponseData(nonBoqRes);
-      const yearWorkingHours = getResponseData(workingHoursRes);
-      const yearSalaryRates = getResponseData(salaryRatesRes);
+      if (requestId !== yearRequestRef.current) return;
+
+      const yearBoq = boqRes;
+      const yearNonBoq = nonBoqRes;
+      const yearWorkingHours = workingHoursRes;
+      const yearSalaryRates = salaryRatesRes;
 
       const outputSeries = Array(12).fill(0);
       const salarySeries = Array(12).fill(0);
@@ -597,26 +642,28 @@ const App = () => {
 
       setYearChartData({ outputSeries, salarySeries });
     } catch (error) {
+      if (requestId !== yearRequestRef.current) return;
       console.error("Load year declarations error:", error);
       setYearChartData({
         outputSeries: Array(12).fill(0),
         salarySeries: Array(12).fill(0),
       });
     } finally {
-      setYearLoading(false);
+      if (requestId === yearRequestRef.current) setYearLoading(false);
     }
   }, []);
 
   // Load Declarations, Working Hours & Salary Rates for selected Payroll Period and Project
   const loadDataForPeriod = useCallback(
     async (periodObj, projectId) => {
+      const requestId = ++fetchRequestRef.current;
       if (!periodObj) {
+        setDataLoading(false);
         setSalaries([]);
         setBoqDeclarations([]);
         return;
       }
 
-      const requestId = ++fetchRequestRef.current;
       setDataLoading(true);
 
       try {
@@ -672,12 +719,10 @@ const App = () => {
 
         const [boqRes, nonBoqRes, workingHoursRes, salaryRatesRes] =
           await Promise.all([
-            ctx.request({
+            fetchAllPages({
               url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
               method: "get",
               params: {
-                page: 1,
-                pageSize: 50000,
                 sort: ["declarationDate", "-id"],
                 fields: [
                   "id",
@@ -696,13 +741,11 @@ const App = () => {
                 ],
                 filter: JSON.stringify({ $and: boqConditions }),
               },
-            }),
-            ctx.request({
+            }, () => requestId === fetchRequestRef.current),
+            fetchAllPages({
               url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
               method: "get",
               params: {
-                page: 1,
-                pageSize: 50000,
                 sort: ["declarationDate", "-id"],
                 fields: [
                   "id",
@@ -724,13 +767,11 @@ const App = () => {
                 ],
                 filter: JSON.stringify({ $and: nonBoqConditions }),
               },
-            }),
-            ctx.request({
+            }, () => requestId === fetchRequestRef.current),
+            fetchAllPages({
               url: `${WORKING_HOURS_COLLECTION}:list`,
               method: "get",
               params: {
-                page: 1,
-                pageSize: 50000,
                 sort: ["workingDate", "-id"],
                 fields: [
                   "id",
@@ -751,13 +792,12 @@ const App = () => {
                     : {},
                 ),
               },
-            }),
-            ctx.request({
+            }, () => requestId === fetchRequestRef.current),
+            fetchAllPages({
               url: `${SALARY_RATES_COLLECTION}:list`,
               method: "get",
               params: {
-                page: 1,
-                pageSize: 1000,
+                sort: ["id"],
                 fields: ["id", "idSkillLevel", "rateType", "rate", "status"],
                 appends: ["skillLevel"],
                 filter: JSON.stringify({
@@ -765,17 +805,17 @@ const App = () => {
                     { rateType: { $eq: "SKILL_LEVEL" } },
                     { status: { $eq: "ACTIVE" } },
                   ],
-                }),
+                }, () => requestId === fetchRequestRef.current),
               },
-            }),
+            }, () => requestId === fetchRequestRef.current),
           ]);
 
         if (requestId !== fetchRequestRef.current) return;
 
-        const fetchedBoq = getResponseData(boqRes);
-        const fetchedNonBoq = getResponseData(nonBoqRes);
-        const fetchedWorkingHours = getResponseData(workingHoursRes);
-        const fetchedSalaryRates = getResponseData(salaryRatesRes);
+        const fetchedBoq = boqRes;
+        const fetchedNonBoq = nonBoqRes;
+        const fetchedWorkingHours = workingHoursRes;
+        const fetchedSalaryRates = salaryRatesRes;
 
         setBoqDeclarations(fetchedBoq);
 
@@ -786,7 +826,6 @@ const App = () => {
           fetchedSalaryRates,
         );
         setSalaries(workerSalaries);
-        loadYearData(projectId);
       } catch (error) {
         console.error("Load data error:", error);
         if (requestId === fetchRequestRef.current) {
@@ -800,25 +839,25 @@ const App = () => {
         }
       }
     },
-    [loadYearData],
+    [],
   );
 
   // Load Payroll Periods
   const loadPayrollPeriods = useCallback(async () => {
+    const requestId = ++periodRequestRef.current;
     try {
       setPeriodLoading(true);
-      const response = await ctx.request({
+      const response = await fetchFirstPage({
         url: `${PAYROLL_PERIOD_COLLECTION}:list`,
         method: "get",
         params: {
-          page: 1,
-          pageSize: 200,
           sort: ["-startDate", "-id"],
           fields: ["id", "name", "startDate", "endDate", "status"],
         },
-      });
+      }, () => requestId === periodRequestRef.current);
 
-      const list = getResponseData(response);
+      if (requestId !== periodRequestRef.current) return;
+      const list = response;
       setPayrollPeriods(list);
 
       // Determine default payroll period for current month
@@ -847,15 +886,15 @@ const App = () => {
       if (defaultPeriod) {
         form.setFieldsValue({
           payrollPeriodId: defaultPeriod.id,
-          projectId: null,
+          projectId: form.getFieldValue("projectId") ?? null,
         });
-        loadDataForPeriod(defaultPeriod, null);
+        loadDataForPeriod(defaultPeriod, form.getFieldValue("projectId") ?? null);
       }
     } catch (error) {
       console.error("Load payroll periods error:", error);
-      message.error("Không thể tải danh sách kỳ lương.");
+      if (requestId === periodRequestRef.current) message.error("Không thể tải danh sách kỳ lương.");
     } finally {
-      setPeriodLoading(false);
+      if (requestId === periodRequestRef.current) setPeriodLoading(false);
     }
   }, [form, loadDataForPeriod]);
 
@@ -864,6 +903,13 @@ const App = () => {
     loadProjects();
     loadPayrollPeriods();
     loadYearData(null);
+    return () => {
+      fetchRequestRef.current += 1;
+      projectRequestRef.current += 1;
+      yearRequestRef.current += 1;
+      periodRequestRef.current += 1;
+      clearTimeout(projectSearchTimerRef.current);
+    };
   }, [loadProjects, loadPayrollPeriods, loadYearData]);
 
   const handleProjectSearch = (value) => {
@@ -880,11 +926,8 @@ const App = () => {
     const periodObj = payrollPeriods.find(
       (p) => String(p.id) === String(payrollPeriodId),
     );
-    if (periodObj) {
-      loadDataForPeriod(periodObj, projectId);
-    } else {
-      loadYearData(projectId);
-    }
+    loadDataForPeriod(periodObj, projectId);
+    loadYearData(projectId);
   };
 
   const handleReset = () => {
@@ -917,8 +960,9 @@ const App = () => {
       });
       loadDataForPeriod(defaultPeriod, null);
     } else {
-      loadYearData(null);
+      loadDataForPeriod(null, null);
     }
+    loadYearData(null);
   };
 
   const handleRefresh = () => {
@@ -926,9 +970,7 @@ const App = () => {
     const periodObj = payrollPeriods.find(
       (p) => String(p.id) === String(payrollPeriodId),
     );
-    if (periodObj) {
-      loadDataForPeriod(periodObj, projectId);
-    }
+    loadDataForPeriod(periodObj, projectId);
     loadYearData(projectId);
   };
 
@@ -2071,6 +2113,12 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
         result.push(...data);
         const total =
           response?.data?.meta?.count ?? response?.data?.meta?.total;
+        const meta = response?.data?.meta;
+        if (typeof meta?.hasNext === "boolean" || meta?.totalPage != null) {
+          if (!hasNextPage(meta, page)) break;
+          page += 1;
+          continue;
+        }
         if (
           !data.length ||
           (total != null

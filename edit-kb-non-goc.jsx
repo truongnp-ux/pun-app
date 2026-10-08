@@ -1,4486 +1,2667 @@
-const {
-    React,
-    antd,
-    antdIcons,
-    dayjs: ctxDayjs,
-} = ctx.libs;
+const { React, antd, antdIcons, dayjs: ctxDayjs } = ctx.libs;
 
 const {
-    Form,
-    Select,
-    DatePicker,
-    Table,
-    Button,
-    Typography,
-    message,
-    Modal,
-    Spin,
-    Flex,
-    Tag,
-    Input,
-    InputNumber,
-    Tooltip,
+  Form,
+  Select,
+  DatePicker,
+  Input,
+  InputNumber,
+  Button,
+  Typography,
+  message,
+  Modal,
+  Spin,
+  Flex,
+  Tag,
+  Table,
+  Tooltip,
 } = antd;
 
-const PAYROLL_PERIOD_COLLECTION =
-    'PUN_Payroll_Periods';
-
-const DECLARATION_COLLECTION =
-    'PUN_Construction_Declaration_Non_BOQ';
-
-const DECLARATION_WORKER_COLLECTION =
-    'PUN_Construction_Declaration_Non_BOQ_Workers';
-
-const PROJECT_COLLECTION =
-    'MD_Project';
-
-const AREA_COLLECTION =
-    'PUN_Areas';
-
-const CONSTRUCTION_CODE_COLLECTION =
-    'PUN_Construction_Codes';
-
-const PROCESS_TYPE_COLLECTION =
-    'PUN_Process_Types';
-
-const PROJECT_EMPLOYEE_COLLECTION =
-    'PUN_Employee_MDProjects';
-
-const WORKING_HOURS_COLLECTION =
-    'PUN_Working_Hours';
-
-const MAX_EMPLOYEES_PER_PROCESS =
-    100;
-
 const {
-    SaveOutlined,
-    UserOutlined,
-    PlusOutlined,
-    DeleteOutlined,
-    CopyOutlined,
-    CloseOutlined,
-    SearchOutlined,
+  SaveOutlined,
+  PlusOutlined,
+  CloseOutlined,
+  SearchOutlined,
+  CheckOutlined,
+  ReloadOutlined,
 } = antdIcons;
 
-const {
-    useState,
-    useEffect,
-    useMemo,
-} = React;
+const { useState, useEffect, useMemo, useRef } = React;
 
-const dayjs =
-    ctxDayjs ||
-    window.dayjs;
-
+const dayjs = ctxDayjs || window.dayjs;
 
 // =========================================================
+// CONFIG
+// =========================================================
+
+const DECLARATION_COLLECTION = "PUN_Construction_Declaration_Non_BOQ";
+
+const PROJECT_COLLECTION = "MD_Project";
+
+const AREA_COLLECTION = "PUN_Areas";
+
+const EMPLOYEE_COLLECTION = "PUN_Employees";
+
+const DECLARATION_WORKER_COLLECTION =
+  "PUN_Construction_Declaration_Non_BOQ_Workers";
+
+const PROJECT_EMPLOYEE_COLLECTION = "PUN_Employee_MDProjects";
+
+const PROCESS_TYPE_COLLECTION = "PUN_Process_Types";
+
+const PAYROLL_PERIOD_COLLECTION = "PUN_Payroll_Periods";
+
+const CONSTRUCTION_CODE_COLLECTION = "PUN_Construction_Codes";
+
+const WORKING_HOURS_COLLECTION = "PUN_Working_Hours";
+
+const DECLARATION_TYPE = "NON_BOQ";
+
+const PAGE_SIZE = 200;
+
+// =========================================================
+// HELPER
+// =========================================================
+
+const toNumber = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return 0;
+  }
+
+  const number = Number(value);
+
+  return Number.isNaN(number) ? 0 : number;
+};
+
+// ---------------------------------------------------------
+// ROUND 2
+// ---------------------------------------------------------
+
+const roundTo2 = (value) => {
+  const number = toNumber(value);
+
+  return Math.round((number + Number.EPSILON) * 100) / 100;
+};
+
+// ---------------------------------------------------------
 // FORMAT CURRENCY
-// =========================================================
+// ---------------------------------------------------------
 
-const formatCurrency = (
-    value
-) => {
+const formatCurrency = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
 
-    if (
-        value === null ||
-        value === undefined ||
-        value === ''
-    ) {
-        return '0';
-    }
+  const number = toNumber(value);
 
-    const [start, end] =
-        `${value}`.split('.') || [];
-
-    const v =
-        `${start}`.replace(
-            /\B(?=(\d{3})+(?!\d))/g,
-            ','
-        );
-
-    return (
-        end
-            ? `${v}.${end}`
-            : `${v}`
-    );
-
+  return number.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 };
 
+// ---------------------------------------------------------
+// GET RELATION ID
+// ---------------------------------------------------------
 
-// =========================================================
-// FORMAT NUMBER
-// =========================================================
-
-const formatNumber = (
-    value,
-    maximumFractionDigits = 2
-) => {
-
-    if (
-        value === null ||
-        value === undefined ||
-        value === ''
-    ) {
-        return '-';
-    }
-
-    const number =
-        Number(value);
-
-    if (
-        Number.isNaN(number)
-    ) {
-        return '-';
-    }
-
-    return number.toLocaleString(
-        'vi-VN',
-        {
-            maximumFractionDigits,
-            minimumFractionDigits: 0,
-        }
-    );
-
+const getResponseData = (response) => {
+  return response?.data?.data || [];
 };
 
-
-// =========================================================
-// TO NUMBER
-// =========================================================
-
-const toNumber = (
-    value
-) => {
-
-    const number =
-        Number(value);
-
-    return Number.isNaN(number)
-        ? 0
-        : number;
-
+// hasNext is authoritative when supplied; totalPage supports the other API shape.
+const hasNextPage = (meta, requestedPage) => {
+  if (typeof meta?.hasNext === "boolean") return meta.hasNext;
+  const totalPage = Number(meta?.totalPage);
+  const page = Number(meta?.page ?? requestedPage);
+  return (
+    Number.isFinite(totalPage) && Number.isFinite(page) && page < totalPage
+  );
 };
 
-
-// =========================================================
-// GET RELATION ID / VALUE
-// =========================================================
-
-const getRelationId = (
-    value
-) => {
-
-    if (
-        value === null ||
-        value === undefined
-    ) {
-        return null;
-    }
-
-    if (
-        typeof value === 'object'
-    ) {
-        return value.id;
-    }
-
-    return value;
-
+// Select options only need the first page, including keyword searches.
+const fetchFirstPage = async (options, isCurrent = () => true) => {
+  if (!isCurrent()) return [];
+  const response = await ctx.request({
+    ...options,
+    params: { ...options.params, page: 1, pageSize: PAGE_SIZE },
+  });
+  return isCurrent() ? getResponseData(response) : [];
 };
 
+const fetchAllPages = async (options, isCurrent = () => true) => {
+  const records = [];
+  let page = 1;
+
+  while (isCurrent()) {
+    const response = await ctx.request({
+      ...options,
+      params: { ...options.params, page, pageSize: PAGE_SIZE },
+    });
+    if (!isCurrent()) return [];
+
+    const rows = getResponseData(response);
+    for (const row of rows) records.push(row);
+    if (!hasNextPage(response?.data?.meta, page)) break;
+    page += 1;
+  }
+
+  return records;
+};
+
+const getRelationId = (value) => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  if (typeof value === "object") {
+    return value.id;
+  }
+
+  return value;
+};
 
 // =========================================================
 // GET EMPLOYEE UNIT PRICE
 // =========================================================
 
-const getEmployeeUnitPrice = (
-    employee
-) => {
+const getEmployeeUnitPrice = (employee) => {
+  if (!employee) {
+    return 0;
+  }
 
-    if (!employee) {
-        return 0;
-    }
+  const value = employee.unitPrice;
 
-    const value =
-        employee.unitPrice;
+  if (value && typeof value === "object") {
+    return toNumber(
+      value.unitPrice ?? value.value ?? value.amount ?? value.price ?? 0,
+    );
+  }
 
-    if (
-        value === null ||
-        value === undefined ||
-        value === ''
-    ) {
-        return 0;
-    }
-
-    if (
-        typeof value === 'object'
-    ) {
-
-        return toNumber(
-            value.value ??
-            value.amount ??
-            value.price ??
-            value.unitPrice ??
-            value.id ??
-            0
-        );
-
-    }
-
-    return toNumber(value);
-
+  return toNumber(value);
 };
 
-
 // =========================================================
-// GET EMPLOYEE SALARY COEFFICIENT
+// GET SALARY COEFFICIENT
 // =========================================================
-//
-// Hệ số được lấy từ PUN_Working_Hours
-//
-// NORMAL  = 1
-// WEEKEND = 1.5
-// HOLIDAY = 3
-//
-// Nếu database không có hệ số thì mặc định = 1
-//
 
-const getEmployeeSalaryCoefficient = (
-    employee
-) => {
+const getSalaryCoefficient = (employeeId, workingHoursList = []) => {
+  const normalizedEmployeeId = Number(employeeId);
 
-    if (!employee) {
-        return 1;
-    }
+  if (!Number.isFinite(normalizedEmployeeId) || normalizedEmployeeId <= 0) {
+    return 1;
+  }
 
-    const coefficient =
-        toNumber(
-            employee.salaryCoefficient
-        );
+  const attendance = workingHoursList.find(
+    (item) => Number(getRelationId(item.idEmployee)) === normalizedEmployeeId,
+  );
 
-    return coefficient > 0
-        ? coefficient
-        : 1;
+  const coefficient = toNumber(attendance?.salaryCoefficient);
 
+  return coefficient > 0 ? coefficient : 1;
 };
 
-
 // =========================================================
-// GET DAY TYPE LABEL
+// GET ATTENDANCE INFO
 // =========================================================
 
-const getDayTypeLabel = (
-    dayType
-) => {
+const getEmployeeAttendance = (employeeId, workingHoursList = []) => {
+  const normalizedEmployeeId = Number(employeeId);
 
-    if (
-        dayType === 'HOLIDAY'
-    ) {
-        return 'Ngày lễ';
+  if (!Number.isFinite(normalizedEmployeeId) || normalizedEmployeeId <= 0) {
+    return null;
+  }
 
-    }
-
-    if (
-        dayType === 'WEEKEND'
-    ) {
-        return 'Ngày cuối tuần';
-
-    }
-
-    return 'Ngày thường';
-
+  return (
+    workingHoursList.find(
+      (item) => Number(getRelationId(item.idEmployee)) === normalizedEmployeeId,
+    ) || null
+  );
 };
 
-
 // =========================================================
-// GET DAY TYPE COLOR
+// GET RECORD ID FROM URL
 // =========================================================
 
-const getDayTypeColor = (
-    dayType
-) => {
+const getRecordIdFromUrl = () => {
+  try {
+    const pathname = window.location.pathname;
 
-    if (
-        dayType === 'HOLIDAY'
-    ) {
-        return 'red';
+    // -------------------------------------------------
+    // CASE 1: /filterbytk/123
+    // -------------------------------------------------
 
+    const filterMatch = pathname.match(/\/filterbytk\/([^/]+)/);
+
+    if (filterMatch && filterMatch[1]) {
+      const value = filterMatch[1];
+
+      return Number.isNaN(Number(value)) ? value : Number(value);
     }
 
-    if (
-        dayType === 'WEEKEND'
-    ) {
-        return 'orange';
+    // -------------------------------------------------
+    // CASE 2: last URL segment
+    // -------------------------------------------------
 
+    const parts = pathname.split("/").filter(Boolean);
+
+    const lastPart = parts[parts.length - 1];
+
+    if (lastPart) {
+      return Number.isNaN(Number(lastPart)) ? lastPart : Number(lastPart);
     }
 
-    return 'default';
+    return null;
+  } catch (error) {
+    console.error("Get record id from URL error:", error);
 
+    return null;
+  }
 };
-
-
-// =========================================================
-// CREATE EMPTY PROCESS ROW
-// =========================================================
-
-const createEmptyProcessRow = (
-    key
-) => ({
-
-    key,
-
-    idProcessType:
-        null,
-
-    idConstructionCode:
-        null,
-
-    itemName:
-        '',
-
-    unit:
-        'CÔNG',
-
-    workingDays:
-        1,
-
-    employeeIds:
-        [],
-
-});
-
-
-// =========================================================
-// CALCULATE PROCESS VALUES
-// =========================================================
-//
-// TỔNG SỐ CÔNG
-// = Số công user nhập
-//
-// SỐ CÔNG / NHÂN VIÊN
-// = Tổng số công / Số nhân viên
-//
-// THÀNH TIỀN / NHÂN VIÊN
-// = Đơn giá × Số công/người × Hệ số
-//
-// THÀNH TIỀN CÔNG ĐOẠN
-// = Tổng thành tiền của tất cả nhân viên
-//
-
-const calculateProcessValues = (
-    row,
-    employeeList = []
-) => {
-
-    const totalWorkingDays =
-        toNumber(
-            row.workingDays
-        );
-
-    const employeeCount =
-        Array.isArray(
-            row.employeeIds
-        )
-            ? row.employeeIds.length
-            : 0;
-
-    const workingDaysPerEmployee =
-        employeeCount > 0
-            ? totalWorkingDays /
-            employeeCount
-            : 0;
-
-    let totalAmount = 0;
-
-    const employeeCalculations =
-        (
-            row.employeeIds || []
-        )
-            .map(
-                employeeId => {
-
-                    const employee =
-                        employeeList.find(
-                            item =>
-                                Number(
-                                    item.id
-                                ) ===
-                                Number(
-                                    employeeId
-                                )
-                        );
-
-                    if (!employee) {
-
-                        return null;
-
-                    }
-
-                    const unitPrice =
-                        getEmployeeUnitPrice(
-                            employee
-                        );
-
-                    const salaryCoefficient =
-                        getEmployeeSalaryCoefficient(
-                            employee
-                        );
-
-                    // ==========================================
-                    // THÀNH TIỀN
-                    // ==========================================
-                    //
-                    // Đơn giá × Số công/người
-                    //
-
-                    const employeeAmount =
-                        unitPrice *
-                        workingDaysPerEmployee;
-
-                    totalAmount +=
-                        employeeAmount;
-
-                    return {
-
-                        employeeId:
-                            Number(
-                                employeeId
-                            ),
-
-                        employee,
-
-                        unitPrice,
-
-                        salaryCoefficient,
-
-                        dayType:
-                            employee.dayType ||
-                            'NORMAL',
-
-                        workingDays:
-                            workingDaysPerEmployee,
-
-                        totalAmount:
-                            employeeAmount,
-
-                    };
-
-                }
-            )
-            .filter(Boolean);
-
-    return {
-
-        workingDays:
-            totalWorkingDays,
-
-        workingDaysPerEmployee,
-
-        totalAmount,
-
-        employeeCalculations,
-
-    };
-
-};
-
-
-// =========================================================
-// REQUIRED LABEL
-// =========================================================
-
-const RequiredLabel = (
-    text
-) => (
-
-    <span>
-
-        <span
-            style={{
-                color: '#ff4d4f',
-                marginRight: 4,
-            }}
-        >
-            *
-        </span>
-
-        {text}
-
-    </span>
-
-);
-
 
 // =========================================================
 // APP
 // =========================================================
 
 const App = () => {
+  // =====================================================
+  // FORM
+  // =====================================================
 
-    // =======================================================
-    // FORM
-    // =======================================================
+  const [form] = Form.useForm();
+  const areasSearchRef = useRef({ timer: null, request: 0 });
+  const areasCacheRef = useRef(new Map());
+  const processTypesSearchRef = useRef({ timer: null, request: 0 });
+  const processTypesCacheRef = useRef(new Map());
+  const constructionCodesSearchRef = useRef({ timer: null, request: 0 });
+  const constructionCodesCacheRef = useRef(new Map());
 
-    const [form] =
-        Form.useForm();
+  // =====================================================
+  // RECORD
+  // =====================================================
 
-    const [processTypeForm] =
-        Form.useForm();
+  const recordId = useMemo(() => getRecordIdFromUrl(), []);
 
+  // =====================================================
+  // STATE
+  // =====================================================
 
-    // =======================================================
-    // STATE
-    // =======================================================
+  const [loading, setLoading] = useState(true);
 
-    const [
-        constructionCodes,
-        setConstructionCodes,
-    ] =
-        useState([]);
+  const [editRecord, setEditRecord] = useState(null);
 
-    const [
-        constructionCodeLoading,
-        setConstructionCodeLoading,
-    ] =
-        useState(false);
+  const [projects, setProjects] = useState([]);
 
-    const [
-        loading,
-        setLoading,
-    ] =
-        useState(false);
+  const [projectLoading, setProjectLoading] = useState(false);
 
-    const [
-        projects,
-        setProjects,
-    ] =
-        useState([]);
+  const [areas, setAreas] = useState([]);
 
-    const [
-        projectLoading,
-        setProjectLoading,
-    ] =
-        useState(false);
+  const [areaLoading, setAreaLoading] = useState(false);
 
-    const [
-        selectedProject,
-        setSelectedProject,
-    ] =
-        useState(null);
+  const [processTypes, setProcessTypes] = useState([]);
 
-    const [
-        areas,
-        setAreas,
-    ] =
-        useState([]);
+  const [processTypeLoading, setProcessTypeLoading] = useState(false);
 
-    const [
-        areaLoading,
-        setAreaLoading,
-    ] =
-        useState(false);
+  const [constructionCodes, setConstructionCodes] = useState([]);
 
-    const [
-        processTypes,
-        setProcessTypes,
-    ] =
-        useState([]);
+  const [constructionCodeLoading, setConstructionCodeLoading] = useState(false);
 
-    const [
-        processTypeLoading,
-        setProcessTypeLoading,
-    ] =
-        useState(false);
+  const [employees, setEmployees] = useState([]);
+  const [eligibleEmployeeIds, setEligibleEmployeeIds] = useState([]);
+  const [employeePageRows, setEmployeePageRows] = useState([]);
+  const [employeePage, setEmployeePage] = useState(1);
+  const [employeeTotal, setEmployeeTotal] = useState(0);
+  const employeeEligibilityRequestRef = useRef(0);
+  const employeePageRequestRef = useRef(0);
+  const EMPLOYEE_PAGE_SIZE = 10;
+  const [employeeSelectAllLoading, setEmployeeSelectAllLoading] =
+    useState(false);
+  const employeeSelectAllBusyRef = useRef(false);
 
-    const [
-        employees,
-        setEmployees,
-    ] =
-        useState([]);
+  const [draftEmployeeIds, setDraftEmployeeIds] = useState([]);
+  const [searchEmployeeText, setSearchEmployeeText] = useState("");
 
-    const [
-        processRows,
-        setProcessRows,
-    ] =
-        useState([
-            createEmptyProcessRow(
-                `process-${Date.now()}`
-            ),
-        ]);
+  const [employeeLoading, setEmployeeLoading] = useState(false);
 
+  const [declarationWorkers, setDeclarationWorkers] = useState([]);
 
-    // =======================================================
-    // EMPLOYEE MODAL
-    // =======================================================
+  const [workingHours, setWorkingHours] = useState([]);
 
-    const [
-        employeeModalOpen,
-        setEmployeeModalOpen,
-    ] =
-        useState(false);
+  const [selectedProject, setSelectedProject] = useState(null);
 
-    const [
-        editingProcessKey,
-        setEditingProcessKey,
-    ] =
-        useState(null);
+  const [selectedArea, setSelectedArea] = useState(null);
 
-    const [
+  // =====================================================
+  // EMPLOYEE MODAL
+  // =====================================================
+
+  const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
+
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
+
+  // =====================================================
+  // GET EMPLOYEE
+  // =====================================================
+
+  const getEmployeeById = (employeeId) => {
+    return employees.find(
+      (employee) => Number(employee.id) === Number(employeeId),
+    );
+  };
+
+  // =====================================================
+  // CALCULATE EMPLOYEE AMOUNTS
+  //
+  // Công thức:
+  //
+  // Thành tiền NV =
+  // Đơn giá × Số công/người × Hệ số chấm công
+  //
+  // =====================================================
+
+  const calculateEmployeeAmounts = (
+    totalWorkDays,
+    employeeIds,
+    workingHoursList = workingHours,
+  ) => {
+    const normalizedEmployeeIds = [
+      ...new Set(
+        (employeeIds || [])
+          .map((id) => Number(id))
+          .filter((id) => !Number.isNaN(id) && id > 0),
+      ),
+    ];
+
+    const employeeCount = normalizedEmployeeIds.length;
+
+    if (employeeCount === 0) {
+      return {
+        workDaysPerEmployee: 0,
+        employees: [],
+        totalAmount: 0,
+      };
+    }
+
+    const normalizedTotalWorkDays = toNumber(totalWorkDays);
+
+    const workDaysPerEmployee = normalizedTotalWorkDays / employeeCount;
+
+    const employeeData = normalizedEmployeeIds.map((employeeId) => {
+      const employee = getEmployeeById(employeeId);
+
+      const unitPrice = getEmployeeUnitPrice(employee);
+
+      const attendance = getEmployeeAttendance(employeeId, workingHoursList);
+
+      const salaryCoefficient = getSalaryCoefficient(
+        employeeId,
+        workingHoursList,
+      );
+
+      // -------------------------------------
+      // Thành tiền theo hệ số
+      // -------------------------------------
+
+      const rawAmount = unitPrice * workDaysPerEmployee * salaryCoefficient;
+
+      return {
+        employeeId,
+
+        employee,
+
+        unitPrice,
+
+        workDays: workDaysPerEmployee,
+
+        salaryCoefficient,
+
+        dayType: attendance?.dayType || "NORMAL",
+
+        workingHours: toNumber(attendance?.workingHours),
+
+        rawAmount,
+      };
+    });
+
+    // -------------------------------------------------
+    // Tổng tiền
+    // -------------------------------------------------
+
+    const totalAmount = roundTo2(
+      employeeData.reduce((total, item) => total + toNumber(item.rawAmount), 0),
+    );
+
+    // -------------------------------------------------
+    // Phân bổ phần lẻ cho nhân viên cuối
+    // -------------------------------------------------
+
+    let allocatedAmount = 0;
+
+    const employeesWithAmount = employeeData.map((item, index) => {
+      let amount;
+
+      if (index === employeeData.length - 1) {
+        amount = roundTo2(totalAmount - allocatedAmount);
+      } else {
+        amount = roundTo2(item.rawAmount);
+      }
+
+      allocatedAmount = roundTo2(allocatedAmount + amount);
+
+      return {
+        ...item,
+        amount,
+      };
+    });
+
+    return {
+      workDaysPerEmployee,
+
+      employees: employeesWithAmount,
+
+      totalAmount,
+    };
+  };
+
+  // =====================================================
+  // CALCULATE DECLARATION VALUES
+  // =====================================================
+
+  const calculateDeclarationValues = (values, employeeIds = []) => {
+    const totalWorkDays = roundTo2(values?.workingHours);
+
+    const calculation = calculateEmployeeAmounts(
+      totalWorkDays,
+      employeeIds,
+      workingHours,
+    );
+
+    return {
+      workingHours: totalWorkDays,
+
+      workDaysPerEmployee: calculation.workDaysPerEmployee,
+
+      employeeAmounts: calculation.employees,
+
+      totalAmount: calculation.totalAmount,
+    };
+  };
+
+  // =====================================================
+  // RECALCULATE FORM
+  // =====================================================
+
+  const recalculateFormValues = (employeeIds = selectedEmployeeIds) => {
+    const values = form.getFieldsValue();
+
+    const calculated = calculateDeclarationValues(values, employeeIds);
+
+    form.setFieldsValue({
+      totalAmount: calculated.totalAmount,
+    });
+  };
+
+  // =====================================================
+  // FORM CHANGE
+  // =====================================================
+
+  const handleValuesChange = (changedValues, allValues) => {
+    if (Object.prototype.hasOwnProperty.call(changedValues, "workingHours")) {
+      const calculated = calculateDeclarationValues(
+        allValues,
         selectedEmployeeIds,
-        setSelectedEmployeeIds,
-    ] =
-        useState([]);
-
-    const [
-        searchEmployeeText,
-        setSearchEmployeeText,
-    ] =
-        useState('');
-
-
-    // =======================================================
-    // CREATE SUB PROCESS MODAL
-    // =======================================================
-
-    const [
-        createProcessModalOpen,
-        setCreateProcessModalOpen,
-    ] =
-        useState(false);
-
-    const [
-        creatingProcess,
-        setCreatingProcess,
-    ] =
-        useState(false);
-
-
-    // =======================================================
-    // DEFAULT DATE
-    // =======================================================
-
-    useEffect(() => {
-
-        if (
-            dayjs &&
-            typeof dayjs === 'function'
-        ) {
-
-            form.setFieldsValue({
-                declarationDate:
-                    dayjs(),
-            });
-
-        }
-
-    }, []);
-
-
-    // =======================================================
-    // LOAD CONSTRUCTION CODES
-    // =======================================================
-
-    const loadConstructionCodes = async () => {
-
-        try {
-
-            setConstructionCodeLoading(true);
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${CONSTRUCTION_CODE_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            10000,
-
-                        sort: [
-                            'code',
-                        ],
-
-                        fields: [
-                            'id',
-                            'code',
-                        ],
-
-                    },
-
-                });
-
-            const data =
-                response?.data?.data ||
-                [];
-
-            setConstructionCodes(data);
-
-        } catch (error) {
-
-            console.error(
-                'Load construction codes error:',
-                error
-            );
-
-            message.error(
-                'Không thể tải danh sách mã công trình.'
-            );
-
-        } finally {
-
-            setConstructionCodeLoading(false);
-
-        }
-
-    };
-
-
-    // =======================================================
-    // LOAD PROJECTS
-    // =======================================================
-
-    const loadProjects = async (
-        keyword = ''
-    ) => {
-
-        try {
-
-            setProjectLoading(true);
-
-            const params = {
-
-                page:
-                    1,
-
-                pageSize:
-                    100,
-
-                sort: [
-                    '-id',
-                ],
-
-                fields: [
-                    'id',
-                    'Project_definition',
-                    'Name',
-                ],
-
-            };
-
-            if (
-                keyword &&
-                keyword.trim() !== ''
-            ) {
-
-                params.filter =
-                    JSON.stringify({
-
-                        $or: [
-
-                            {
-
-                                Project_definition: {
-
-                                    $includes:
-                                        keyword.trim(),
-
-                                },
-
-                            },
-
-                            {
-
-                                Name: {
-
-                                    $includes:
-                                        keyword.trim(),
-
-                                },
-
-                            },
-
-                        ],
-
-                    });
-
-            }
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PROJECT_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params,
-
-                });
-
-            const data =
-                response?.data?.data ||
-                [];
-
-            setProjects(data);
-
-        } catch (error) {
-
-            console.error(
-                'Load project error:',
-                error
-            );
-
-            message.error(
-                'Không thể tải danh sách dự án.'
-            );
-
-        } finally {
-
-            setProjectLoading(false);
-
-        }
-
-    };
-
-
-    // =======================================================
-    // LOAD AREAS BY PROJECT
-    // =======================================================
-
-    const loadAreas = async (
-        projectId
-    ) => {
-
-        if (!projectId) {
-
-            setAreas([]);
-
-            return;
-
-        }
-
-        try {
-
-            setAreaLoading(true);
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${AREA_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            10000,
-
-                        sort: [
-                            'fullName',
-                        ],
-
-                        fields: [
-                            'id',
-                            'fullName',
-                            'f_IDProject',
-                        ],
-
-                        filter:
-                            JSON.stringify({
-
-                                f_IDProject: {
-
-                                    $eq:
-                                        Number(
-                                            projectId
-                                        ),
-
-                                },
-
-                            }),
-
-                    },
-
-                });
-
-            const data =
-                response?.data?.data ||
-                [];
-
-            setAreas(data);
-
-        } catch (error) {
-
-            console.error(
-                'Load area error:',
-                error
-            );
-
-            message.error(
-                'Không thể tải danh sách khu vực.'
-            );
-
-        } finally {
-
-            setAreaLoading(false);
-
-        }
-
-    };
-
-
-    // =======================================================
-    // LOAD PROCESS TYPES
-    // =======================================================
-
-    const loadProcessTypes = async () => {
-
-        try {
-
-            setProcessTypeLoading(true);
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PROCESS_TYPE_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            1000,
-
-                        sort: [
-                            'id',
-                        ],
-
-                        fields: [
-                            'id',
-                            'code',
-                            'name',
-                            'type',
-                        ],
-
-                    },
-
-                });
-
-            const data =
-                response?.data?.data ||
-                [];
-
-            setProcessTypes(data);
-
-        } catch (error) {
-
-            console.error(
-                'Load process type error:',
-                error
-            );
-
-            message.error(
-                'Không thể tải danh sách công đoạn.'
-            );
-
-        } finally {
-
-            setProcessTypeLoading(false);
-
-        }
-
-    };
-
-
-    // =======================================================
-    // CREATE SUB PROCESS TYPE
-    // =======================================================
-
-    const handleCreateSubProcess = async (
-        values
-    ) => {
-
-        const code =
-            String(
-                values.code || ''
-            ).trim();
-
-        const name =
-            String(
-                values.name || ''
-            ).trim();
-
-        if (!code) {
-
-            message.warning(
-                'Vui lòng nhập mã công đoạn.'
-            );
-
-            return;
-
-        }
-
-        if (
-            /\s/.test(code)
-        ) {
-
-            message.warning(
-                'Mã công đoạn không được chứa khoảng trắng.'
-            );
-
-            return;
-
-        }
-
-        if (!name) {
-
-            message.warning(
-                'Vui lòng nhập tên công đoạn.'
-            );
-
-            return;
-
-        }
-
-        try {
-
-            setCreatingProcess(true);
-
-            await ctx.request({
-
-                url:
-                    `${PROCESS_TYPE_COLLECTION}:create`,
-
-                method:
-                    'post',
-
-                data: {
-
-                    code,
-
-                    name,
-
-                    type:
-                        'sub',
-
+      );
+
+      form.setFieldsValue({
+        totalAmount: calculated.totalAmount,
+      });
+    }
+  };
+
+  // =====================================================
+  // LOAD CONSTRUCTION CODES
+  // =====================================================
+
+  const loadConstructionCodes = async (keyword = "") => {
+    const requestId = ++constructionCodesSearchRef.current.request;
+    const isCurrent = () =>
+      requestId === constructionCodesSearchRef.current.request;
+    try {
+      setConstructionCodeLoading(true);
+
+      const data = await fetchFirstPage(
+        {
+          url: `${CONSTRUCTION_CODE_COLLECTION}:list`,
+          method: "get",
+          params: {
+            filter: keyword.trim()
+              ? JSON.stringify({
+                  $or: [{ code: { $includes: keyword.trim() } }],
+                })
+              : undefined,
+            sort: ["code"],
+            fields: ["id", "code"],
+          },
+        },
+        isCurrent,
+      );
+
+      if (!isCurrent()) return [];
+      data.forEach((item) =>
+        constructionCodesCacheRef.current.set(String(item.id), item),
+      );
+      setConstructionCodes(data);
+
+      return data;
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.error("Load construction codes error:", error);
+
+      setConstructionCodes([]);
+
+      return [];
+    } finally {
+      if (isCurrent()) setConstructionCodeLoading(false);
+    }
+  };
+
+  // Dự án bị khóa: dùng relation của bản ghi, chỉ tải theo ID nếu thiếu.
+  const loadProject = async (projectId, project) => {
+    if (!projectId) {
+      setProjects([]);
+      return;
+    }
+    if (project && Number(project.id) === Number(projectId)) {
+      setProjects([{ ...project, id: Number(projectId) }]);
+      return;
+    }
+    try {
+      setProjectLoading(true);
+      const response = await ctx.request({
+        url: `${PROJECT_COLLECTION}:get`,
+        method: "get",
+        params: {
+          filterByTk: projectId,
+          fields: ["id", "Project_definition", "Name"],
+        },
+      });
+      const data = response?.data?.data || response?.data;
+      setProjects(data?.id ? [{ ...data, id: Number(projectId) }] : []);
+    } catch (error) {
+      console.error("Load project error:", error);
+      setProjects([]);
+    } finally {
+      setProjectLoading(false);
+    }
+  };
+
+  // =========================================================
+  // LOAD AREAS BY PROJECT
+  // =========================================================
+
+  const loadAreas = async (projectId, keyword = "") => {
+    const requestId = ++areasSearchRef.current.request;
+    const isCurrent = () => requestId === areasSearchRef.current.request;
+    if (!projectId) {
+      setAreas([]);
+
+      return [];
+    }
+
+    try {
+      setAreaLoading(true);
+
+      const data = await fetchFirstPage(
+        {
+          url: `${AREA_COLLECTION}:list`,
+
+          method: "get",
+
+          params: {
+            sort: ["fullName"],
+
+            fields: ["id", "fullName", "f_IDProject"],
+
+            filter: JSON.stringify({
+              fullName: { $includes: keyword.trim() },
+              f_IDProject: {
+                $eq: Number(projectId),
+              },
+            }),
+          },
+        },
+        isCurrent,
+      );
+
+      if (!isCurrent()) return [];
+      data.forEach((item) => areasCacheRef.current.set(String(item.id), item));
+      setAreas(data);
+
+      return data;
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.error("Load areas by project error:", error);
+
+      setAreas([]);
+
+      return [];
+    } finally {
+      if (isCurrent()) setAreaLoading(false);
+    }
+  };
+
+  // =====================================================
+  // LOAD PROCESS TYPES
+  // =====================================================
+
+  const loadProcessTypes = async (keyword = "") => {
+    const requestId = ++processTypesSearchRef.current.request;
+    const isCurrent = () => requestId === processTypesSearchRef.current.request;
+    try {
+      setProcessTypeLoading(true);
+
+      const data = await fetchFirstPage(
+        {
+          url: `${PROCESS_TYPE_COLLECTION}:list`,
+          method: "get",
+          params: {
+            filter: keyword.trim()
+              ? JSON.stringify({
+                  $or: [
+                    { code: { $includes: keyword.trim() } },
+                    { name: { $includes: keyword.trim() } },
+                  ],
+                })
+              : undefined,
+            sort: ["name"],
+            fields: ["id", "name"],
+          },
+        },
+        isCurrent,
+      );
+
+      if (!isCurrent()) return [];
+      data.forEach((item) =>
+        processTypesCacheRef.current.set(String(item.id), item),
+      );
+      setProcessTypes(data);
+
+      return data;
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.error("Load process types error:", error);
+
+      setProcessTypes([]);
+
+      return [];
+    } finally {
+      if (isCurrent()) setProcessTypeLoading(false);
+    }
+  };
+
+  // =====================================================
+  // LOAD WORKING HOURS
+  //
+  // Lấy danh sách nhân viên có chấm công
+  // theo ngày khai báo.
+  //
+  // =====================================================
+
+  const loadWorkingHours = async (declarationDate, isCurrent = () => true) => {
+    if (!declarationDate) {
+      setWorkingHours([]);
+
+      return [];
+    }
+
+    const normalizedDate =
+      typeof declarationDate === "string"
+        ? declarationDate
+        : declarationDate && typeof declarationDate.format === "function"
+          ? declarationDate.format("YYYY-MM-DD")
+          : null;
+
+    if (!normalizedDate) {
+      setWorkingHours([]);
+
+      return [];
+    }
+
+    try {
+      const data = await fetchAllPages(
+        {
+          url: `${WORKING_HOURS_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+
+            fields: [
+              "id",
+              "idEmployee",
+              "workingDate",
+              "workingHours",
+              "dayType",
+              "salaryCoefficient",
+            ],
+
+            filter: JSON.stringify({
+              workingDate: {
+                $eq: normalizedDate,
+              },
+            }),
+          },
+        },
+        isCurrent,
+      );
+
+      if (!isCurrent()) return [];
+      setWorkingHours(data);
+
+      return data;
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.error("Load working hours error:", error);
+
+      setWorkingHours([]);
+
+      return [];
+    }
+  };
+
+  // =====================================================
+  // LOAD PROJECT EMPLOYEES
+  //
+  // Điều kiện:
+  //
+  // 1. Thuộc dự án.
+  // 2. Không phải team leader.
+  // 3. Có chấm công trong ngày khai báo.
+  //
+  // =====================================================
+
+  const loadProjectEmployees = async (projectId, declarationDate) => {
+    const requestId = ++employeeEligibilityRequestRef.current;
+    const isCurrent = () => requestId === employeeEligibilityRequestRef.current;
+    setEligibleEmployeeIds([]);
+    if (!projectId) {
+      setEmployees([]);
+      setWorkingHours([]);
+
+      return [];
+    }
+
+    try {
+      setEmployeeLoading(true);
+
+      // -----------------------------------------
+      // LOAD ATTENDANCE
+      // -----------------------------------------
+
+      const workingHoursData = await loadWorkingHours(
+        declarationDate,
+        isCurrent,
+      );
+
+      // -----------------------------------------
+      // EMPLOYEE CÓ CHẤM CÔNG
+      // -----------------------------------------
+
+      if (!isCurrent()) return [];
+
+      const attendanceEmployeeIds = [
+        ...new Set(
+          workingHoursData
+            .map((item) => Number(getRelationId(item.idEmployee)))
+            .filter((id) => !Number.isNaN(id) && id > 0),
+        ),
+      ];
+
+      if (attendanceEmployeeIds.length === 0) {
+        setEmployees([]);
+
+        return [];
+      }
+
+      // -----------------------------------------
+      // EMPLOYEE THUỘC PROJECT
+      // -----------------------------------------
+
+      const projectEmployeeData = await fetchAllPages(
+        {
+          url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
+
+          method: "get",
+
+          params: {
+            fields: [
+              "id",
+              "idEmployee",
+              "idProject",
+              "idTeamLeader",
+              "isTeamLeader",
+            ],
+
+            sort: ["id"],
+
+            filter: JSON.stringify({
+              $and: [
+                {
+                  idProject: {
+                    $eq: Number(projectId),
+                  },
                 },
 
-            });
+                {
+                  isTeamLeader: {
+                    $eq: false,
+                  },
+                },
+
+                {
+                  idEmployee: {
+                    $in: attendanceEmployeeIds,
+                  },
+                },
+              ],
+            }),
+          },
+        },
+        isCurrent,
+      );
+      if (!isCurrent()) return [];
+
+      // -----------------------------------------
+      // GET EMPLOYEE IDS
+      // -----------------------------------------
+
+      const employeeIds = [
+        ...new Set(
+          projectEmployeeData
+            .filter((item) => item.isTeamLeader !== true)
+            .map((item) => Number(getRelationId(item.idEmployee)))
+            .filter((id) => !Number.isNaN(id) && id > 0),
+        ),
+      ];
+
+      if (employeeIds.length === 0) {
+        setEmployees([]);
+
+        return [];
+      }
+
+      setEligibleEmployeeIds(employeeIds);
+      return [];
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.error("Load project employees error:", error);
+
+      setEmployees([]);
+
+      setWorkingHours([]);
+
+      return [];
+    } finally {
+      if (isCurrent()) setEmployeeLoading(false);
+    }
+  };
+
+  // =====================================================
+  // LOAD DECLARATION DETAIL
+  // =====================================================
+
+  const loadDeclarationDetail = async (declarationId) => {
+    const response = await ctx.request({
+      url: `${DECLARATION_COLLECTION}:get`,
+
+      method: "get",
+
+      params: {
+        filterByTk: declarationId,
+
+        appends: ["project", "area", "constructionCode", "processType"],
+      },
+    });
+
+    return response?.data?.data || response?.data || null;
+  };
+
+  // =====================================================
+  // LOAD DECLARATION WORKERS
+  // =====================================================
+
+  const loadDeclarationWorkers = async (declarationId) => {
+    if (!declarationId) {
+      return [];
+    }
+
+    try {
+      const data = await fetchAllPages({
+        url: `${DECLARATION_WORKER_COLLECTION}:list`,
+
+        method: "get",
+
+        params: {
+          fields: [
+            "id",
+            "idConstructionDeclarationNonBOQ",
+            "idEmployee",
+            "actualTotalAmount",
+            "actualWorkHours",
+          ],
+
+          appends: [
+            "employee",
+            "employee.Position",
+            "employee.position",
+            "employee.skillLevel",
+            "employee.unitPrice",
+          ],
+
+          filter: JSON.stringify({
+            idConstructionDeclarationNonBOQ: {
+              $eq: Number(declarationId),
+            },
+          }),
+        },
+      });
+
+      return data;
+    } catch (error) {
+      console.error("Load declaration workers error:", error);
+
+      return [];
+    }
+  };
+
+  // =====================================================
+  // LOAD EDIT DATA
+  // =====================================================
+
+  const loadEditData = async () => {
+    if (!recordId) {
+      message.error("Không tìm thấy ID record khai báo trên URL.");
+
+      setLoading(false);
+
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      // -----------------------------------------
+      // DECLARATION
+      // -----------------------------------------
+
+      const declarationData = await loadDeclarationDetail(recordId);
+
+      if (!declarationData) {
+        throw new Error("Không tìm thấy dữ liệu khai báo.");
+      }
+
+      setEditRecord(declarationData);
+      for (const [cache, item] of [
+        [areasCacheRef, declarationData.area],
+        [processTypesCacheRef, declarationData.processType],
+        [constructionCodesCacheRef, declarationData.constructionCode],
+      ]) {
+        if (item?.id) cache.current.set(String(item.id), item);
+      }
+
+      // -----------------------------------------
+      // IDS
+      // -----------------------------------------
+
+      const projectId =
+        getRelationId(declarationData.idProject) ||
+        declarationData.project?.id ||
+        null;
+
+      const areaId =
+        getRelationId(declarationData.idArea) ||
+        declarationData.area?.id ||
+        null;
+
+      const processTypeId =
+        getRelationId(declarationData.idProcessType) ||
+        declarationData.processType?.id ||
+        null;
+
+      const constructionCodeId =
+        getRelationId(declarationData.idConstructionCode) ||
+        declarationData.constructionCode?.id ||
+        null;
+
+      const declarationDate = declarationData.declarationDate
+        ? dayjs
+          ? dayjs(declarationData.declarationDate)
+          : null
+        : null;
+
+      // -----------------------------------------
+      // LOAD DATA
+      // -----------------------------------------
+
+      const [
+        ,
+        loadedAreas,
+        loadedProcessTypes,
+        loadedConstructionCodes,
+        loadedEmployees,
+        loadedWorkers,
+      ] = await Promise.all([
+        loadProject(projectId, declarationData.project),
+
+        projectId ? loadAreas(projectId) : Promise.resolve([]),
+
+        loadProcessTypes(),
+
+        loadConstructionCodes(),
 
-            message.success(
-                'Tạo công đoạn phụ thành công.'
-            );
-
-            processTypeForm.resetFields();
-
-            setCreateProcessModalOpen(false);
-
-            await loadProcessTypes();
-
-        } catch (error) {
-
-            console.error(
-                'Create sub process error:',
-                error
-            );
-
-            message.error(
-                error?.message ||
-                'Không thể tạo công đoạn phụ.'
-            );
-
-        } finally {
-
-            setCreatingProcess(false);
-
-        }
-
-    };
-
-
-    // =======================================================
-    // LOAD PROJECT EMPLOYEES BY WORKING DATE
-    // =======================================================
-    //
-    // Flow:
-    //
-    // Dự án + Ngày khai báo
-    //       ↓
-    // PUN_Working_Hours
-    //       ↓
-    // employeeIds
-    //       ↓
-    // PUN_Employee_MDProjects
-    //       ↓
-    // Nhân viên thuộc dự án
-    //       ↓
-    // salaryCoefficient
-    //
-    // Chỉ load:
-    // - Nhân viên thuộc dự án
-    // - Không phải Team Leader
-    // - Đã chấm công đúng ngày khai báo
-    //
-
-    const loadProjectEmployees = async (
-        projectId,
-        declarationDate
-    ) => {
-
-        if (
-            !projectId ||
-            !declarationDate
-        ) {
-
-            setEmployees([]);
-
-            return;
-
-        }
-
-        try {
-
-            setLoading(true);
-
-
-            // ===================================================
-            // NORMALIZE DATE
-            // ===================================================
-
-            const workingDate =
-                declarationDate &&
-                    typeof declarationDate.format ===
-                    'function'
-
-                    ? declarationDate.format(
-                        'YYYY-MM-DD'
-                    )
-
-                    : String(
-                        declarationDate
-                    );
-
-
-            if (!workingDate) {
-
-                setEmployees([]);
-
-                return;
-
-            }
-
-
-            // ===================================================
-            // 1. LOAD CHẤM CÔNG THEO NGÀY
-            // ===================================================
-
-            const workingHoursResponse =
-                await ctx.request({
-
-                    url:
-                        `${WORKING_HOURS_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            10000,
-
-                        fields: [
-
-                            'id',
-
-                            'idEmployee',
-
-                            'workingDate',
-
-                            'workingHours',
-
-                            'dayType',
-
-                            'salaryCoefficient',
-
-                        ],
-
-                        filter:
-                            JSON.stringify({
-
-                                workingDate: {
-
-                                    $eq:
-                                        workingDate,
-
-                                },
-
-                            }),
-
-                    },
-
-                });
-
-
-            const workingHours =
-                workingHoursResponse?.data?.data ||
-                [];
-
-
-            // ===================================================
-            // 2. MAP CHẤM CÔNG THEO EMPLOYEE ID
-            // ===================================================
-            //
-            // Mỗi nhân viên lấy:
-            // - workingHours
-            // - dayType
-            // - salaryCoefficient
-            //
-
-            const workingHourMap =
-                new Map();
-
-
-            workingHours.forEach(
-                item => {
-
-                    const employeeId =
-                        Number(
-                            getRelationId(
-                                item.idEmployee
-                            )
-                        );
-
-                    if (
-                        !Number.isFinite(
-                            employeeId
-                        ) ||
-                        employeeId <= 0
-                    ) {
-
-                        return;
-
-                    }
-
-
-                    // Nếu đã có record thì giữ record đầu tiên.
-                    // Thông thường một nhân viên chỉ có
-                    // một bản ghi chấm công trong một ngày.
-
-                    if (
-                        !workingHourMap.has(
-                            employeeId
-                        )
-                    ) {
-
-                        workingHourMap.set(
-
-                            employeeId,
-
-                            {
-
-                                workingHours:
-                                    toNumber(
-                                        item.workingHours
-                                    ),
-
-                                dayType:
-                                    item.dayType ||
-                                    'NORMAL',
-
-                                salaryCoefficient:
-                                    toNumber(
-                                        item.salaryCoefficient
-                                    ) > 0
-
-                                        ? toNumber(
-                                            item.salaryCoefficient
-                                        )
-
-                                        : 1,
-
-                            }
-
-                        );
-
-                    }
-
-                }
-            );
-
-
-            // ===================================================
-            // 3. LẤY ID NHÂN VIÊN ĐÃ CHẤM CÔNG
-            // ===================================================
-
-            const employeeIds = [
-                ...workingHourMap.keys(),
-            ];
-
-
-            // ===================================================
-            // KHÔNG CÓ NHÂN VIÊN CHẤM CÔNG
-            // ===================================================
-
-            if (
-                employeeIds.length === 0
-            ) {
-
-                setEmployees([]);
-
-                return;
-
-            }
-
-
-            // ===================================================
-            // 4. LOAD NHÂN VIÊN THUỘC DỰ ÁN
-            //    + ĐÃ CHẤM CÔNG
-            // ===================================================
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PROJECT_EMPLOYEE_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            10000,
-
-                        fields: [
-
-                            'id',
-
-                            'idEmployee',
-
-                            'idProject',
-
-                            'idTeamLeader',
-
-                            'isTeamLeader',
-
-                        ],
-
-                        appends: [
-
-                            'employee',
-
-                            'employee.Position',
-
-                            'employee.skillLevel',
-
-                            'employee.unitPrice',
-
-                        ],
-
-                        filter:
-                            JSON.stringify({
-
-                                $and: [
-
-                                    // ---------------------------
-                                    // THUỘC DỰ ÁN
-                                    // ---------------------------
-
-                                    {
-
-                                        idProject: {
-
-                                            $eq:
-                                                Number(
-                                                    projectId
-                                                ),
-
-                                        },
-
-                                    },
-
-
-                                    // ---------------------------
-                                    // KHÔNG PHẢI TEAM LEADER
-                                    // ---------------------------
-
-                                    {
-
-                                        isTeamLeader: {
-
-                                            $eq:
-                                                false,
-
-                                        },
-
-                                    },
-
-
-                                    // ---------------------------
-                                    // ĐÃ CHẤM CÔNG
-                                    // ---------------------------
-
-                                    {
-
-                                        idEmployee: {
-
-                                            $in:
-                                                employeeIds,
-
-                                        },
-
-                                    },
-
-                                ],
-
-                            }),
-
-                    },
-
-                });
-
-
-            const projectEmployeeData =
-                response?.data?.data ||
-                [];
-
-
-            // ===================================================
-            // 5. LẤY OBJECT EMPLOYEE
-            // + GẮN THÔNG TIN CHẤM CÔNG
-            // ===================================================
-
-            const employeeList =
-                projectEmployeeData
-
-                    .map(
-                        item => {
-
-                            const employee =
-                                item.employee;
-
-                            if (!employee) {
-
-                                return null;
-
-                            }
-
-                            const employeeId =
-                                Number(
-                                    getRelationId(
-                                        employee.id
-                                    )
-                                );
-
-                            const attendance =
-                                workingHourMap.get(
-                                    employeeId
-                                );
-
-                            if (!attendance) {
-
-                                return null;
-
-                            }
-
-                            return {
-
-                                ...employee,
-
-                                Position:
-                                    employee.Position,
-
-                                skillLevel:
-                                    employee.skillLevel,
-
-                                unitPrice:
-                                    getEmployeeUnitPrice(
-                                        employee
-                                    ),
-
-                                // ==============================
-                                // THÔNG TIN CHẤM CÔNG
-                                // ==============================
-
-                                workingHours:
-                                    attendance.workingHours,
-
-                                dayType:
-                                    attendance.dayType,
-
-                                salaryCoefficient:
-                                    attendance.salaryCoefficient,
-
-                            };
-
-                        }
-                    )
-
-                    .filter(Boolean);
-
-
-            // ===================================================
-            // 6. REMOVE DUPLICATE EMPLOYEE
-            // ===================================================
-
-            const uniqueEmployees = [
-
-                ...new Map(
-
-                    employeeList.map(
-                        employee => [
-
-                            Number(
-                                employee.id
-                            ),
-
-                            employee,
-
-                        ]
-                    )
-
-                ).values(),
-
-            ];
-
-
-            setEmployees(
-                uniqueEmployees
-            );
-
-
-        } catch (error) {
-
-            console.error(
-                'Load project employees by working date error:',
-                error
-            );
-
-            setEmployees([]);
-
-            message.error(
-                'Không thể tải danh sách nhân viên đã chấm công.'
-            );
-
-        } finally {
-
-            setLoading(false);
-
-        }
-
-    };
-
-
-    // =======================================================
-    // INITIAL LOAD
-    // =======================================================
-
-    useEffect(() => {
-
-        loadProjects();
-
-        loadProcessTypes();
-
-        loadConstructionCodes();
-
-    }, []);
-
-
-    // =======================================================
-    // HANDLE PROJECT CHANGE
-    // =======================================================
-
-    const handleProjectChange = async (
         projectId
-    ) => {
+          ? loadProjectEmployees(projectId, declarationDate)
+          : Promise.resolve([]),
 
-        setSelectedProject(
-            projectId
-        );
+        loadDeclarationWorkers(declarationData.id),
+      ]);
 
-        form.setFieldsValue({
+      setSelectedProject(projectId ? Number(projectId) : null);
 
-            idArea:
-                null,
+      // -----------------------------------------
+      // AREA
+      // -----------------------------------------
 
-        });
+      const foundArea = (loadedAreas || []).find(
+        (item) => Number(item.id) === Number(areaId),
+      );
 
-        setAreas([]);
+      setSelectedArea(foundArea || declarationData.area || null);
 
+      // -----------------------------------------
+      // MERGE EMPLOYEES
+      //
+      // Giữ worker cũ nếu worker không còn
+      // nằm trong danh sách chấm công hiện tại.
+      //
+      // -----------------------------------------
 
-        // Xóa nhân viên đã chọn
-        setProcessRows(
-            previous =>
-                previous.map(
-                    row => ({
+      const workerEmployeeList = (loadedWorkers || [])
+        .map((worker) => worker.employee)
+        .filter(Boolean);
 
-                        ...row,
+      const employeeMap = new Map();
 
-                        employeeIds:
-                            [],
+      [...(loadedEmployees || []), ...workerEmployeeList].forEach(
+        (employee) => {
+          if (employee?.id) {
+            employeeMap.set(Number(employee.id), {
+              ...employee,
 
-                    })
-                )
-        );
-
-
-        if (!projectId) {
-
-            setEmployees([]);
-
-            return;
-
-        }
-
-
-        const declarationDate =
-            form.getFieldValue(
-                'declarationDate'
-            );
-
-
-        await Promise.all([
-
-            loadAreas(
-                projectId
-            ),
-
-            loadProjectEmployees(
-
-                projectId,
-
-                declarationDate
-
-            ),
-
-        ]);
-
-    };
-
-
-    // =======================================================
-    // UPDATE PROCESS ROW
-    // =======================================================
-
-    const updateProcessRow = (
-        processKey,
-        field,
-        value
-    ) => {
-
-        setProcessRows(
-            previous =>
-                previous.map(
-                    row => {
-
-                        if (
-                            row.key !==
-                            processKey
-                        ) {
-
-                            return row;
-
-                        }
-
-                        return {
-
-                            ...row,
-
-                            [field]:
-                                value,
-
-                        };
-
-                    }
-                )
-        );
-
-    };
-
-
-    // =======================================================
-    // DUPLICATE PROCESS ROW
-    // =======================================================
-
-    const duplicateProcessRow = (
-        processKey
-    ) => {
-
-        setProcessRows(
-            previous => {
-
-                const sourceIndex =
-                    previous.findIndex(
-                        row =>
-                            row.key ===
-                            processKey
-                    );
-
-                if (
-                    sourceIndex === -1
-                ) {
-
-                    return previous;
-
-                }
-
-                const sourceRow =
-                    previous[
-                    sourceIndex
-                    ];
-
-                const duplicatedRow = {
-
-                    ...sourceRow,
-
-                    key:
-                        `process-${Date.now()}-${sourceIndex}`,
-
-                    idProcessType:
-                        null,
-
-                    employeeIds:
-                        [
-                            ...(sourceRow.employeeIds || []),
-                        ],
-
-                };
-
-                return [
-
-                    ...previous.slice(
-                        0,
-                        sourceIndex + 1
-                    ),
-
-                    duplicatedRow,
-
-                    ...previous.slice(
-                        sourceIndex + 1
-                    ),
-
-                ];
-
-            }
-        );
-
-    };
-
-
-    // =======================================================
-    // ADD PROCESS ROW
-    // =======================================================
-
-    const addProcessRow = () => {
-
-        setProcessRows(
-            previous => [
-
-                ...previous,
-
-                createEmptyProcessRow(
-                    `process-${Date.now()}-${previous.length}`
-                ),
-
-            ]
-        );
-
-    };
-
-
-    // =======================================================
-    // REMOVE PROCESS ROW
-    // =======================================================
-
-    const removeProcessRow = (
-        processKey
-    ) => {
-
-        if (
-            processRows.length <= 1
-        ) {
-
-            message.warning(
-                'Phải có ít nhất một công đoạn khai báo.'
-            );
-
-            return;
-
-        }
-
-        setProcessRows(
-            previous =>
-                previous.filter(
-                    row =>
-                        row.key !==
-                        processKey
-                )
-        );
-
-    };
-
-
-    // =======================================================
-    // REMOVE EMPLOYEE FROM PROCESS
-    // =======================================================
-
-    const removeEmployeeFromProcess = (
-        processKey,
-        employeeId
-    ) => {
-
-        setProcessRows(
-            previous =>
-                previous.map(
-                    row => {
-
-                        if (
-                            row.key !==
-                            processKey
-                        ) {
-
-                            return row;
-
-                        }
-
-                        return {
-
-                            ...row,
-
-                            employeeIds:
-                                (
-                                    row.employeeIds ||
-                                    []
-                                ).filter(
-                                    id =>
-                                        Number(id) !==
-                                        Number(employeeId)
-                                ),
-
-                        };
-
-                    }
-                )
-        );
-
-    };
-
-
-    // =======================================================
-    // OPEN EMPLOYEE MODAL
-    // =======================================================
-
-    const openEmployeeModal = (
-        record
-    ) => {
-
-        if (!selectedProject) {
-
-            message.warning(
-                'Vui lòng chọn dự án trước.'
-            );
-
-            return;
-
-        }
-
-        setEditingProcessKey(
-            record.key
-        );
-
-        setSelectedEmployeeIds(
-            (
-                record.employeeIds ||
-                []
-            ).map(
-                id =>
-                    Number(id)
-            )
-        );
-
-        setSearchEmployeeText('');
-
-        setEmployeeModalOpen(true);
-
-    };
-
-
-    // =======================================================
-    // SAVE EMPLOYEE SELECTION
-    // =======================================================
-
-    const saveEmployeeSelection = () => {
-
-        if (
-            !editingProcessKey
-        ) {
-
-            return;
-
-        }
-
-        if (
-            selectedEmployeeIds.length === 0
-        ) {
-
-            message.warning(
-                'Vui lòng chọn ít nhất một nhân viên.'
-            );
-
-            return;
-
-        }
-
-        updateProcessRow(
-
-            editingProcessKey,
-
-            'employeeIds',
-
-            selectedEmployeeIds
-
-        );
-
-        setEmployeeModalOpen(false);
-
-        setEditingProcessKey(null);
-
-    };
-
-
-    // =======================================================
-    // GET EMPLOYEE
-    // =======================================================
-
-    const getEmployeeById = (
-        employeeId
-    ) => {
-
-        return employees.find(
-            employee =>
-                Number(
-                    employee.id
-                ) ===
-                Number(
-                    employeeId
-                )
-        );
-
-    };
-
-
-    // =======================================================
-    // VALIDATE PROCESS ROW
-    // =======================================================
-
-    const validateProcessRow = (
-        row,
-        index
-    ) => {
-
-        const processNumber =
-            index + 1;
-
-
-        // ===================================================
-        // TÊN HẠNG MỤC
-        // ===================================================
-
-        if (
-            !row.itemName ||
-            !String(
-                row.itemName
-            ).trim()
-        ) {
-
-            throw new Error(
-                `Công đoạn ${processNumber}: Vui lòng nhập tên hạng mục.`
-            );
-
-        }
-
-
-        // ===================================================
-        // SỐ CÔNG
-        // ===================================================
-
-        if (
-            row.workingDays === null ||
-            row.workingDays === undefined ||
-            row.workingDays === ''
-        ) {
-
-            throw new Error(
-                `Công đoạn ${processNumber}: Vui lòng nhập số công.`
-            );
-
-        }
-
-
-        const workingDays =
-            toNumber(
-                row.workingDays
-            );
-
-        if (
-            workingDays <= 0
-        ) {
-
-            throw new Error(
-                `Công đoạn ${processNumber}: Tổng số công phải lớn hơn 0.`
-            );
-
-        }
-
-
-        // ===================================================
-        // NHÂN VIÊN
-        // ===================================================
-
-        if (
-            !Array.isArray(
-                row.employeeIds
-            ) ||
-            row.employeeIds.length === 0
-        ) {
-
-            throw new Error(
-                `Công đoạn ${processNumber}: Vui lòng chọn nhân viên thi công.`
-            );
-
-        }
-
-
-        if (
-            row.employeeIds.length >
-            MAX_EMPLOYEES_PER_PROCESS
-        ) {
-
-            throw new Error(
-                `Công đoạn ${processNumber}: Chỉ được chọn tối đa ${MAX_EMPLOYEES_PER_PROCESS} nhân viên.`
-            );
-
-        }
-
-
-        // ===================================================
-        // KIỂM TRA ĐƠN GIÁ + HỆ SỐ
-        // ===================================================
-
-        row.employeeIds.forEach(
-            employeeId => {
-
-                const employee =
-                    getEmployeeById(
-                        employeeId
-                    );
-
-                if (!employee) {
-
-                    throw new Error(
-                        `Công đoạn ${processNumber}: Không tìm thấy nhân viên ID ${employeeId}.`
-                    );
-
-                }
-
-                const unitPrice =
-                    getEmployeeUnitPrice(
-                        employee
-                    );
-
-                if (
-                    unitPrice <= 0
-                ) {
-
-                    const employeeName =
-                        employee.name ||
-                        employee.fullName ||
-                        employee.code ||
-                        employeeId;
-
-                    throw new Error(
-                        `Công đoạn ${processNumber}: Nhân viên "${employeeName}" chưa có đơn giá hoặc đơn giá không hợp lệ.`
-                    );
-
-                }
-
-
-                const salaryCoefficient =
-                    getEmployeeSalaryCoefficient(
-                        employee
-                    );
-
-                if (
-                    salaryCoefficient <= 0
-                ) {
-
-                    const employeeName =
-                        employee.name ||
-                        employee.fullName ||
-                        employee.code ||
-                        employeeId;
-
-                    throw new Error(
-                        `Công đoạn ${processNumber}: Nhân viên "${employeeName}" có hệ số lương không hợp lệ.`
-                    );
-
-                }
-
-            }
-        );
-
-    };
-
-
-    // =======================================================
-    // VALIDATE DUPLICATE PROCESS
-    // =======================================================
-
-    const validateDuplicateProcessRows = () => {
-
-        const processMap =
-            new Map();
-
-        processRows.forEach(
-            (
-                row,
-                index
-            ) => {
-
-                const processId =
-                    row.idProcessType;
-
-                if (!processId) {
-
-                    return;
-
-                }
-
-                if (
-                    processMap.has(
-                        String(
-                            processId
-                        )
-                    )
-                ) {
-
-                    const previousIndex =
-                        processMap.get(
-                            String(
-                                processId
-                            )
-                        );
-
-                    const process =
-                        processTypes.find(
-                            item =>
-                                Number(
-                                    item.id
-                                ) ===
-                                Number(
-                                    processId
-                                )
-                        );
-
-                    const processName =
-                        process?.name ||
-                        `ID ${processId}`;
-
-                    throw new Error(
-
-                        `Công đoạn "${processName}" bị trùng ở dòng ${previousIndex + 1} và dòng ${index + 1}.`
-
-                    );
-
-                }
-
-                processMap.set(
-                    String(
-                        processId
-                    ),
-                    index
-                );
-
-            }
-        );
-
-    };
-
-
-    // =======================================================
-    // CHECK PAYROLL PERIOD STATUS
-    // =======================================================
-
-    const checkPayrollPeriodLocked = async (
-        declarationDate
-    ) => {
-
-        if (!declarationDate) {
-
-            return null;
-
-        }
-
-        try {
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PAYROLL_PERIOD_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            100,
-
-                        fields: [
-
-                            'id',
-
-                            'name',
-
-                            'startDate',
-
-                            'endDate',
-
-                            'status',
-
-                        ],
-
-                        filter:
-                            JSON.stringify({
-
-                                $and: [
-
-                                    {
-
-                                        endDate: {
-
-                                            $dateNotBefore:
-                                                declarationDate,
-
-                                        },
-
-                                    },
-
-                                    {
-
-                                        status: {
-
-                                            $eq:
-                                                'CLOSED',
-
-                                        },
-
-                                    },
-
-                                ],
-
-                            }),
-
-                    },
-
-                });
-
-            const periods =
-                response?.data?.data ||
-                [];
-
-            return (
-
-                periods.find(
-                    period =>
-                        period.status ===
-                        'CLOSED'
-                ) ||
-                null
-
-            );
-
-        } catch (error) {
-
-            console.error(
-                'Check payroll period error:',
-                error
-            );
-
-            throw new Error(
-                'Không thể kiểm tra trạng thái kỳ lương.'
-            );
-
-        }
-
-    };
-
-
-    // =======================================================
-    // CREATE DECLARATION
-    // =======================================================
-
-    const createDeclaration = async (
-        data
-    ) => {
-
-        const response =
-            await ctx.request({
-
-                url:
-                    `${DECLARATION_COLLECTION}:create`,
-
-                method:
-                    'post',
-
-                data,
-
+              Position: employee.Position || employee.position || null,
             });
+          }
+        },
+      );
 
-        return (
-            response?.data?.data ||
-            response?.data
-        );
+      const mergedEmployees = Array.from(employeeMap.values());
 
-    };
+      setEmployees(mergedEmployees);
 
+      setDeclarationWorkers(loadedWorkers || []);
 
-    // =======================================================
-    // CREATE DECLARATION WORKER
-    // =======================================================
+      // -----------------------------------------
+      // SELECTED EMPLOYEES
+      // -----------------------------------------
 
-    const createDeclarationWorker = async (
+      const workerEmployeeIds = (loadedWorkers || [])
+        .map((worker) => {
+          const employeeId =
+            getRelationId(worker.idEmployee) || worker.employee?.id;
 
+          return Number(employeeId);
+        })
+        .filter((id) => !Number.isNaN(id) && id > 0);
+
+      const normalizedWorkerEmployeeIds = [...new Set(workerEmployeeIds)];
+
+      setSelectedEmployeeIds(normalizedWorkerEmployeeIds);
+
+      // -----------------------------------------
+      // FORM
+      // -----------------------------------------
+
+      const totalWorkDays = roundTo2(declarationData.workingHours);
+
+      form.setFieldsValue({
+        idProject: projectId ? Number(projectId) : null,
+
+        idArea: areaId ? Number(areaId) : null,
+
+        itemName: declarationData.itemName || "",
+
+        idProcessType: processTypeId ? Number(processTypeId) : null,
+
+        idConstructionCode: constructionCodeId
+          ? Number(constructionCodeId)
+          : null,
+
+        unit: "CÔNG",
+
+        declarationDate,
+
+        workingHours: totalWorkDays,
+      });
+
+      // -----------------------------------------
+      // CALCULATE TOTAL
+      // -----------------------------------------
+
+      const calculation = calculateEmployeeAmounts(
+        totalWorkDays,
+        normalizedWorkerEmployeeIds,
+        workingHours,
+      );
+
+      form.setFieldsValue({
+        totalAmount: calculation.totalAmount,
+      });
+    } catch (error) {
+      console.error("Load edit data error:", error);
+
+      message.error(error?.message || "Không thể tải dữ liệu khai báo.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // =====================================================
+  // EFFECT
+  // =====================================================
+
+  useEffect(() => {
+    loadEditData();
+  }, []);
+
+  // =====================================================
+  // PROJECT CHANGE
+  // =====================================================
+
+  // =========================================================
+  // PROJECT CHANGE
+  // =========================================================
+
+  const handleProjectChange = async (projectId) => {
+    employeeEligibilityRequestRef.current += 1;
+    setEligibleEmployeeIds([]);
+    setEmployeeLoading(false);
+    setSelectedProject(projectId);
+
+    // -------------------------------------------------
+    // CLEAR AREA CŨ
+    // -------------------------------------------------
+
+    setSelectedArea(null);
+
+    setAreas([]);
+
+    form.setFieldsValue({
+      idArea: null,
+
+      totalAmount: 0,
+    });
+
+    // -------------------------------------------------
+    // LOAD AREA THEO PROJECT
+    // -------------------------------------------------
+
+    if (projectId) {
+      await loadAreas(projectId);
+    }
+
+    // -------------------------------------------------
+    // RESET EMPLOYEE
+    // -------------------------------------------------
+
+    setEmployees([]);
+
+    setWorkingHours([]);
+
+    setSelectedEmployeeIds([]);
+
+    setDeclarationWorkers([]);
+
+    const declarationDate = form.getFieldValue("declarationDate");
+
+    await loadProjectEmployees(projectId, declarationDate);
+
+    recalculateFormValues([]);
+  };
+
+  // =====================================================
+  // DATE CHANGE
+  // =====================================================
+
+  const handleDeclarationDateChange = async (date) => {
+    employeeEligibilityRequestRef.current += 1;
+    setEligibleEmployeeIds([]);
+    setEmployeeLoading(false);
+    // ---------------------------------------------
+    // Xóa nhân viên đã chọn khi đổi ngày
+    // ---------------------------------------------
+
+    setSelectedEmployeeIds([]);
+
+    setEmployees([]);
+
+    setWorkingHours([]);
+
+    form.setFieldsValue({
+      totalAmount: 0,
+    });
+
+    if (!selectedProject || !date) {
+      return;
+    }
+
+    await loadProjectEmployees(selectedProject, date);
+
+    recalculateFormValues([]);
+  };
+
+  // =====================================================
+  // AREA CHANGE
+  // =====================================================
+
+  const handleAreaChange = (areaId) => {
+    const area = areas.find((item) => Number(item.id) === Number(areaId));
+
+    setSelectedArea(area || null);
+  };
+
+  // =====================================================
+  // OPEN EMPLOYEE MODAL
+  // =====================================================
+
+  const openEmployeeModal = () => {
+    if (!selectedProject) {
+      message.warning("Không tìm thấy dự án.");
+
+      return;
+    }
+
+    if (workingHours.length === 0) {
+      message.warning("Không có nhân viên chấm công trong ngày khai báo.");
+
+      return;
+    }
+
+    setDraftEmployeeIds([]);
+    setSearchEmployeeText("");
+    setEmployeePage(1);
+    setEmployeePageRows([]);
+    setEmployeeModalOpen(true);
+  };
+
+  // =====================================================
+  // SAVE EMPLOYEE SELECTION
+  // =====================================================
+
+  const saveEmployeeSelection = () => {
+    setSelectedEmployeeIds(draftEmployeeIds);
+    recalculateFormValues(draftEmployeeIds);
+
+    setEmployeeModalOpen(false);
+  };
+
+  // =====================================================
+  // REMOVE EMPLOYEE
+  // =====================================================
+
+  const removeEmployee = (employeeId) => {
+    setSelectedEmployeeIds((previous) => {
+      const updatedEmployeeIds = previous.filter(
+        (id) => Number(id) !== Number(employeeId),
+      );
+
+      setTimeout(() => {
+        recalculateFormValues(updatedEmployeeIds);
+      }, 0);
+
+      return updatedEmployeeIds;
+    });
+  };
+
+  // =====================================================
+  // UPDATE DECLARATION
+  // =====================================================
+
+  const updateDeclaration = async (declarationId, data) => {
+    const response = await ctx.request({
+      url: `${DECLARATION_COLLECTION}:update?filterByTk=${declarationId}`,
+
+      method: "post",
+
+      data,
+    });
+
+    return response?.data?.data || response?.data;
+  };
+
+  // =====================================================
+  // CREATE WORKER
+  // =====================================================
+
+  const createDeclarationWorker = async (
+    declarationId,
+    employeeId,
+    actualTotalAmount,
+    actualWorkHours,
+  ) => {
+    await ctx.request({
+      url: `${DECLARATION_WORKER_COLLECTION}:create`,
+
+      method: "post",
+
+      data: {
+        idConstructionDeclarationNonBOQ: Number(declarationId),
+
+        idEmployee: Number(employeeId),
+
+        actualTotalAmount: roundTo2(actualTotalAmount),
+
+        actualWorkHours: toNumber(actualWorkHours),
+      },
+    });
+  };
+
+  // =====================================================
+  // UPDATE WORKER
+  // =====================================================
+
+  const updateDeclarationWorker = async (workerId, data) => {
+    await ctx.request({
+      url: `${DECLARATION_WORKER_COLLECTION}:update?filterByTk=${workerId}`,
+
+      method: "post",
+
+      data,
+    });
+  };
+
+  // =====================================================
+  // DELETE WORKER
+  // =====================================================
+
+  const deleteDeclarationWorker = async (workerId) => {
+    await ctx.request({
+      url: `${DECLARATION_WORKER_COLLECTION}:destroy?filterByTk=${workerId}`,
+
+      method: "post",
+    });
+  };
+
+  // =====================================================
+  // SYNC DECLARATION WORKERS
+  //
+  // Thành tiền worker đã bao gồm hệ số.
+  //
+  // =====================================================
+
+  const syncDeclarationWorkers = async (
+    declarationId,
+    selectedIds,
+    totalWorkDays,
+  ) => {
+    const normalizedEmployeeIds = [
+      ...new Set(
+        (selectedIds || [])
+          .map((id) => Number(id))
+          .filter((id) => !Number.isNaN(id) && id > 0),
+      ),
+    ];
+
+    const employeeCount = normalizedEmployeeIds.length;
+
+    const existingWorkers = declarationWorkers || [];
+
+    // ---------------------------------------------
+    // Không còn nhân viên
+    // ---------------------------------------------
+
+    if (employeeCount === 0) {
+      for (const worker of existingWorkers) {
+        await deleteDeclarationWorker(worker.id);
+      }
+
+      setDeclarationWorkers([]);
+
+      return;
+    }
+
+    // ---------------------------------------------
+    // CALCULATE
+    // ---------------------------------------------
+
+    const calculation = calculateEmployeeAmounts(
+      totalWorkDays,
+      normalizedEmployeeIds,
+      workingHours,
+    );
+
+    const employeeAmountMap = new Map();
+
+    calculation.employees.forEach((item) => {
+      employeeAmountMap.set(Number(item.employeeId), {
+        amount: roundTo2(item.amount),
+
+        workDays: item.workDays,
+
+        salaryCoefficient: item.salaryCoefficient,
+      });
+    });
+
+    // ---------------------------------------------
+    // EXISTING EMPLOYEE IDS
+    // ---------------------------------------------
+
+    const existingEmployeeIds = existingWorkers
+      .map((worker) => Number(getRelationId(worker.idEmployee)))
+      .filter((id) => !Number.isNaN(id));
+
+    // ---------------------------------------------
+    // WORKERS TO DELETE
+    // ---------------------------------------------
+
+    const workersToDelete = existingWorkers.filter((worker) => {
+      const employeeId = Number(getRelationId(worker.idEmployee));
+
+      return !normalizedEmployeeIds.includes(employeeId);
+    });
+
+    for (const worker of workersToDelete) {
+      await deleteDeclarationWorker(worker.id);
+    }
+
+    // ---------------------------------------------
+    // WORKERS TO UPDATE
+    // ---------------------------------------------
+
+    const workersToUpdate = existingWorkers.filter((worker) => {
+      const employeeId = Number(getRelationId(worker.idEmployee));
+
+      return normalizedEmployeeIds.includes(employeeId);
+    });
+
+    for (const worker of workersToUpdate) {
+      const employeeId = Number(getRelationId(worker.idEmployee));
+
+      const calculationItem = employeeAmountMap.get(employeeId);
+
+      if (!calculationItem) {
+        continue;
+      }
+
+      await updateDeclarationWorker(worker.id, {
+        actualTotalAmount: roundTo2(calculationItem.amount),
+
+        actualWorkHours: calculationItem.workDays,
+      });
+    }
+
+    // ---------------------------------------------
+    // WORKERS TO CREATE
+    // ---------------------------------------------
+
+    const employeesToCreate = normalizedEmployeeIds.filter(
+      (employeeId) => !existingEmployeeIds.includes(employeeId),
+    );
+
+    for (const employeeId of employeesToCreate) {
+      const calculationItem = employeeAmountMap.get(employeeId);
+
+      if (!calculationItem) {
+        continue;
+      }
+
+      await createDeclarationWorker(
         declarationId,
 
         employeeId,
 
-        actualWorkHours,
+        calculationItem.amount,
 
-        actualTotalAmount
+        calculationItem.workDays,
+      );
+    }
 
-    ) => {
+    // ---------------------------------------------
+    // REFRESH
+    // ---------------------------------------------
 
-        await ctx.request({
+    const refreshedWorkers = await loadDeclarationWorkers(declarationId);
 
-            url:
-                `${DECLARATION_WORKER_COLLECTION}:create`,
+    setDeclarationWorkers(refreshedWorkers);
+  };
 
-            method:
-                'post',
+  // =====================================================
+  // CHECK PAYROLL PERIOD LOCKED
+  // =====================================================
 
-            data: {
+  const checkPayrollPeriodLocked = async (declarationDate) => {
+    if (!declarationDate) {
+      return null;
+    }
 
-                idConstructionDeclarationNonBOQ:
-                    Number(
-                        declarationId
-                    ),
+    try {
+      const periods = await fetchFirstPage({
+        url: `${PAYROLL_PERIOD_COLLECTION}:list`,
 
-                idEmployee:
-                    Number(
-                        employeeId
-                    ),
+        method: "get",
 
-                // Số công thực tế
-                actualWorkHours:
-                    toNumber(
-                        actualWorkHours
-                    ),
+        params: {
+          fields: ["id", "name", "startDate", "endDate", "status"],
 
-                // Thành tiền đã bao gồm hệ số
-                actualTotalAmount:
-                    toNumber(
-                        actualTotalAmount
-                    ),
-
-            },
-
-        });
-
-    };
-
-
-    // =======================================================
-    // HANDLE CANCEL
-    // =======================================================
-
-    const handleCancel = () => {
-
-        setEmployeeModalOpen(false);
-
-        setSelectedEmployeeIds([]);
-
-        setCreateProcessModalOpen(false);
-
-        setCreatingProcess(false);
-
-        ctx?.view?.close?.();
-
-    };
-
-
-    // =======================================================
-    // SUBMIT
-    // =======================================================
-
-    const handleSubmit = async (
-        values
-    ) => {
-
-        if (!selectedProject) {
-
-            message.warning(
-                'Vui lòng chọn dự án.'
-            );
-
-            return;
-
-        }
-
-        if (!values.declarationDate) {
-
-            message.warning(
-                'Vui lòng chọn ngày khai báo.'
-            );
-
-            return;
-
-        }
-
-
-        // ===================================================
-        // VALIDATE
-        // ===================================================
-
-        try {
-
-            processRows.forEach(
-                (
-                    row,
-                    index
-                ) => {
-
-                    validateProcessRow(
-                        row,
-                        index
-                    );
-
-                }
-            );
-
-            validateDuplicateProcessRows();
-
-        } catch (error) {
-
-            message.warning(
-                error.message
-            );
-
-            return;
-
-        }
-
-
-        // ===================================================
-        // CONFIRM
-        // ===================================================
-
-        Modal.confirm({
-
-            title:
-                'Xác nhận lưu',
-
-            content:
-                `Hệ thống sẽ tạo ${processRows.length} khai báo Non BOQ và tính số công, thành tiền theo đơn giá và hệ số lương của từng nhân viên.`,
-
-            okText:
-                'Xác nhận',
-
-            cancelText:
-                'Hủy',
-
-            centered:
-                true,
-
-            onOk:
-                async () => {
-
-                    try {
-
-                        setLoading(true);
-
-
-                        // ======================================
-                        // NGÀY KHAI BÁO
-                        // ======================================
-
-                        const declarationDate =
-                            values.declarationDate &&
-                                typeof values.declarationDate.format ===
-                                'function'
-
-                                ? values.declarationDate.format(
-                                    'YYYY-MM-DD'
-                                )
-
-                                : null;
-
-
-                        // ======================================
-                        // CHECK PAYROLL PERIOD
-                        // ======================================
-
-                        const lockedPayrollPeriod =
-                            await checkPayrollPeriodLocked(
-                                declarationDate
-                            );
-
-
-                        if (
-                            lockedPayrollPeriod
-                        ) {
-
-                            Modal.warning({
-
-                                title:
-                                    'Không thể tạo khai báo',
-
-                                content:
-                                    `Kỳ lương ${lockedPayrollPeriod.name || ''} đã đóng. Vui lòng liên hệ với cấp trên để mở lại kỳ lương và tiếp tục khai báo`,
-
-                                cancelText:
-                                    'Hủy',
-
-                                centered:
-                                    true,
-
-                            });
-
-                            return;
-
-                        }
-
-
-                        // ======================================
-                        // CREATE TỪNG CÔNG ĐOẠN
-                        // ======================================
-
-                        for (
-                            const row of processRows
-                        ) {
-
-                            // ==================================
-                            // TÍNH TOÁN
-                            // ==================================
-
-                            const {
-
-                                workingDays,
-
-                                workingDaysPerEmployee,
-
-                                totalAmount,
-
-                                employeeCalculations,
-
-                            } =
-                                calculateProcessValues(
-                                    row,
-                                    employees
-                                );
-
-
-                            // ==================================
-                            // VALIDATE CALCULATION
-                            // ==================================
-
-                            if (
-                                employeeCalculations.length === 0
-                            ) {
-
-                                throw new Error(
-                                    `Công đoạn "${row.itemName}" chưa có nhân viên.`
-                                );
-
-                            }
-
-
-                            // ==================================
-                            // CREATE DECLARATION
-                            // ==================================
-
-                            const declaration =
-                                await createDeclaration({
-
-                                    idProcessType:
-                                        row.idProcessType
-                                            ? Number(
-                                                row.idProcessType
-                                            )
-                                            : null,
-
-                                    idConstructionCode:
-                                        row.idConstructionCode
-                                            ? Number(
-                                                row.idConstructionCode
-                                            )
-                                            : null,
-
-                                    idProject:
-                                        Number(
-                                            selectedProject
-                                        ),
-
-                                    idArea:
-                                        Number(
-                                            values.idArea
-                                        ),
-
-                                    itemName:
-                                        String(
-                                            row.itemName
-                                        ).trim(),
-
-                                    unit:
-                                        'CÔNG',
-
-                                    quantity:
-                                        workingDays,
-
-                                    completedQuantity:
-                                        workingDays,
-
-                                    consumptionRatePerUnit:
-                                        0,
-
-                                    weightRatio:
-                                        100,
-
-                                    actualConsumptionRate:
-                                        workingDays,
-
-                                    unitPrice:
-                                        0,
-
-                                    // Tổng thành tiền
-                                    // đã bao gồm hệ số
-                                    totalAmount:
-                                        totalAmount,
-
-                                    workingHours:
-                                        workingDays,
-
-                                    declarationDate,
-
-                                });
-
-
-                            const declarationId =
-                                declaration?.id;
-
-
-                            if (!declarationId) {
-
-                                throw new Error(
-                                    `Không thể tạo khai báo Non BOQ "${row.itemName}".`
-                                );
-
-                            }
-
-
-                            // ==================================
-                            // CREATE EMPLOYEE WORKERS
-                            // ==================================
-
-                            for (
-                                const calculation of
-                                employeeCalculations
-                            ) {
-
-                                const employee =
-                                    calculation.employee;
-
-                                if (!employee) {
-
-                                    throw new Error(
-                                        `Không tìm thấy thông tin nhân viên ID ${calculation.employeeId}.`
-                                    );
-
-                                }
-
-
-                                // ==================================
-                                // SỐ CÔNG THỰC TẾ
-                                // ==================================
-
-                                const employeeWorkingDays =
-                                    calculation.workingDays;
-
-
-                                // ==================================
-                                // ĐƠN GIÁ
-                                // ==================================
-
-                                const employeeUnitPrice =
-                                    calculation.unitPrice;
-
-
-                                // ==================================
-                                // HỆ SỐ
-                                // ==================================
-
-                                const salaryCoefficient =
-                                    calculation.salaryCoefficient;
-
-
-                                // ==================================
-                                // THÀNH TIỀN
-                                //
-                                // = ĐƠN GIÁ
-                                // × SỐ CÔNG
-                                // ==================================
-
-                                const employeeTotalAmount =
-                                    employeeUnitPrice *
-                                    employeeWorkingDays;
-
-
-                                await createDeclarationWorker(
-
-                                    declarationId,
-
-                                    calculation.employeeId,
-
-                                    employeeWorkingDays,
-
-                                    employeeTotalAmount
-
-                                );
-
-                            }
-
-                        }
-
-
-                        // ======================================
-                        // SUCCESS
-                        // ======================================
-
-                        message.success(
-                            'Tạo khai báo Non BOQ thành công.'
-                        );
-
-
-                        setTimeout(
-                            () => {
-
-                                ctx?.view?.close?.();
-
-                            },
-                            500
-                        );
-
-
-                    } catch (error) {
-
-                        console.error(
-                            'Create Non BOQ declaration error:',
-                            error
-                        );
-
-                        message.error(
-                            error?.message ||
-                            'Tạo khai báo Non BOQ thất bại.'
-                        );
-
-                    } finally {
-
-                        setLoading(false);
-
-                    }
-
+          filter: JSON.stringify({
+            $and: [
+              {
+                endDate: {
+                  $dateNotBefore: declarationDate,
                 },
+              },
 
-        });
-
-    };
-
-
-    // =======================================================
-    // OPTIONS
-    // =======================================================
-
-    const constructionCodeOptions =
-        constructionCodes.map(
-            item => ({
-
-                value:
-                    item.id,
-
-                label:
-                    item.code,
-
-            })
-        );
-
-
-    const projectOptions =
-        projects.map(
-            project => ({
-
-                value:
-                    project.id,
-
-                label:
-                    `${project.Project_definition || ''}` +
-                    (
-                        project.Name
-                            ? ` - ${project.Name}`
-                            : ''
-                    ),
-
-            })
-        );
-
-
-    const areaOptions =
-        areas.map(
-            area => ({
-
-                value:
-                    area.id,
-
-                label:
-                    area.fullName ||
-                    `Khu vực ${area.id}`,
-
-            })
-        );
-
-
-    const processTypeOptions =
-        processTypes.map(
-            item => ({
-
-                value:
-                    item.id,
-
-                label:
-                    item.name,
-
-                data: {
-
-                    type:
-                        item.type,
-
+              {
+                status: {
+                  $eq: "CLOSED",
                 },
-
-            })
-        );
-
-
-    // =======================================================
-    // NORMALIZE TEXT
-    // =======================================================
-
-    const normalizeText = (
-        str
-    ) => {
-
-        if (!str) {
-
-            return '';
-
-        }
-
-        return str
-
-            .toString()
-
-            .normalize('NFD')
-
-            .replace(
-                /[\u0300-\u036f]/g,
-                ''
-            )
-
-            .replace(
-                /đ/g,
-                'd'
-            )
-
-            .replace(
-                /Đ/g,
-                'D'
-            )
-
-            .toLowerCase();
-
-    };
-
-
-    // =======================================================
-    // FILTER EMPLOYEES
-    // =======================================================
-
-    const filteredEmployees =
-        useMemo(
-            () => {
-
-                if (
-                    !employees ||
-                    !Array.isArray(
-                        employees
-                    )
-                ) {
-
-                    return [];
-
-                }
-
-                const keyword =
-                    searchEmployeeText.trim();
-
-                if (!keyword) {
-
-                    return employees;
-
-                }
-
-                const normalizedKeyword =
-                    normalizeText(
-                        keyword
-                    );
-
-                return employees.filter(
-                    emp => {
-
-                        const empCode =
-                            normalizeText(
-                                emp?.code ||
-                                ''
-                            );
-
-                        const empName =
-                            normalizeText(
-                                emp?.name ||
-                                emp?.fullName ||
-                                ''
-                            );
-
-                        return (
-
-                            empCode.includes(
-                                normalizedKeyword
-                            )
-
-                            ||
-
-                            empName.includes(
-                                normalizedKeyword
-                            )
-
-                        );
-
-                    }
-                );
-
-            },
-            [
-                employees,
-                searchEmployeeText,
-            ]
-        );
-
-
-    // =======================================================
-    // EMPLOYEE MODAL COLUMNS
-    // =======================================================
-
-    const employeeModalColumns = [
-
-        {
-
-            title:
-                'Mã nhân viên',
-
-            dataIndex:
-                'code',
-
-            key:
-                'code',
-
-            width:
-                100,
-
+              },
+            ],
+          }),
         },
+      });
 
-        {
+      return periods.find((period) => period.status === "CLOSED") || null;
+    } catch (error) {
+      console.error("Check payroll period error:", error);
 
-            title:
-                'Tên nhân viên',
+      throw new Error("Không thể kiểm tra trạng thái kỳ lương.");
+    }
+  };
 
-            key:
-                'name',
-            width: 200,
+  // =====================================================
+  // SUBMIT
+  // =====================================================
 
-            render: (
-                _,
-                record
-            ) =>
-                record.name ||
-                record.fullName ||
-                '-',
+  const handleSubmit = async (values) => {
+    if (!recordId) {
+      message.error("Không tìm thấy record cần chỉnh sửa.");
 
-        },
+      return;
+    }
 
-        {
+    // ---------------------------------------------
+    // EMPLOYEE IDS
+    // ---------------------------------------------
 
-            title:
-                'Chức vụ',
-
-            key:
-                'position',
-
-            width:
-                140,
-
-            render: (
-                _,
-                record
-            ) =>
-                record?.Position?.name ||
-                record?.position?.name ||
-                '-',
-
-        },
-
-        {
-
-            title:
-                'Tay nghề',
-
-            key:
-                'skillLevel',
-
-            width:
-                140,
-
-            render: (
-                _,
-                record
-            ) =>
-                record?.skillLevel?.name ||
-                record?.skillLevel?.title ||
-                '-',
-
-        },
-
-        // ===================================================
-        // ĐƠN GIÁ
-        // ===================================================
-
-        // {
-
-        //     title:
-        //         'Đơn giá',
-
-        //     key:
-        //         'unitPrice',
-
-        //     width:
-        //         100,
-
-        //     align:
-        //         'right',
-
-        //     render: (
-        //         _,
-        //         record
-        //     ) => {
-
-        //         const unitPrice =
-        //             getEmployeeUnitPrice(
-        //                 record
-        //             );
-
-        //         return (
-
-        //             <Typography.Text>
-        //                 {formatCurrency(
-        //                     unitPrice
-        //                 )}
-        //             </Typography.Text>
-
-        //         );
-
-        //     },
-
-        // },
-
-        // ===================================================
-        // HỆ SỐ
-        // ===================================================
-
-        // {
-
-        //     title:
-        //         'Hệ số',
-
-        //     key:
-        //         'salaryCoefficient',
-
-        //     width:
-        //         130,
-
-        //     align:
-        //         'center',
-
-        //     render: (
-        //         _,
-        //         record
-        //     ) => {
-
-        //         const salaryCoefficient =
-        //             getEmployeeSalaryCoefficient(
-        //                 record
-        //             );
-
-        //         const dayType =
-        //             record.dayType ||
-        //             'NORMAL';
-
-        //         return (
-
-        //             <Tooltip
-        //                 title={
-        //                     getDayTypeLabel(
-        //                         dayType
-        //                     )
-        //                 }
-        //             >
-
-        //                 <Tag
-        //                     color={
-        //                         getDayTypeColor(
-        //                             dayType
-        //                         )
-        //                     }
-        //                 >
-        //                     ×{salaryCoefficient}
-        //                 </Tag>
-
-        //             </Tooltip>
-
-        //         );
-
-        //     },
-
-        // },
-
+    const normalizedEmployeeIds = [
+      ...new Set(
+        (selectedEmployeeIds || [])
+          .map((id) => Number(id))
+          .filter((id) => !Number.isNaN(id) && id > 0),
+      ),
     ];
 
+    if (normalizedEmployeeIds.length === 0) {
+      message.warning("Vui lòng chọn ít nhất một nhân viên thực hiện.");
 
-    // =======================================================
-    // EMPLOYEE ROW SELECTION
-    // =======================================================
+      return;
+    }
 
-    const employeeRowSelection = {
+    // ---------------------------------------------
+    // TOTAL WORK DAYS
+    // ---------------------------------------------
 
-        selectedRowKeys:
-            selectedEmployeeIds,
+    const totalWorkDays = toNumber(values.workingHours);
 
-        onChange: (
-            keys
-        ) => {
+    if (totalWorkDays <= 0) {
+      message.warning("Số công phải lớn hơn 0.");
 
-            const normalizedKeys =
-                keys.map(
-                    key =>
-                        Number(key)
-                );
+      return;
+    }
 
-            if (
-                normalizedKeys.length >
-                MAX_EMPLOYEES_PER_PROCESS
-            ) {
+    // ---------------------------------------------
+    // EMPLOYEES
+    // ---------------------------------------------
 
-                message.warning(
-                    `Mỗi công đoạn chỉ được chọn tối đa ${MAX_EMPLOYEES_PER_PROCESS} nhân viên.`
-                );
+    const selectedEmployeeList = normalizedEmployeeIds
+      .map((employeeId) => getEmployeeById(employeeId))
+      .filter(Boolean);
 
-                return;
+    if (selectedEmployeeList.length !== normalizedEmployeeIds.length) {
+      message.error(
+        "Không thể xác định đầy đủ thông tin nhân viên. Vui lòng tải lại dữ liệu.",
+      );
 
-            }
+      return;
+    }
 
-            setSelectedEmployeeIds(
-                normalizedKeys
-            );
+    // ---------------------------------------------
+    // CHECK UNIT PRICE
+    // ---------------------------------------------
 
-        },
+    const employeesWithoutUnitPrice = selectedEmployeeList.filter(
+      (employee) => {
+        const rawUnitPrice = employee.unitPrice;
 
-        getCheckboxProps: (
-            record
-        ) => ({
-
-            disabled:
-
-                !selectedEmployeeIds.includes(
-                    Number(
-                        record.id
-                    )
-                )
-
-                &&
-
-                selectedEmployeeIds.length >=
-                MAX_EMPLOYEES_PER_PROCESS,
-
-        }),
-
-    };
-
-
-    // =======================================================
-    // PROCESS COLUMNS
-    // =======================================================
-
-    const processColumns = [
-
-        // ===================================================
-        // TÊN HẠNG MỤC
-        // ===================================================
-
-        {
-
-            title:
-                RequiredLabel(
-                    'Tên hạng mục'
-                ),
-
-            key:
-                'itemName',
-
-            width:
-                240,
-
-            fixed:
-                'left',
-
-            render: (
-                _,
-                record
-            ) => (
-
-                <Input
-                    placeholder="Nhập tên hạng mục"
-                    value={
-                        record.itemName
-                    }
-                    onChange={
-                        event =>
-                            updateProcessRow(
-
-                                record.key,
-
-                                'itemName',
-
-                                event.target.value
-
-                            )
-                    }
-                />
-
-            ),
-
-        },
-
-
-        // ===================================================
-        // PHÂN LOẠI CÔNG VIỆC
-        // ===================================================
-
-        {
-
-            title:
-                'Phân loại công việc',
-
-            key:
-                'idConstructionCode',
-
-            width:
-                180,
-
-            render: (
-                _,
-                record
-            ) => (
-
-                <Select
-                    showSearch
-                    allowClear
-                    optionFilterProp="label"
-                    loading={
-                        constructionCodeLoading
-                    }
-                    placeholder="Chọn phân loại"
-                    style={{
-                        width: '100%',
-                    }}
-                    value={
-                        record.idConstructionCode ||
-                        undefined
-                    }
-                    options={
-                        constructionCodeOptions
-                    }
-                    onChange={
-                        value =>
-                            updateProcessRow(
-                                record.key,
-                                'idConstructionCode',
-                                value || null
-                            )
-                    }
-                />
-
-            ),
-
-        },
-
-
-        // ===================================================
-        // CÔNG ĐOẠN KHAI BÁO
-        // ===================================================
-
-        {
-
-            title:
-                'Công đoạn khai báo',
-
-            key:
-                'idProcessType',
-
-            width:
-                220,
-
-            render: (
-                _,
-                record
-            ) => (
-
-                <Select
-                    showSearch
-                    allowClear
-                    optionFilterProp="label"
-                    loading={
-                        processTypeLoading
-                    }
-                    placeholder="Chọn công đoạn (không bắt buộc)"
-                    style={{
-                        width: '100%',
-                    }}
-                    value={
-                        record.idProcessType ||
-                        undefined
-                    }
-                    options={
-                        processTypeOptions
-                    }
-                    optionRender={
-                        option => {
-
-                            const item =
-                                option.data;
-
-                            const isMain =
-                                item?.data?.type ===
-                                'main';
-
-                            return (
-
-                                <Flex
-                                    align="center"
-                                    justify="space-between"
-                                >
-
-                                    <Typography.Text>
-                                        {
-                                            option.label
-                                        }
-                                    </Typography.Text>
-
-                                    <Tag
-                                        color={
-                                            isMain
-                                                ? 'blue'
-                                                : 'default'
-                                        }
-                                    >
-                                        {
-                                            isMain
-                                                ? 'Chính'
-                                                : 'Phụ'
-                                        }
-                                    </Tag>
-
-                                </Flex>
-
-                            );
-
-                        }
-                    }
-                    onChange={
-                        value =>
-                            updateProcessRow(
-
-                                record.key,
-
-                                'idProcessType',
-
-                                value || null
-
-                            )
-                    }
-                />
-
-            ),
-
-        },
-
-
-        // ===================================================
-        // TỔNG SỐ CÔNG
-        // ===================================================
-
-        {
-
-            title:
-                RequiredLabel(
-                    'Tổng số công'
-                ),
-
-            key:
-                'workingDays',
-
-            width:
-                150,
-
-            render: (
-                _,
-                record
-            ) => (
-
-                <InputNumber
-                    min={0}
-                    step={0.01}
-                    precision={2}
-                    placeholder="Nhập số công"
-                    style={{
-                        width: '100%',
-                    }}
-                    suffix="CÔNG"
-                    value={
-                        record.workingDays
-                    }
-                    onChange={
-                        value =>
-                            updateProcessRow(
-
-                                record.key,
-
-                                'workingDays',
-
-                                value
-
-                            )
-                    }
-                />
-
-            ),
-
-        },
-
-
-        // ===================================================
-        // SỐ CÔNG / NHÂN VIÊN
-        // ===================================================
-
-        {
-
-            title:
-                'Số công / nhân viên',
-
-            key:
-                'workingDaysPerEmployee',
-
-            width:
-                170,
-
-            align:
-                'right',
-
-            render: (
-                _,
-                record
-            ) => {
-
-                const {
-                    workingDaysPerEmployee,
-                } =
-                    calculateProcessValues(
-                        record,
-                        employees
-                    );
-
-                return (
-
-                    <InputNumber
-                        readOnly
-                        controls={false}
-                        value={
-                            workingDaysPerEmployee
-                        }
-                        precision={2}
-                        style={{
-                            width: '100%',
-                            pointerEvents: 'none',
-                        }}
-                        formatter={
-                            value =>
-                                formatNumber(
-                                    value,
-                                    2
-                                )
-                        }
-                    />
-
-                );
-
-            },
-
-        },
-
-
-        // ===================================================
-        // THÀNH TIỀN
-        //
-        // = SỐ CÔNG / NV
-        // × ĐƠN GIÁ
-        // × HỆ SỐ
-        // ===================================================
-
-        {
-
-            title:
-                'Thành tiền (VNĐ)',
-
-            key:
-                'totalAmount',
-
-            width:
-                190,
-
-            align:
-                'right',
-
-            render: (
-                _,
-                record
-            ) => {
-
-                const {
-                    totalAmount,
-                } =
-                    calculateProcessValues(
-                        record,
-                        employees
-                    );
-
-                return (
-
-                    <InputNumber
-                        readOnly
-                        controls={false}
-                        value={
-                            totalAmount
-                        }
-                        precision={2}
-                        style={{
-                            width: '100%',
-                            pointerEvents: 'none',
-                        }}
-                        formatter={
-                            formatCurrency
-                        }
-                    />
-
-                );
-
-            },
-
-        },
-
-
-        // ===================================================
-        // NHÂN VIÊN
-        // ===================================================
-
-        {
-
-            title:
-                RequiredLabel(
-                    'Nhân viên thi công'
-                ),
-
-            key:
-                'employeeIds',
-
-            width:
-                500,
-
-            render: (
-                _,
-                record
-            ) => {
-
-                const selectedEmployees =
-                    (
-                        record.employeeIds ||
-                        []
-                    )
-                        .map(
-                            employeeId =>
-                                getEmployeeById(
-                                    employeeId
-                                )
-                        )
-                        .filter(Boolean);
-
-                if (
-                    selectedEmployees.length === 0
-                ) {
-
-                    return (
-
-                        <Typography.Text
-                            type="secondary"
-                        >
-                            Chưa có nhân viên
-                        </Typography.Text>
-
-                    );
-
-                }
-
-                return (
-
-                    <Flex
-                        wrap="wrap"
-                        gap={8}
-                    >
-
-                        {
-                            selectedEmployees.map(
-                                employee => {
-
-                                    const unitPrice =
-                                        getEmployeeUnitPrice(
-                                            employee
-                                        );
-
-                                    const salaryCoefficient =
-                                        getEmployeeSalaryCoefficient(
-                                            employee
-                                        );
-
-                                    const dayType =
-                                        employee.dayType ||
-                                        'NORMAL';
-
-                                    return (
-
-                                        <Tag
-                                            key={
-                                                employee.id
-                                            }
-                                            closable
-                                            closeIcon={
-                                                <CloseOutlined
-                                                    style={{
-                                                        color:
-                                                            'red',
-                                                    }}
-                                                />
-                                            }
-                                            onClose={
-                                                event => {
-
-                                                    event.preventDefault();
-
-                                                    removeEmployeeFromProcess(
-
-                                                        record.key,
-
-                                                        employee.id
-
-                                                    );
-
-                                                }
-                                            }
-                                        >
-
-                                            {
-                                                employee.name ||
-                                                employee.fullName ||
-                                                employee.code ||
-                                                '-'
-                                            }
-
-                                        </Tag>
-
-                                    );
-
-                                }
-                            )
-                        }
-
-                    </Flex>
-
-                );
-
-            },
-
-        },
-
-
-        // ===================================================
-        // THAO TÁC
-        // ===================================================
-
-        {
-
-            title:
-                'Thao tác',
-
-            key:
-                'action',
-
-            width:
-                150,
-
-            fixed:
-                'right',
-
-            align:
-                'center',
-
-            render: (
-                _,
-                record
-            ) => (
-
-                <Flex
-                    gap={4}
-                    justify="center"
-                    align="center"
-                >
-
-                    <Tooltip
-                        title="Thêm nhân viên"
-                    >
-
-                        <Button
-                            icon={
-                                <UserOutlined />
-                            }
-                            onClick={() =>
-                                openEmployeeModal(
-                                    record
-                                )
-                            }
-                        />
-
-                    </Tooltip>
-
-
-                    <Tooltip
-                        title="Nhân bản công đoạn"
-                    >
-
-                        <Button
-                            icon={
-                                <CopyOutlined />
-                            }
-                            onClick={() =>
-                                duplicateProcessRow(
-                                    record.key
-                                )
-                            }
-                        />
-
-                    </Tooltip>
-
-
-                    <Tooltip
-                        title="Xóa công đoạn"
-                    >
-
-                        <Button
-                            danger
-                            icon={
-                                <DeleteOutlined />
-                            }
-                            onClick={() =>
-                                removeProcessRow(
-                                    record.key
-                                )
-                            }
-                        />
-
-                    </Tooltip>
-
-                </Flex>
-
-            ),
-
-        },
-
-    ];
-
-
-    // =======================================================
-    // RENDER
-    // =======================================================
-
-    return (
-
-        <div
-            style={{
-                width:
-                    '100%',
-            }}
-        >
-
-            <Spin
-                spinning={
-                    loading
-                }
-            >
-
-                <Form
-                    form={
-                        form
-                    }
-                    layout="vertical"
-                    onFinish={
-                        handleSubmit
-                    }
-                >
-
-                    {/* ========================================== */}
-                    {/* THÔNG TIN CHUNG */}
-                    {/* ========================================== */}
-
-                    <div
-                        style={{
-
-                            display:
-                                'grid',
-
-                            gridTemplateColumns:
-                                'repeat(3, minmax(0, 1fr))',
-
-                            gap:
-                                16,
-
-                            marginBottom:
-                                8,
-
-                        }}
-                    >
-
-                        <Form.Item
-                            label="Dự án"
-                            name="idProject"
-                            rules={[
-                                {
-
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng chọn dự án.',
-
-                                },
-                            ]}
-                        >
-
-                            <Select
-                                showSearch
-                                allowClear
-                                filterOption={false}
-                                loading={
-                                    projectLoading
-                                }
-                                placeholder="Chọn dự án"
-                                options={
-                                    projectOptions
-                                }
-                                onSearch={
-                                    loadProjects
-                                }
-                                onChange={
-                                    handleProjectChange
-                                }
-                            />
-
-                        </Form.Item>
-
-
-                        <Form.Item
-                            label="Khu vực"
-                            name="idArea"
-                        >
-
-                            <Select
-                                showSearch
-                                allowClear
-                                optionFilterProp="label"
-                                loading={
-                                    areaLoading
-                                }
-                                placeholder="Chọn khu vực"
-                                options={
-                                    areaOptions
-                                }
-                                disabled={
-                                    !form.getFieldValue(
-                                        'idProject'
-                                    )
-                                }
-                            />
-
-                        </Form.Item>
-
-
-                        <Form.Item
-                            label="Ngày khai báo"
-                            name="declarationDate"
-                            rules={[
-                                {
-
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng chọn ngày khai báo.',
-
-                                },
-                            ]}
-                        >
-
-                            <DatePicker
-                                style={{
-                                    width:
-                                        '100%',
-                                }}
-                                format="DD/MM/YYYY"
-                                disabledDate={
-                                    current =>
-                                        current &&
-                                        current >
-                                        dayjs()
-                                            .endOf('day')
-                                }
-                                onChange={
-                                    async date => {
-
-                                        // ==================================
-                                        // XÓA NHÂN VIÊN ĐÃ CHỌN
-                                        // ==================================
-
-                                        setProcessRows(
-                                            previous =>
-                                                previous.map(
-                                                    row => ({
-
-                                                        ...row,
-
-                                                        employeeIds:
-                                                            [],
-
-                                                    })
-                                                )
-                                        );
-
-
-                                        // ==================================
-                                        // KHÔNG CÓ NGÀY
-                                        // ==================================
-
-                                        if (!date) {
-
-                                            setEmployees([]);
-
-                                            return;
-
-                                        }
-
-
-                                        // ==================================
-                                        // CHƯA CHỌN DỰ ÁN
-                                        // ==================================
-
-                                        if (!selectedProject) {
-
-                                            setEmployees([]);
-
-                                            return;
-
-                                        }
-
-
-                                        // ==================================
-                                        // LOAD NHÂN VIÊN THEO NGÀY
-                                        // ==================================
-
-                                        await loadProjectEmployees(
-
-                                            selectedProject,
-
-                                            date
-
-                                        );
-
-                                    }
-                                }
-                            />
-
-                        </Form.Item>
-
-                    </div>
-
-
-                    {/* ========================================== */}
-                    {/* DANH SÁCH CÔNG ĐOẠN */}
-                    {/* ========================================== */}
-
-                    <Flex
-                        justify="space-between"
-                        align="center"
-                        style={{
-
-                            marginTop:
-                                12,
-
-                            marginBottom:
-                                12,
-
-                        }}
-                    >
-
-                        <div>
-
-                            <Typography.Title
-                                level={5}
-                                style={{
-                                    margin:
-                                        0,
-                                }}
-                            >
-                                Danh sách hạng mục Non BOQ
-                            </Typography.Title>
-
-                        </div>
-
-
-                        <Button
-                            icon={
-                                <PlusOutlined />
-                            }
-                            onClick={() => {
-
-                                processTypeForm.resetFields();
-
-                                setCreateProcessModalOpen(
-                                    true
-                                );
-
-                            }}
-                        >
-                            Tạo công đoạn phụ
-                        </Button>
-
-                    </Flex>
-
-
-                    <Table
-                        rowKey="key"
-                        bordered
-                        size="middle"
-                        columns={
-                            processColumns
-                        }
-                        dataSource={
-                            processRows
-                        }
-                        pagination={
-                            false
-                        }
-                        scroll={{
-                            x:
-                                900,
-                        }}
-                    />
-
-
-                    {/* ========================================== */}
-                    {/* THÊM CÔNG ĐOẠN */}
-                    {/* ========================================== */}
-
-                    <div
-                        style={{
-
-                            marginTop:
-                                16,
-
-                            display:
-                                'flex',
-
-                            justifyContent:
-                                'flex-start',
-
-                        }}
-                    >
-
-                        <Button
-                            type="dashed"
-                            icon={
-                                <PlusOutlined />
-                            }
-                            onClick={
-                                addProcessRow
-                            }
-                        >
-                            Thêm công đoạn khai báo
-                        </Button>
-
-                    </div>
-
-
-                    {/* ========================================== */}
-                    {/* BUTTON SAVE */}
-                    {/* ========================================== */}
-
-                    <Flex
-                        justify="end"
-                        style={{
-                            marginTop:
-                                20,
-                        }}
-                        gap={8}
-                    >
-
-                        <Button
-                            onClick={
-                                handleCancel
-                            }
-                        >
-                            Huỷ
-                        </Button>
-
-                        <Button
-                            type="primary"
-                            htmlType="submit"
-                            icon={
-                                <SaveOutlined />
-                            }
-                            loading={
-                                loading
-                            }
-                        >
-                            Lưu
-                        </Button>
-
-                    </Flex>
-
-                </Form>
-
-
-                {/* ============================================== */}
-                {/* EMPLOYEE MODAL */}
-                {/* ============================================== */}
-
-                <Modal
-                    open={
-                        employeeModalOpen
-                    }
-                    title="Chọn nhân viên thi công"
-                    width={
-                        900
-                    }
-                    centered
-                    okText="Xác nhận"
-                    cancelText="Hủy"
-                    onCancel={() => {
-
-                        setEmployeeModalOpen(
-                            false
-                        );
-
-                        setEditingProcessKey(
-                            null
-                        );
-
-                    }}
-                    onOk={
-                        saveEmployeeSelection
-                    }
-                >
-
-
-                    <Flex
-                        gap={12}
-                        style={{
-                            marginBottom:
-                                16,
-                        }}
-                        align="center"
-                        wrap="wrap"
-                    >
-
-                        <Input
-                            placeholder="Tìm theo mã hoặc tên nhân viên..."
-                            value={
-                                searchEmployeeText
-                            }
-                            onChange={
-                                e =>
-                                    setSearchEmployeeText(
-                                        e.target.value
-                                    )
-                            }
-                            allowClear
-                            prefix={
-                                <SearchOutlined />
-                            }
-                            style={{
-                                width:
-                                    320,
-                            }}
-                        />
-
-                    </Flex>
-
-
-                    <Table
-                        rowKey="id"
-                        bordered
-                        size="middle"
-                        rowSelection={
-                            employeeRowSelection
-                        }
-                        columns={
-                            employeeModalColumns
-                        }
-                        dataSource={
-                            filteredEmployees
-                        }
-                        pagination={{
-
-                            pageSize:
-                                10,
-
-                            showSizeChanger:
-                                false,
-
-                        }}
-                    />
-
-                </Modal>
-
-
-                {/* ============================================== */}
-                {/* CREATE SUB PROCESS MODAL */}
-                {/* ============================================== */}
-
-                <Modal
-                    open={
-                        createProcessModalOpen
-                    }
-                    title="Tạo Công đoạn phụ"
-                    centered
-                    okText="Tạo"
-                    cancelText="Hủy"
-                    confirmLoading={
-                        creatingProcess
-                    }
-                    onCancel={() => {
-
-                        if (
-                            creatingProcess
-                        ) {
-
-                            return;
-
-                        }
-
-                        processTypeForm.resetFields();
-
-                        setCreateProcessModalOpen(
-                            false
-                        );
-
-                    }}
-                    onOk={() => {
-
-                        processTypeForm
-                            .validateFields()
-                            .then(
-                                handleCreateSubProcess
-                            )
-                            .catch(
-                                () => { }
-                            );
-
-                    }}
-                >
-
-                    <Form
-                        form={
-                            processTypeForm
-                        }
-                        layout="vertical"
-                    >
-
-                        <Form.Item
-                            label="Mã công đoạn"
-                            name="code"
-                            rules={[
-
-                                {
-
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng nhập mã công đoạn.',
-
-                                },
-
-                                {
-
-                                    validator: (
-                                        _,
-                                        value
-                                    ) => {
-
-                                        if (!value) {
-
-                                            return Promise.resolve();
-
-                                        }
-
-                                        if (
-                                            /\s/.test(
-                                                String(
-                                                    value
-                                                )
-                                            )
-                                        ) {
-
-                                            return Promise.reject(
-                                                new Error(
-                                                    'Mã công đoạn không được chứa khoảng trắng.'
-                                                )
-                                            );
-
-                                        }
-
-                                        return Promise.resolve();
-
-                                    },
-
-                                },
-
-                            ]}
-                        >
-
-                            <Input
-                                placeholder="Ví dụ: CD_PHU_01"
-                            />
-
-                        </Form.Item>
-
-
-                        <Form.Item
-                            label="Tên công đoạn"
-                            name="name"
-                            rules={[
-                                {
-
-                                    required:
-                                        true,
-
-                                    message:
-                                        'Vui lòng nhập tên công đoạn.',
-
-                                },
-
-                            ]}
-                        >
-
-                            <Input
-                                placeholder="Nhập tên công đoạn phụ"
-                            />
-
-                        </Form.Item>
-
-                    </Form>
-
-                </Modal>
-
-            </Spin>
-
-        </div>
-
+        return (
+          rawUnitPrice === null ||
+          rawUnitPrice === undefined ||
+          rawUnitPrice === ""
+        );
+      },
     );
 
-};
+    if (employeesWithoutUnitPrice.length > 0) {
+      const names = employeesWithoutUnitPrice
+        .map(
+          (employee) =>
+            employee.name ||
+            employee.fullName ||
+            employee.code ||
+            `ID ${employee.id}`,
+        )
+        .join(", ");
 
+      message.error(`Nhân viên chưa có đơn giá: ${names}.`);
+
+      return;
+    }
+
+    // ---------------------------------------------
+    // CHECK ATTENDANCE
+    //
+    // Bắt buộc selected employee phải có
+    // attendance trong ngày khai báo.
+    // ---------------------------------------------
+
+    const employeesWithoutAttendance = normalizedEmployeeIds.filter(
+      (employeeId) => !getEmployeeAttendance(employeeId, workingHours),
+    );
+
+    if (employeesWithoutAttendance.length > 0) {
+      const names = employeesWithoutAttendance
+        .map((employeeId) => {
+          const employee = getEmployeeById(employeeId);
+
+          return (
+            employee?.name ||
+            employee?.fullName ||
+            employee?.code ||
+            `ID ${employeeId}`
+          );
+        })
+        .join(", ");
+
+      message.error(
+        `Nhân viên chưa có chấm công trong ngày khai báo: ${names}.`,
+      );
+
+      return;
+    }
+
+    // ---------------------------------------------
+    // CALCULATE
+    // ---------------------------------------------
+
+    const calculated = calculateDeclarationValues(
+      values,
+      normalizedEmployeeIds,
+    );
+
+    const calculatedTotalAmount = roundTo2(calculated.totalAmount);
+
+    // ---------------------------------------------
+    // CONFIRM
+    // ---------------------------------------------
+
+    Modal.confirm({
+      title: "Xác nhận cập nhật",
+
+      content:
+        "Hệ thống sẽ cập nhật khai báo Non BOQ và đồng bộ lại danh sách nhân viên thực hiện. Thành tiền được tính theo đơn giá × số công × hệ số chấm công.",
+
+      okText: "Xác nhận",
+
+      cancelText: "Hủy",
+
+      centered: true,
+
+      onOk: async () => {
+        try {
+          setLoading(true);
+
+          // ---------------------------------
+          // DECLARATION DATE
+          // ---------------------------------
+
+          const declarationDate =
+            values.declarationDate &&
+            typeof values.declarationDate.format === "function"
+              ? values.declarationDate.format("YYYY-MM-DD")
+              : null;
+
+          // ---------------------------------
+          // CHECK PAYROLL
+          // ---------------------------------
+
+          const lockedPayrollPeriod = await checkPayrollPeriodLocked(
+            editRecord?.declarationDate || declarationDate,
+          );
+
+          if (lockedPayrollPeriod) {
+            Modal.warning({
+              title: "Không thể cập nhật khai báo",
+
+              content: `Kỳ lương ${lockedPayrollPeriod.name || ""} đã đóng. Bạn không thể cập nhật khai báo. Vui lòng liên hệ với cấp trên để mở lại kỳ lương và tiếp tục cập nhật khai báo.`,
+
+              cancelText: "Hủy",
+
+              centered: true,
+            });
+
+            return;
+          }
+
+          // ---------------------------------
+          // UPDATE DECLARATION
+          // ---------------------------------
+
+          await updateDeclaration(recordId, {
+            idProject: Number(values.idProject),
+
+            idArea: values.idArea ? Number(values.idArea) : null,
+
+            declarationType: DECLARATION_TYPE,
+
+            itemName: values.itemName?.trim(),
+
+            idProcessType: values.idProcessType
+              ? Number(values.idProcessType)
+              : null,
+
+            idConstructionCode: values.idConstructionCode
+              ? Number(values.idConstructionCode)
+              : null,
+
+            unit: "CÔNG",
+
+            totalAmount: calculatedTotalAmount,
+
+            workingHours: roundTo2(totalWorkDays),
+
+            declarationDate,
+          });
+
+          // ---------------------------------
+          // SYNC WORKERS
+          // ---------------------------------
+
+          await syncDeclarationWorkers(
+            recordId,
+            normalizedEmployeeIds,
+            totalWorkDays,
+          );
+
+          message.success("Cập nhật khai báo Non BOQ thành công.");
+
+          setTimeout(() => {
+            ctx.view.close();
+          }, 500);
+        } catch (error) {
+          console.error("Update Non BOQ error:", error);
+
+          message.error(
+            error?.message || "Cập nhật khai báo Non BOQ thất bại.",
+          );
+        } finally {
+          setLoading(false);
+        }
+      },
+    });
+  };
+
+  // =====================================================
+  // CANCEL
+  // =====================================================
+
+  const handleCancel = () => {
+    setEmployeeModalOpen(false);
+
+    ctx?.view?.close?.();
+  };
+
+  // =====================================================
+  // OPTIONS
+  // =====================================================
+
+  const projectOptions = projects.map((project) => ({
+    value: project.id,
+
+    label: `${project.Project_definition || ""}${project.Name ? ` - ${project.Name}` : ""}`,
+  }));
+
+  const areaOptions = [
+    ...new Map(
+      [
+        areasCacheRef.current.get(String(form.getFieldValue("idArea"))),
+        ...areas,
+      ]
+        .filter(Boolean)
+        .map((item) => [String(item.id), item]),
+    ).values(),
+  ].map((area) => ({
+    value: area.id,
+
+    label: area.fullName,
+  }));
+
+  const processTypeOptions = [
+    ...new Map(
+      [
+        processTypesCacheRef.current.get(
+          String(form.getFieldValue("idProcessType")),
+        ),
+        ...processTypes,
+      ]
+        .filter(Boolean)
+        .map((item) => [String(item.id), item]),
+    ).values(),
+  ].map((processType) => ({
+    value: processType.id,
+
+    label: processType.name,
+  }));
+
+  const constructionCodeOptions = [
+    ...new Map(
+      [
+        constructionCodesCacheRef.current.get(
+          String(form.getFieldValue("idConstructionCode")),
+        ),
+        ...constructionCodes,
+      ]
+        .filter(Boolean)
+        .map((item) => [String(item.id), item]),
+    ).values(),
+  ].map((codeItem) => ({
+    value: codeItem.id,
+
+    label: codeItem.code,
+  }));
+
+  // =====================================================
+  // SELECTED EMPLOYEES
+  // =====================================================
+
+  const selectedEmployees = selectedEmployeeIds
+    .map((employeeId) => getEmployeeById(employeeId))
+    .filter(Boolean);
+
+  // =====================================================
+  // CURRENT CALCULATION
+  // =====================================================
+
+  const currentWorkingHours = toNumber(form.getFieldValue("workingHours"));
+
+  const currentEmployeeCount = selectedEmployeeIds.length;
+
+  const currentWorkDaysPerEmployee =
+    currentEmployeeCount > 0 ? currentWorkingHours / currentEmployeeCount : 0;
+
+  const currentTotalAmount = roundTo2(
+    selectedEmployees.reduce((total, employee) => {
+      const unitPrice = getEmployeeUnitPrice(employee);
+
+      const salaryCoefficient = getSalaryCoefficient(employee.id, workingHours);
+
+      return total + unitPrice * currentWorkDaysPerEmployee * salaryCoefficient;
+    }, 0),
+  );
+
+  // =====================================================
+  // EMPLOYEE COLUMNS
+  // =====================================================
+
+  const employeeColumns = [
+    {
+      title: "Mã nhân viên",
+
+      dataIndex: "code",
+
+      key: "code",
+
+      width: 140,
+
+      render: (value) => value || "-",
+    },
+
+    {
+      title: "Tên nhân viên",
+
+      key: "name",
+
+      render: (_, record) => record.name || record.fullName || "-",
+    },
+
+    {
+      title: "Chức vụ",
+
+      key: "position",
+
+      width: 180,
+
+      render: (_, record) =>
+        record?.Position?.name || record?.position?.name || "-",
+    },
+
+    {
+      title: "Tay nghề",
+
+      key: "skillLevel",
+
+      width: 160,
+
+      render: (_, record) =>
+        record?.skillLevel?.name || record?.skillLevel?.title || "-",
+    },
+
+    {
+      title: "Đơn giá (VNĐ)",
+
+      key: "unitPrice",
+
+      width: 160,
+
+      align: "right",
+
+      render: (_, record) =>
+        formatCurrency(getEmployeeUnitPrice(record)) || "0",
+    },
+  ];
+
+  // =====================================================
+  // ROW SELECTION
+  // =====================================================
+
+  const buildEmployeeFilter = () => {
+    const conditions = [{ id: { $in: eligibleEmployeeIds } }];
+    const keyword = searchEmployeeText.trim();
+    if (keyword) {
+      conditions.push({
+        $or: [
+          { code: { $includes: keyword } },
+          { name: { $includes: keyword } },
+        ],
+      });
+    }
+    return { $and: conditions };
+  };
+
+  const allEmployeesSelected = (ids) =>
+    employeeTotal > 0 && ids.length === employeeTotal;
+
+  const handleSelectAllEmployees = async () => {
+    if (employeeLoading || employeeSelectAllBusyRef.current) return;
+    const selectedIds = draftEmployeeIds;
+    const setSelection = setDraftEmployeeIds;
+    if (allEmployeesSelected(selectedIds)) {
+      setSelection([]);
+      return;
+    }
+    if (!eligibleEmployeeIds.length) return;
+
+    const requestId = employeePageRequestRef.current;
+    const isCurrent = () => requestId === employeePageRequestRef.current;
+    employeeSelectAllBusyRef.current = true;
+    setEmployeeSelectAllLoading(true);
+    try {
+      const records = [];
+      const seenIds = new Set();
+      let expectedTotal = null;
+      for (let page = 1; isCurrent(); page += 1) {
+        const response = await ctx.request({
+          url: `${EMPLOYEE_COLLECTION}:list`,
+          method: "get",
+          params: {
+            page,
+            pageSize: PAGE_SIZE,
+            sort: ["name", "id"],
+            appends: ["Position", "skillLevel", "unitPrice"],
+            filter: JSON.stringify(buildEmployeeFilter()),
+          },
+        });
+        if (!isCurrent()) return;
+        const rows = getResponseData(response);
+        const meta = response?.data?.meta;
+        const total = meta?.count ?? meta?.total ?? meta?.totalCount;
+        if (total != null && Number.isFinite(Number(total))) {
+          if (expectedTotal !== null && expectedTotal !== Number(total)) {
+            throw new Error("Danh sách đã thay đổi. Vui lòng chọn lại.");
+          }
+          expectedTotal = Number(total);
+        }
+        for (const employee of rows) {
+          const id = Number(employee.id);
+          if (employee.id == null || !Number.isFinite(id) || seenIds.has(id)) {
+            throw new Error(
+              "Danh sách phân trang không nhất quán. Vui lòng chọn lại.",
+            );
+          }
+          seenIds.add(id);
+          records.push({ ...employee, id: Number(employee.id) });
+        }
+        if (expectedTotal !== null && records.length >= expectedTotal) break;
+        if (!rows.length) break;
+        if (typeof meta?.hasNext === "boolean" || meta?.totalPage != null) {
+          if (!hasNextPage(meta, page)) break;
+        } else if (expectedTotal === null && rows.length < PAGE_SIZE) {
+          break;
+        }
+      }
+      if (!isCurrent()) return;
+      if (expectedTotal !== null && records.length !== expectedTotal) {
+        throw new Error("Chưa tải đủ nhân viên. Vui lòng chọn lại.");
+      }
+      setEmployees((previous) => [
+        ...new Map(
+          [...previous, ...records].map((employee) => [
+            Number(employee.id),
+            employee,
+          ]),
+        ).values(),
+      ]);
+      setEmployeeTotal(records.length);
+      setSelection(records.map((employee) => employee.id));
+    } catch (error) {
+      if (isCurrent())
+        message.error(error?.message || "Không thể chọn tất cả nhân viên.");
+    } finally {
+      employeeSelectAllBusyRef.current = false;
+      setEmployeeSelectAllLoading(false);
+    }
+  };
+
+  // Phân trang và tìm kiếm nhân viên trên backend cho cả hai modal.
+  useEffect(() => {
+    const requestId = ++employeePageRequestRef.current;
+    const isCurrent = () => requestId === employeePageRequestRef.current;
+    setEmployeePageRows([]);
+    setEmployeeTotal(0);
+    if (!employeeModalOpen || !eligibleEmployeeIds.length) {
+      setEmployeeLoading(false);
+      return;
+    }
+
+    setEmployeeLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const response = await ctx.request({
+          url: `${EMPLOYEE_COLLECTION}:list`,
+          method: "get",
+          params: {
+            page: employeePage,
+            pageSize: EMPLOYEE_PAGE_SIZE,
+            sort: ["name", "id"],
+            appends: ["Position", "skillLevel", "unitPrice"],
+            filter: JSON.stringify(buildEmployeeFilter()),
+          },
+        });
+        if (!isCurrent()) return;
+        const rows = getResponseData(response).map((employee) => ({
+          ...employee,
+          id: Number(employee.id),
+        }));
+        const meta = response?.data?.meta;
+        const total = meta?.count ?? meta?.total ?? meta?.totalCount;
+        setEmployeeTotal(
+          total != null
+            ? Number(total)
+            : hasNextPage(meta, employeePage)
+              ? employeePage * EMPLOYEE_PAGE_SIZE + 1
+              : (employeePage - 1) * EMPLOYEE_PAGE_SIZE + rows.length,
+        );
+        setEmployeePageRows(rows);
+        setEmployees((previous) => [
+          ...new Map(
+            [...previous, ...rows].map((employee) => [
+              Number(employee.id),
+              employee,
+            ]),
+          ).values(),
+        ]);
+      } catch (error) {
+        if (isCurrent()) {
+          console.error("Load employee page error:", error);
+          message.error("Không thể tải danh sách nhân viên.");
+        }
+      } finally {
+        if (isCurrent()) setEmployeeLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      employeePageRequestRef.current += 1;
+    };
+  }, [
+    employeeModalOpen,
+    eligibleEmployeeIds,
+    employeePage,
+    searchEmployeeText,
+  ]);
+
+  const handleEmployeeSearch = (event) => {
+    if (employeeSelectAllBusyRef.current) return;
+    setDraftEmployeeIds([]);
+    setSearchEmployeeText(event.target.value);
+    setEmployeePage(1);
+  };
+
+  const employeeRowSelection = {
+    selectedRowKeys: draftEmployeeIds,
+    preserveSelectedRowKeys: true,
+
+    onChange: (keys) => {
+      if (employeeSelectAllBusyRef.current) return;
+      const normalizedKeys = keys.map((key) => Number(key));
+
+      setDraftEmployeeIds(normalizedKeys);
+    },
+
+    getCheckboxProps: () => ({
+      disabled: employeeSelectAllLoading,
+    }),
+  };
+
+  const searchConstructionCodes = (keyword) => {
+    constructionCodesSearchRef.current.request += 1;
+    clearTimeout(constructionCodesSearchRef.current.timer);
+    constructionCodesSearchRef.current.timer = setTimeout(
+      () => loadConstructionCodes(keyword),
+      500,
+    );
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(constructionCodesSearchRef.current.timer);
+      constructionCodesSearchRef.current.request += 1;
+    },
+    [],
+  );
+
+  const searchProcessTypes = (keyword) => {
+    processTypesSearchRef.current.request += 1;
+    clearTimeout(processTypesSearchRef.current.timer);
+    processTypesSearchRef.current.timer = setTimeout(
+      () => loadProcessTypes(keyword),
+      500,
+    );
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(processTypesSearchRef.current.timer);
+      processTypesSearchRef.current.request += 1;
+    },
+    [],
+  );
+
+  const searchAreas = (keyword) => {
+    areasSearchRef.current.request += 1;
+    clearTimeout(areasSearchRef.current.timer);
+    areasSearchRef.current.timer = setTimeout(
+      () => loadAreas(selectedProject, keyword),
+      500,
+    );
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(areasSearchRef.current.timer);
+      areasSearchRef.current.request += 1;
+    },
+    [],
+  );
+
+  // =====================================================
+  // RENDER
+  // =====================================================
+
+  return (
+    <div
+      style={{
+        width: "100%",
+      }}
+    >
+      <Spin spinning={loading}>
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={handleSubmit}
+          onValuesChange={handleValuesChange}
+        >
+          {/* ================================================= */}
+          {/* ROW 1 */}
+          {/* ================================================= */}
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 16,
+            }}
+          >
+            {/* DỰ ÁN */}
+
+            <Form.Item
+              label="Dự án"
+              name="idProject"
+              rules={[
+                {
+                  required: true,
+                  message: "Vui lòng chọn dự án.",
+                },
+              ]}
+            >
+              <Select
+                disabled
+                loading={projectLoading}
+                options={projectOptions}
+              />
+            </Form.Item>
+
+            {/* KHU VỰC */}
+
+            <Form.Item label="Khu vực" name="idArea">
+              <Select
+                allowClear
+                showSearch
+                loading={areaLoading}
+                disabled={areaLoading}
+                options={areaOptions}
+                filterOption={false}
+                onSearch={searchAreas}
+                onDropdownVisibleChange={(open) => {
+                  if (!open) searchAreas("");
+                }}
+                placeholder="Không bắt buộc chọn khu vực"
+                onChange={handleAreaChange}
+              />
+            </Form.Item>
+
+            {/* NGÀY KHAI BÁO */}
+
+            <Form.Item
+              label="Ngày khai báo"
+              name="declarationDate"
+              rules={[
+                {
+                  required: true,
+                  message: "Vui lòng chọn ngày khai báo.",
+                },
+              ]}
+            >
+              <DatePicker
+                style={{
+                  width: "100%",
+                }}
+                disabled
+                format="DD/MM/YYYY"
+                disabledDate={(current) =>
+                  current && current > dayjs().endOf("day")
+                }
+                onChange={handleDeclarationDateChange}
+              />
+            </Form.Item>
+          </div>
+
+          {/* ================================================= */}
+          {/* ROW 2 */}
+          {/* ================================================= */}
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+              gap: 16,
+            }}
+          >
+            {/* TÊN HẠNG MỤC */}
+
+            <Form.Item
+              label="Tên hạng mục"
+              name="itemName"
+              rules={[
+                {
+                  required: true,
+                  whitespace: true,
+                  message: "Vui lòng nhập tên hạng mục.",
+                },
+              ]}
+            >
+              <Input placeholder="Nhập tên hạng mục" />
+            </Form.Item>
+
+            {/* PHÂN LOẠI CÔNG VIỆC */}
+
+            <Form.Item label="Phân loại công việc" name="idConstructionCode">
+              <Select
+                allowClear
+                showSearch
+                loading={constructionCodeLoading}
+                options={constructionCodeOptions}
+                filterOption={false}
+                onSearch={searchConstructionCodes}
+                onDropdownVisibleChange={(open) => {
+                  if (open) searchConstructionCodes("");
+                }}
+                placeholder="Chọn phân loại"
+              />
+            </Form.Item>
+
+            {/* CÔNG ĐOẠN */}
+
+            <Form.Item label="Công đoạn khai báo" name="idProcessType">
+              <Select
+                allowClear
+                showSearch
+                loading={processTypeLoading}
+                options={processTypeOptions}
+                filterOption={false}
+                onSearch={searchProcessTypes}
+                onDropdownVisibleChange={(open) => {
+                  if (open) searchProcessTypes("");
+                }}
+                placeholder="Không bắt buộc chọn công đoạn"
+              />
+            </Form.Item>
+
+            {/* SỐ CÔNG */}
+
+            <Form.Item
+              label="Tổng số công"
+              name="workingHours"
+              rules={[
+                {
+                  required: true,
+                  message: "Vui lòng nhập số công.",
+                },
+
+                {
+                  validator: (_, value) => {
+                    if (value === null || value === undefined || value === "") {
+                      return Promise.resolve();
+                    }
+
+                    if (toNumber(value) <= 0) {
+                      return Promise.reject(
+                        new Error("Số công phải lớn hơn 0."),
+                      );
+                    }
+
+                    return Promise.resolve();
+                  },
+                },
+              ]}
+            >
+              <InputNumber
+                style={{
+                  width: "100%",
+                }}
+                min={0}
+                precision={2}
+                placeholder="Nhập tổng số công"
+                suffix="CÔNG"
+              />
+            </Form.Item>
+          </div>
+
+          {/* ================================================= */}
+          {/* CALCULATION INFO */}
+          {/* ================================================= */}
+
+          <div
+            style={{
+              marginBottom: 16,
+
+              padding: "12px 14px",
+
+              background: "#fafafa",
+
+              border: "1px solid #f0f0f0",
+
+              borderRadius: 6,
+            }}
+          >
+            <Flex justify="space-between" wrap="wrap" gap={16}>
+              <Typography.Text type="secondary">
+                Tổng số công:{" "}
+                <Typography.Text strong>
+                  {formatCurrency(currentWorkingHours)}
+                </Typography.Text>
+              </Typography.Text>
+
+              <Typography.Text type="secondary">
+                Số nhân viên:{" "}
+                <Typography.Text strong>{currentEmployeeCount}</Typography.Text>
+              </Typography.Text>
+
+              <Typography.Text type="secondary">
+                Số công/người:{" "}
+                <Typography.Text strong>
+                  {currentEmployeeCount > 0
+                    ? currentWorkDaysPerEmployee
+                        .toFixed(2)
+                        .replace(/0+$/, "")
+                        .replace(/\.$/, "")
+                    : "0"}
+                </Typography.Text>
+              </Typography.Text>
+
+              <Typography.Text type="secondary">
+                Thành tiền:{" "}
+                <Typography.Text strong>
+                  {formatCurrency(currentTotalAmount)} VNĐ
+                </Typography.Text>
+              </Typography.Text>
+            </Flex>
+          </div>
+
+          {/* ================================================= */}
+          {/* EMPLOYEES */}
+          {/* ================================================= */}
+
+          <Form.Item label="Nhân viên thực hiện">
+            <Flex wrap="wrap" gap={8} align="center">
+              {selectedEmployees.map((employee) => {
+                const coefficient = getSalaryCoefficient(
+                  employee.id,
+                  workingHours,
+                );
+
+                return (
+                  <Tag
+                    color="blue"
+                    closable
+                    closeIcon={
+                      <CloseOutlined
+                        style={{
+                          color: "red",
+                        }}
+                      />
+                    }
+                    onClose={(event) => {
+                      event.preventDefault();
+
+                      removeEmployee(employee.id);
+                    }}
+                  >
+                    {employee.name || employee.fullName || employee.code || "-"}{" "}
+                    <Typography.Text
+                      type="secondary"
+                      style={{
+                        fontSize: 11,
+                      }}
+                    >
+                      ×{coefficient}
+                    </Typography.Text>
+                  </Tag>
+                );
+              })}
+
+              <Button
+                type="dashed"
+                icon={<PlusOutlined />}
+                loading={employeeLoading}
+                onClick={openEmployeeModal}
+              >
+                Thêm nhân viên
+              </Button>
+            </Flex>
+          </Form.Item>
+
+          {/* ================================================= */}
+          {/* SAVE BUTTON */}
+          {/* ================================================= */}
+
+          <Flex
+            justify="end"
+            gap={8}
+            style={{
+              marginTop: 20,
+            }}
+          >
+            <Button onClick={handleCancel}>Hủy</Button>
+
+            <Button
+              type="primary"
+              htmlType="submit"
+              icon={<SaveOutlined />}
+              loading={loading}
+            >
+              Lưu
+            </Button>
+          </Flex>
+        </Form>
+
+        {/* ================================================= */}
+        {/* EMPLOYEE MODAL */}
+        {/* ================================================= */}
+
+        <Modal
+          open={employeeModalOpen}
+          title="Chọn nhân viên thực hiện"
+          width={1150}
+          centered
+          okText="Xác nhận"
+          cancelText="Hủy"
+          onCancel={() => setEmployeeModalOpen(false)}
+          okButtonProps={{ disabled: employeeSelectAllLoading }}
+          onOk={saveEmployeeSelection}
+        >
+          <Typography.Text
+            type="secondary"
+            style={{
+              display: "block",
+              marginBottom: 12,
+            }}
+          >
+            Chỉ hiển thị nhân viên thuộc dự án, không phải team leader và có
+            chấm công trong ngày khai báo.
+          </Typography.Text>
+
+          <Flex
+            gap={12}
+            style={{
+              marginBottom: 16,
+            }}
+            align="center"
+            justify="space-between"
+            wrap="wrap"
+          >
+            <Input
+              placeholder="Tìm theo mã hoặc tên nhân viên..."
+              value={searchEmployeeText}
+              onChange={handleEmployeeSearch}
+              disabled={employeeSelectAllLoading}
+              allowClear
+              prefix={<SearchOutlined />}
+              style={{
+                width: 320,
+              }}
+            />
+            <Flex align="center" gap={8} wrap="wrap">
+              <Typography.Text strong>
+                Đã chọn: {draftEmployeeIds.length} nhân viên
+              </Typography.Text>
+              <Button
+                icon={
+                  allEmployeesSelected(draftEmployeeIds) ? (
+                    <CloseOutlined />
+                  ) : (
+                    <CheckOutlined />
+                  )
+                }
+                danger={allEmployeesSelected(draftEmployeeIds)}
+                loading={employeeSelectAllLoading}
+                disabled={
+                  employeeLoading ||
+                  employeeSelectAllLoading ||
+                  employeeTotal === 0
+                }
+                onClick={() => handleSelectAllEmployees()}
+                title="Chọn hoặc bỏ chọn tất cả nhân viên khớp bộ lọc trên mọi trang"
+              >
+                {allEmployeesSelected(draftEmployeeIds)
+                  ? "Bỏ chọn tất cả"
+                  : "Chọn tất cả"}
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                disabled={employeeSelectAllLoading}
+                onClick={() => handleEmployeeSearch({ target: { value: "" } })}
+              >
+                Đặt lại
+              </Button>
+            </Flex>
+          </Flex>
+
+          <Table
+            rowKey="id"
+            bordered
+            size="middle"
+            loading={employeeLoading}
+            rowSelection={employeeRowSelection}
+            columns={employeeColumns}
+            dataSource={employeePageRows}
+            locale={{
+              emptyText:
+                "Chưa có nhân viên thuộc dự án và có chấm công trong ngày này.",
+            }}
+            pagination={{
+              disabled: employeeSelectAllLoading,
+              current: employeePage,
+              pageSize: EMPLOYEE_PAGE_SIZE,
+              total: employeeTotal,
+              onChange: (page) => setEmployeePage(page),
+              showTotal: (total) => `Tổng ${total} nhân viên`,
+              showSizeChanger: false,
+            }}
+          />
+        </Modal>
+      </Spin>
+    </div>
+  );
+};
 
 // =========================================================
 // RENDER
 // =========================================================
 
-ctx.render(
-    <App />
-);
+ctx.render(<App />);
