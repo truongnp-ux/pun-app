@@ -1,0 +1,1570 @@
+const { React, antd, antdIcons } = ctx.libs;
+
+const {
+  Table,
+  Button,
+  Typography,
+  Input,
+  Form,
+  message,
+  Flex,
+  Modal,
+  Select,
+  Card,
+  DatePicker,
+  Tag,
+  Space,
+} = antd;
+
+const {
+  SearchOutlined,
+  ReloadOutlined,
+  EyeOutlined,
+  CheckSquareOutlined,
+  CheckOutlined,
+} = antdIcons;
+
+const { useState, useEffect, useRef } = React;
+
+// =========================================================
+// CONFIG
+// =========================================================
+
+const COLLECTION = "PUN_Construction_Declaration_Confirms";
+
+const COLLECTION_TRIGGER = "PUN_Construction_Declaration";
+
+const DECLARATION_WORKER_COLLECTION = "PUN_Construction_Declaration_Workers";
+
+// Workflow xác nhận khai báo Non-BOQ
+const WORKFLOW_KEY = "8h27r02jfm4";
+
+const PAGE_SIZE = 20;
+
+// =========================================================
+// STATUS
+// =========================================================
+
+const STATUS_OPTIONS = [
+  {
+    value: "PENDING",
+    label: "Chưa xác nhận",
+  },
+  {
+    value: "CONFIRMED",
+    label: "Đã xác nhận",
+  },
+  {
+    value: "LOCKED",
+    label: "Đã khoá",
+  },
+];
+
+const STATUS_MAP = {
+  PENDING: {
+    text: "Chờ xác nhận",
+    color: "gold",
+  },
+
+  CONFIRMED: {
+    text: "Đã xác nhận",
+    color: "green",
+  },
+
+  LOCKED: {
+    text: "Đã khoá",
+    color: "blue",
+  },
+
+  REPORTED: {
+    text: "Đã báo cáo",
+    color: "purple",
+  },
+};
+
+// =========================================================
+// HELPERS
+// =========================================================
+
+const getValue = (record, fields, defaultValue = "") => {
+  if (!record) {
+    return defaultValue;
+  }
+
+  for (const field of fields) {
+    const value = record?.[field];
+
+    if (value !== undefined && value !== null && value !== "") {
+      return value;
+    }
+  }
+
+  return defaultValue;
+};
+
+// =========================================================
+// DATE FORMAT
+// =========================================================
+
+const formatDate = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return "";
+  }
+
+  try {
+    const d = new Date(value);
+
+    if (Number.isNaN(d.getTime())) {
+      return value;
+    }
+
+    const day = String(d.getDate()).padStart(2, "0");
+
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+
+    const year = d.getFullYear();
+
+    return `${day}/${month}/${year}`;
+  } catch (error) {
+    return value;
+  }
+};
+
+// =========================================================
+// DATE + TIME FORMAT
+// =========================================================
+
+const formatDateTime = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return "";
+  }
+
+  try {
+    const d = new Date(value);
+
+    if (Number.isNaN(d.getTime())) {
+      return value;
+    }
+
+    const day = String(d.getDate()).padStart(2, "0");
+
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+
+    const year = d.getFullYear();
+
+    let hours = d.getHours();
+
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+
+    const ampm = hours >= 12 ? "PM" : "AM";
+
+    hours = hours % 12 || 12;
+
+    return `${day}/${month}/${year} ` + `${hours}:${minutes} ${ampm}`;
+  } catch (error) {
+    return value;
+  }
+};
+
+// =========================================================
+// APP
+// =========================================================
+
+const App = () => {
+  // =======================================================
+  // FORM
+  // =======================================================
+
+  const [form] = Form.useForm();
+
+  // =======================================================
+  // DATA
+  // =======================================================
+
+  const [records, setRecords] = useState([]);
+
+  const [loading, setLoading] = useState(false);
+
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const [declarationWorkers, setDeclarationWorkers] = useState([]);
+
+  const [total, setTotal] = useState(0);
+
+  const [activeFilter, setActiveFilter] = useState({});
+
+  // =======================================================
+  // SELECTED ROWS
+  // =======================================================
+
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+
+  // =======================================================
+  // CONFIRM LOADING
+  // =======================================================
+
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  // =======================================================
+  // USER MAP
+  //
+  // {
+  //     "25": "Nguyễn Phi Trường",
+  //     "31": "SM 2 PUN"
+  // }
+  //
+  // Key = confirmedById
+  // Value = nickname / username
+  // =======================================================
+
+  const [usersMap, setUsersMap] = useState({});
+
+  // =======================================================
+  // USER CACHE
+  //
+  // Dùng ref để cache ngay lập tức.
+  // Tránh gọi users:list nhiều lần.
+  // =======================================================
+
+  const usersCacheRef = useRef({});
+
+  // =======================================================
+  // BUILD FILTER
+  // =======================================================
+
+  const buildFilter = (values = {}) => {
+    const conditions = [];
+
+    // ---------------------------------------------------
+    // NGÀY KHAI BÁO
+    // ---------------------------------------------------
+
+    if (values.declarationDate) {
+      const selectedDate = values.declarationDate;
+
+      let dateValue = selectedDate;
+
+      try {
+        if (selectedDate?.format) {
+          dateValue = selectedDate.format("YYYY-MM-DD");
+        }
+      } catch (error) {
+        console.warn("Date format error:", error);
+      }
+
+      if (typeof dateValue === "string" && dateValue.length === 10) {
+        const startDate = `${dateValue}T00:00:00`;
+
+        const endDate = `${dateValue}T23:59:59.999`;
+
+        conditions.push({
+          declarationDate: {
+            $gte: startDate,
+
+            $lte: endDate,
+          },
+        });
+      }
+    }
+
+    // ---------------------------------------------------
+    // KHU VỰC
+    // ---------------------------------------------------
+
+    if (values.area && String(values.area).trim() !== "") {
+      conditions.push({
+        areaFullName: {
+          $ilike: `%${String(values.area).trim()}%`,
+        },
+      });
+    }
+
+    // ---------------------------------------------------
+    // TÊN DỰ ÁN
+    // ---------------------------------------------------
+
+    if (values.projectName && String(values.projectName).trim() !== "") {
+      conditions.push({
+        projectName: {
+          $ilike: `%${String(values.projectName).trim()}%`,
+        },
+      });
+    }
+
+    // ---------------------------------------------------
+    // TRẠNG THÁI
+    // ---------------------------------------------------
+
+    if (values.status) {
+      conditions.push({
+        status: {
+          $eq: values.status,
+        },
+      });
+    }
+
+    // ---------------------------------------------------
+    // RETURN FILTER
+    // ---------------------------------------------------
+
+    if (conditions.length === 0) {
+      return {};
+    }
+
+    if (conditions.length === 1) {
+      return conditions[0];
+    }
+
+    return {
+      $and: conditions,
+    };
+  };
+
+  const loadDeclarationWorkers = async (data = []) => {
+    if (!Array.isArray(data) || data.length === 0) {
+      return;
+    }
+
+    try {
+      // =================================================
+      // LẤY ID DECLARATION
+      // =================================================
+
+      const declarationIds = [
+        ...new Set(
+          data
+
+            .map((record) => Number(record?.id))
+
+            .filter((id) => !Number.isNaN(id) && id > 0),
+        ),
+      ];
+
+      if (declarationIds.length === 0) {
+        return;
+      }
+
+      // =================================================
+      // LOAD WORKERS
+      // =================================================
+
+      const workerResponse = await ctx.request({
+        url: `${DECLARATION_WORKER_COLLECTION}:list`,
+
+        method: "get",
+
+        params: {
+          page: 1,
+
+          pageSize: 1000,
+
+          fields: ["id", "idConstructionDeclaration", "idEmployee"],
+          appends: ["employee"],
+
+          filter: JSON.stringify({
+            idConstructionDeclaration: {
+              $in: declarationIds,
+            },
+          }),
+        },
+      });
+
+      const declarationWorkers = workerResponse?.data?.data || [];
+
+      setDeclarationWorkers(declarationWorkers);
+    } catch (error) {
+      console.error("Load Non BOQ declaration worker names error:", error);
+    }
+  };
+
+  // =======================================================
+  // LOAD USER BY ID
+  //
+  // Logic theo code bạn cung cấp:
+  //
+  // users:list
+  // filter.id.$eq = userId
+  // =======================================================
+
+  const loadUserById = async (userId) => {
+    if (userId === null || userId === undefined || userId === "") {
+      return "";
+    }
+
+    const cacheKey = String(userId);
+
+    // ---------------------------------------------------
+    // CACHE
+    // ---------------------------------------------------
+
+    if (Object.prototype.hasOwnProperty.call(usersCacheRef.current, cacheKey)) {
+      return usersCacheRef.current[cacheKey];
+    }
+
+    try {
+      const res = await ctx.request({
+        url: "users:list",
+
+        method: "get",
+
+        params: {
+          filter: {
+            id: {
+              $eq: userId,
+            },
+          },
+
+          page: 1,
+
+          pageSize: 1,
+        },
+      });
+
+      const data = res?.data?.data || [];
+
+      const user = data[0] || null;
+
+      const userName = user?.nickname || user?.username || "";
+
+      // ------------------------------------------------
+      // CACHE
+      // ------------------------------------------------
+
+      usersCacheRef.current[cacheKey] = userName;
+
+      return userName;
+    } catch (error) {
+      console.error(`Load User ${userId} error:`, error);
+
+      usersCacheRef.current[cacheKey] = "";
+
+      return "";
+    }
+  };
+
+  // =======================================================
+  // LOAD CONFIRMED USERS
+  //
+  // Lấy confirmedById từ records
+  // rồi gọi users:list.
+  // =======================================================
+
+  const loadConfirmedUsers = async (data = []) => {
+    if (!Array.isArray(data) || data.length === 0) {
+      return;
+    }
+
+    // ---------------------------------------------------
+    // LẤY confirmedById
+    // ---------------------------------------------------
+
+    const userIds = [
+      ...new Set(
+        data
+
+          .map((record) => record?.confirmedById)
+
+          .filter(
+            (userId) =>
+              userId !== null && userId !== undefined && userId !== "",
+          )
+
+          .map((userId) => String(userId)),
+      ),
+    ];
+
+    if (userIds.length === 0) {
+      return;
+    }
+
+    // ---------------------------------------------------
+    // CHỈ LOAD USER CHƯA CÓ CACHE
+    // ---------------------------------------------------
+
+    const idsToLoad = userIds.filter(
+      (userId) =>
+        !Object.prototype.hasOwnProperty.call(usersCacheRef.current, userId),
+    );
+
+    if (idsToLoad.length === 0) {
+      // Cập nhật state từ cache
+      setUsersMap({
+        ...usersCacheRef.current,
+      });
+
+      return;
+    }
+
+    // ---------------------------------------------------
+    // LOAD USERS
+    // ---------------------------------------------------
+
+    const results = await Promise.all(
+      idsToLoad.map(async (userId) => {
+        const name = await loadUserById(userId);
+
+        return {
+          userId,
+          name,
+        };
+      }),
+    );
+
+    // ---------------------------------------------------
+    // UPDATE CACHE
+    // ---------------------------------------------------
+
+    const newMap = {
+      ...usersCacheRef.current,
+    };
+
+    results.forEach((item) => {
+      newMap[String(item.userId)] = item.name || "";
+    });
+
+    usersCacheRef.current = newMap;
+
+    setUsersMap(newMap);
+  };
+
+  // =======================================================
+  // GET CONFIRMED USER NAME
+  // =======================================================
+
+  const getConfirmedUserName = (record) => {
+    const userId = record?.confirmedById;
+
+    if (userId === null || userId === undefined || userId === "") {
+      return "-";
+    }
+
+    const name = usersMap[String(userId)];
+
+    if (name) {
+      return name;
+    }
+
+    return "-";
+  };
+
+  // =======================================================
+  // LOAD DATA
+  // =======================================================
+
+  const loadData = async (page = 1, filter = activeFilter) => {
+    try {
+      setLoading(true);
+
+      const params = {
+        page,
+
+        pageSize: PAGE_SIZE,
+
+        sort: ["-declarationDate", "-id"],
+      };
+
+      // -------------------------------------------------
+      // FILTER
+      // -------------------------------------------------
+
+      if (filter && Object.keys(filter).length > 0) {
+        params.filter = JSON.stringify(filter);
+      }
+
+      console.log("Non-BOQ Confirm Filter:", filter);
+
+      // -------------------------------------------------
+      // REQUEST
+      // -------------------------------------------------
+
+      const response = await ctx.request({
+        url: `${COLLECTION}:list`,
+
+        method: "get",
+
+        params,
+      });
+
+      console.log("Non-BOQ Confirm response:", response);
+
+      // -------------------------------------------------
+      // DATA
+      // -------------------------------------------------
+
+      const data = response?.data?.data || [];
+
+      const count =
+        response?.data?.meta?.count || response?.data?.meta?.total || 0;
+
+      setRecords(data);
+
+      setTotal(count);
+
+      setCurrentPage(page);
+
+      // -------------------------------------------------
+      // LOAD NGƯỜI XÁC NHẬN
+      // -------------------------------------------------
+
+      await loadConfirmedUsers(data);
+
+      await loadDeclarationWorkers(data);
+    } catch (error) {
+      console.error("Load Non-BOQ Confirm error:", error);
+
+      console.error("Response:", error?.response?.data);
+
+      message.error("Không thể tải danh sách khai báo.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // =======================================================
+  // INITIAL LOAD
+  // =======================================================
+
+  useEffect(() => {
+    loadData(1, {});
+  }, []);
+
+  // =======================================================
+  // SEARCH
+  // =======================================================
+
+  const handleSearch = (values) => {
+    const filter = buildFilter(values);
+
+    console.log("Search values:", values);
+
+    console.log("Search filter:", filter);
+
+    setActiveFilter(filter);
+
+    // Khi thay đổi filter
+    // bỏ các dòng đã chọn
+
+    setSelectedRowKeys([]);
+
+    loadData(1, filter);
+  };
+
+  // =======================================================
+  // RESET
+  // =======================================================
+
+  const handleReset = () => {
+    form.resetFields();
+
+    setActiveFilter({});
+
+    setSelectedRowKeys([]);
+
+    loadData(1, {});
+  };
+
+  // =======================================================
+  // ROW SELECTION
+  // =======================================================
+
+  const rowSelection = {
+    selectedRowKeys,
+
+    preserveSelectedRowKeys: true,
+
+    onChange: (newSelectedRowKeys) => {
+      setSelectedRowKeys(newSelectedRowKeys);
+    },
+  };
+
+  // =======================================================
+  // CAN CONFIRM
+  // =======================================================
+
+  const getConfirmableIds = (ids) => {
+    if (!Array.isArray(ids)) {
+      return [];
+    }
+
+    return ids.filter((id) => {
+      const record = records.find((item) => String(item.id) === String(id));
+
+      // Nếu không tìm thấy record
+      // vẫn cho phép trigger
+
+      if (!record) {
+        return true;
+      }
+
+      const status = getValue(record, ["status"]);
+
+      return status === "PENDING" || status === "";
+    });
+  };
+
+  // =======================================================
+  // BUILD TRIGGER URL
+  // =======================================================
+
+  const buildTriggerUrl = (ids) => {
+    const filterParams = ids
+
+      .map((id) => `filterByTk[]=${encodeURIComponent(String(id))}`)
+
+      .join("&");
+
+    return (
+      `${COLLECTION_TRIGGER}:trigger?` +
+      `${filterParams}` +
+      `&triggerWorkflows=` +
+      `${encodeURIComponent(WORKFLOW_KEY)}`
+    );
+  };
+
+  // =======================================================
+  // TRIGGER WORKFLOW
+  // =======================================================
+
+  const triggerConfirmWorkflow = async (ids) => {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      message.warning("Không có khai báo nào được chọn.");
+
+      return;
+    }
+
+    // ---------------------------------------------------
+    // REMOVE DUPLICATE
+    // ---------------------------------------------------
+
+    const uniqueIds = [...new Set(ids.map((id) => String(id)))];
+
+    const url = buildTriggerUrl(uniqueIds);
+
+    console.log("Confirm IDs:", uniqueIds);
+
+    console.log("Confirm Workflow URL:", url);
+
+    try {
+      setConfirmLoading(true);
+
+      await ctx.request({
+        url,
+
+        method: "post",
+      });
+
+      message.success(
+        uniqueIds.length === 1
+          ? "Xác nhận khai báo thành công."
+          : `Đã gửi xác nhận ${uniqueIds.length} khai báo.`,
+      );
+
+      // -------------------------------------------------
+      // CLEAR SELECTION
+      // -------------------------------------------------
+
+      setSelectedRowKeys([]);
+
+      // -------------------------------------------------
+      // RELOAD
+      // -------------------------------------------------
+
+      await loadData(currentPage, activeFilter);
+    } catch (error) {
+      console.error("Confirm workflow error:", error);
+
+      console.error("Confirm workflow response:", error?.response?.data);
+
+      const errorMessage =
+        error?.response?.data?.errors?.[0]?.message ||
+        error?.response?.data?.message ||
+        error?.message ||
+        "Xác nhận khai báo thất bại.";
+
+      message.error(errorMessage);
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
+
+  // =======================================================
+  // CONFIRM MULTIPLE
+  // =======================================================
+
+  const handleConfirmSelected = () => {
+    const ids = getConfirmableIds(selectedRowKeys);
+
+    if (ids.length === 0) {
+      message.warning("Vui lòng chọn ít nhất một khai báo đang chờ xác nhận.");
+
+      return;
+    }
+
+    const skippedCount = selectedRowKeys.length - ids.length;
+
+    let content = `Bạn đang chọn ${ids.length} khai báo để xác nhận.`;
+
+    if (skippedCount > 0) {
+      content += ` ${skippedCount} khai báo đã được xác nhận hoặc không còn ở trạng thái Chờ xác nhận sẽ được bỏ qua.`;
+    }
+
+    Modal.confirm({
+      title: "Xác nhận khai báo",
+
+      content,
+
+      okText: "Xác nhận",
+
+      cancelText: "Hủy",
+
+      centered: true,
+
+      okButtonProps: {
+        type: "primary",
+      },
+
+      onOk: async () => {
+        await triggerConfirmWorkflow(ids);
+      },
+    });
+  };
+
+  // =======================================================
+  // CONFIRM SINGLE
+  // =======================================================
+
+  const handleConfirmSingle = (record) => {
+    const id = record?.id;
+
+    if (id === undefined || id === null || id === "") {
+      message.error("Không xác định được ID khai báo.");
+
+      return;
+    }
+
+    const status = getValue(record, ["status"]);
+
+    if (status && status !== "PENDING") {
+      message.warning("Khai báo này không còn ở trạng thái Chờ xác nhận.");
+
+      return;
+    }
+
+    const itemName = getValue(record, ["itemName"], "Khai báo");
+
+    const processType = getValue(record, ["processTypeName", "processType"]);
+
+    Modal.confirm({
+      title: "Xác nhận khai báo",
+
+      content: (
+        <div>
+          <div
+            style={{
+              marginBottom: 8,
+            }}
+          >
+            Bạn có chắc chắn muốn xác nhận khai báo này?
+          </div>
+
+          <div>
+            <Typography.Text strong>Hạng mục:</Typography.Text> {itemName}
+          </div>
+
+          {processType ? (
+            <div>
+              <Typography.Text strong>Công đoạn:</Typography.Text> {processType}
+            </div>
+          ) : null}
+        </div>
+      ),
+
+      okText: "Xác nhận",
+
+      cancelText: "Hủy",
+
+      centered: true,
+
+      okButtonProps: {
+        type: "primary",
+      },
+
+      onOk: async () => {
+        await triggerConfirmWorkflow([id]);
+      },
+    });
+  };
+
+  // =======================================================
+  // VIEW RECORD
+  // =======================================================
+
+  const handleView = (record) => {
+    const status = getValue(record, ["status"]);
+
+    const statusInfo = STATUS_MAP[status] || {
+      text: status || "-",
+
+      color: "default",
+    };
+
+    const itemName = getValue(record, ["itemName"], "-");
+
+    const declarationDate = getValue(record, ["declarationDate"]);
+
+    const workingHours = getValue(
+      record,
+      ["workingHours", "totalWorkingHours"],
+      "0",
+    );
+
+    const employeeName = getValue(record, ["employeeName"], "-");
+
+    const processType = getValue(
+      record,
+      ["processTypeName", "processType"],
+      "-",
+    );
+
+    const areaName = getValue(record, ["areaFullName"], "-");
+
+    const projectName = getValue(record, ["projectName"], "-");
+
+    const confirmedAt = getValue(record, ["confirmedAt"]);
+
+    // ---------------------------------------------------
+    // NGƯỜI XÁC NHẬN
+    //
+    // Lấy từ confirmedById -> usersMap
+    // ---------------------------------------------------
+
+    const confirmedBy = getConfirmedUserName(record);
+
+    Modal.info({
+      title: "Chi tiết khai báo",
+
+      width: 650,
+
+      centered: true,
+
+      okText: "Đóng",
+
+      content: (
+        <div
+          style={{
+            marginTop: 16,
+          }}
+        >
+          <div
+            style={{
+              display: "grid",
+
+              gridTemplateColumns: "180px 1fr",
+
+              rowGap: 12,
+
+              columnGap: 12,
+            }}
+          >
+            {/* TÊN HẠNG MỤC */}
+
+            <Typography.Text type="secondary">Tên hạng mục</Typography.Text>
+
+            <Typography.Text strong>{itemName}</Typography.Text>
+
+            {/* NGÀY KHAI BÁO */}
+
+            <Typography.Text type="secondary">Ngày khai báo</Typography.Text>
+
+            <Typography.Text>{formatDate(declarationDate)}</Typography.Text>
+
+            {/* GIỜ CÔNG */}
+
+            <Typography.Text type="secondary">Giờ công</Typography.Text>
+
+            <Typography.Text>{workingHours}</Typography.Text>
+
+            {/* NHÂN VIÊN */}
+
+            <Typography.Text type="secondary">
+              Nhân viên thi công
+            </Typography.Text>
+
+            <Typography.Text>{employeeName}</Typography.Text>
+
+            {/* TRẠNG THÁI */}
+
+            <Typography.Text type="secondary">Trạng thái</Typography.Text>
+
+            <div>
+              <Tag color={statusInfo.color}>{statusInfo.text}</Tag>
+            </div>
+
+            {/* NGÀY XÁC NHẬN */}
+
+            <Typography.Text type="secondary">Ngày xác nhận</Typography.Text>
+
+            <Typography.Text>
+              {confirmedAt ? formatDateTime(confirmedAt) : "-"}
+            </Typography.Text>
+
+            {/* NGƯỜI XÁC NHẬN */}
+
+            <Typography.Text type="secondary">Người xác nhận</Typography.Text>
+
+            <Typography.Text>{confirmedBy}</Typography.Text>
+
+            {/* CÔNG ĐOẠN */}
+
+            <Typography.Text type="secondary">Công đoạn</Typography.Text>
+
+            <Typography.Text>{processType}</Typography.Text>
+
+            {/* KHU VỰC */}
+
+            <Typography.Text type="secondary">Khu vực</Typography.Text>
+
+            <Typography.Text>{areaName}</Typography.Text>
+
+            {/* DỰ ÁN */}
+
+            <Typography.Text type="secondary">Dự án</Typography.Text>
+
+            <Typography.Text>{projectName}</Typography.Text>
+          </div>
+        </div>
+      ),
+    });
+  };
+
+  // =======================================================
+  // TABLE COLUMNS
+  // =======================================================
+
+  const columns = [
+    // ---------------------------------------------------
+    // TÊN HẠNG MỤC
+    // ---------------------------------------------------
+
+    {
+      title: "Tên hạng mục",
+
+      dataIndex: "itemName",
+
+      key: "itemName",
+
+      width: 220,
+
+      fixed: "left",
+
+      render: (value) => (
+        <Typography.Text
+          style={{
+            whiteSpace: "normal",
+
+            wordBreak: "break-word",
+          }}
+        >
+          {value || "-"}
+        </Typography.Text>
+      ),
+    },
+
+    // ---------------------------------------------------
+    // NGÀY KHAI BÁO
+    // ---------------------------------------------------
+
+    {
+      title: "Ngày khai báo",
+
+      dataIndex: "declarationDate",
+
+      key: "declarationDate",
+
+      width: 130,
+
+      render: (value) => formatDate(value),
+    },
+
+    // ---------------------------------------------------
+    // GIỜ CÔNG
+    // ---------------------------------------------------
+
+    {
+      title: "Giờ công",
+
+      dataIndex: "workingHours",
+
+      key: "workingHours",
+
+      width: 90,
+
+      align: "right",
+
+      render: (value, record) => {
+        const hours = getValue(
+          record,
+          ["workingHours", "totalWorkingHours"],
+          0,
+        );
+
+        const numberValue = Number(hours);
+
+        if (Number.isNaN(numberValue)) {
+          return hours;
+        }
+
+        return numberValue.toFixed(2);
+      },
+    },
+
+    // ---------------------------------------------------
+    // NHÂN VIÊN THI CÔNG
+    // ---------------------------------------------------
+
+    {
+      title: "Nhân viên thi công",
+
+      dataIndex: "employeeName",
+
+      key: "employeeName",
+
+      width: 210,
+
+      render: (value, record) => {
+        const workers = declarationWorkers.filter(
+          (worker) => worker.idConstructionDeclaration === record.id,
+        );
+
+        return (
+          <div
+            style={{
+              display: "flex",
+
+              flexWrap: "wrap",
+
+              gap: 4,
+            }}
+          >
+            {workers?.map((item, index) => (
+              <Tag key={index} color="blue">
+                {item?.employee.name}
+              </Tag>
+            ))}
+          </div>
+        );
+      },
+    },
+
+    // ---------------------------------------------------
+    // TRẠNG THÁI
+    // ---------------------------------------------------
+
+    {
+      title: "Trạng thái",
+
+      dataIndex: "status",
+
+      key: "status",
+
+      width: 125,
+
+      render: (value) => {
+        const status = STATUS_MAP[value] || {
+          text: value || "-",
+
+          color: "default",
+        };
+
+        return <Tag color={status.color}>{status.text}</Tag>;
+      },
+    },
+
+    // ---------------------------------------------------
+    // NGÀY XÁC NHẬN
+    // ---------------------------------------------------
+
+    {
+      title: "Ngày xác nhận",
+
+      dataIndex: "confirmedAt",
+
+      key: "confirmedAt",
+
+      width: 155,
+
+      render: (value) => (value ? formatDateTime(value) : "-"),
+    },
+
+    // ---------------------------------------------------
+    // NGƯỜI XÁC NHẬN
+    // ---------------------------------------------------
+
+    {
+      title: "Người xác nhận",
+
+      key: "confirmedById",
+
+      width: 160,
+
+      render: (_, record) => {
+        return getConfirmedUserName(record);
+      },
+    },
+
+    // ---------------------------------------------------
+    // CÔNG ĐOẠN
+    // ---------------------------------------------------
+
+    {
+      title: "Công đoạn",
+
+      key: "processTypeName",
+
+      width: 130,
+
+      render: (_, record) => {
+        return getValue(record, ["processTypeName", "processType"], "-");
+      },
+    },
+
+    // ---------------------------------------------------
+    // KHU VỰC
+    // ---------------------------------------------------
+
+    {
+      title: "Khu vực",
+
+      dataIndex: "areaFullName",
+
+      key: "areaFullName",
+
+      width: 200,
+
+      render: (value) => value || "-",
+    },
+
+    // ---------------------------------------------------
+    // DỰ ÁN
+    // ---------------------------------------------------
+
+    {
+      title: "Dự án",
+
+      dataIndex: "projectName",
+
+      key: "projectName",
+
+      width: 220,
+
+      render: (value, record) => {
+        const project = value || "-";
+
+        const projectCode = getValue(record, ["projectCode"]);
+
+        return (
+          <div>
+            <Typography.Text>{project}</Typography.Text>
+
+            {projectCode ? (
+              <div>
+                <Typography.Text
+                  type="secondary"
+                  style={{
+                    fontSize: 12,
+                  }}
+                >
+                  {projectCode}
+                </Typography.Text>
+              </div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+
+    // ---------------------------------------------------
+    // ACTION
+    // ---------------------------------------------------
+
+    {
+      title: "",
+
+      key: "action",
+
+      width: 50,
+
+      fixed: "right",
+
+      align: "center",
+
+      render: (_, record) => {
+        const status = getValue(record, ["status"]);
+
+        const canConfirm = !status || status === "PENDING";
+
+        return (
+          <Flex vertical align="center" justify="center">
+            {/* =========================
+                                VIEW
+                            ========================= */}
+
+            {/* <Button
+                                type="text"
+                                icon={
+                                    <EyeOutlined />
+                                }
+                                title="Xem"
+                                onClick={() =>
+                                    handleView(
+                                        record
+                                    )
+                                }
+                            /> */}
+
+            {/* =========================
+                                CONFIRM
+                            ========================= */}
+
+            <Button
+              type="text"
+              icon={<CheckSquareOutlined />}
+              title={canConfirm ? "Xác nhận" : "Đã xác nhận"}
+              disabled={!canConfirm}
+              style={{
+                color: canConfirm ? "#52c41a" : undefined,
+              }}
+              onClick={() => handleConfirmSingle(record)}
+            />
+          </Flex>
+        );
+      },
+    },
+  ];
+
+  // =======================================================
+  // RENDER
+  // =======================================================
+
+  return (
+    <div
+      style={{
+        width: "100%",
+      }}
+    >
+      {/* =================================================
+                FILTER CARD
+            ================================================= */}
+
+      <Card
+        style={{
+          marginBottom: 16,
+        }}
+        bodyStyle={{
+          padding: 16,
+        }}
+      >
+        <Form form={form} layout="vertical" onFinish={handleSearch}>
+          <div
+            style={{
+              display: "grid",
+
+              gridTemplateColumns:
+                "minmax(260px, 1fr) " +
+                "minmax(220px, 1fr) " +
+                "minmax(220px, 1fr) " +
+                "minmax(220px, 1fr)",
+
+              gap: "0 16px",
+
+              width: "100%",
+            }}
+          >
+            {/* =====================================
+                            NGÀY KHAI BÁO
+                        ===================================== */}
+
+            <Form.Item
+              label="Ngày khai báo"
+              name="declarationDate"
+              style={{
+                marginBottom: 12,
+              }}
+            >
+              <DatePicker
+                style={{
+                  width: "100%",
+                }}
+                placeholder="Chọn ngày"
+                format="DD/MM/YYYY"
+                allowClear
+                onChange={() => form.submit()}
+              />
+            </Form.Item>
+
+            {/* =====================================
+                            KHU VỰC
+                        ===================================== */}
+
+            <Form.Item
+              label="Khu vực"
+              name="area"
+              style={{
+                marginBottom: 12,
+              }}
+            >
+              <Input
+                allowClear
+                placeholder="Nhập khu vực"
+                prefix={<SearchOutlined />}
+                onPressEnter={() => form.submit()}
+              />
+            </Form.Item>
+
+            {/* =====================================
+                            TÊN DỰ ÁN
+                        ===================================== */}
+
+            <Form.Item
+              label="Tên dự án"
+              name="projectName"
+              style={{
+                marginBottom: 12,
+              }}
+            >
+              <Input
+                allowClear
+                placeholder="Nhập tên dự án"
+                prefix={<SearchOutlined />}
+                onPressEnter={() => form.submit()}
+              />
+            </Form.Item>
+
+            {/* =====================================
+                            TRẠNG THÁI
+                        ===================================== */}
+
+            <Form.Item
+              label="Trạng thái"
+              name="status"
+              style={{
+                marginBottom: 12,
+              }}
+            >
+              <Select
+                allowClear
+                placeholder="Chọn trạng thái"
+                options={STATUS_OPTIONS}
+                onChange={() => form.submit()}
+              />
+            </Form.Item>
+          </div>
+
+          {/* =========================================
+                        BUTTONS
+                    ========================================= */}
+
+          <Flex justify="end" align="center" gap={8}>
+            <Button onClick={handleReset}>Đặt lại</Button>
+
+            <Button
+              type="primary"
+              icon={<SearchOutlined />}
+              onClick={() => form.submit()}
+            >
+              Tìm kiếm
+            </Button>
+          </Flex>
+        </Form>
+      </Card>
+
+      {/* =================================================
+                TABLE CARD
+            ================================================= */}
+
+      <Card
+        bodyStyle={{
+          padding: 16,
+        }}
+        title="Danh sách khai báo"
+        extra={
+          <Flex justify="end" align="center" gap={8} wrap="wrap">
+            <Typography.Text type="secondary">
+              Đã chọn:{" "}
+              <Typography.Text strong>{selectedRowKeys.length}</Typography.Text>
+            </Typography.Text>
+
+            <Button
+              type="primary"
+              icon={<CheckSquareOutlined />}
+              disabled={selectedRowKeys.length === 0}
+              loading={confirmLoading}
+              onClick={handleConfirmSelected}
+            >
+              Xác nhận khai báo
+            </Button>
+          </Flex>
+        }
+      >
+        {/* =============================================
+                    TABLE TOOLBAR
+                ============================================= */}
+
+        <Flex
+          justify="end"
+          align="center"
+          gap={12}
+          wrap="wrap"
+          style={{
+            marginBottom: 16,
+          }}
+        >
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => loadData(currentPage, activeFilter)}
+          >
+            Làm mới trang
+          </Button>
+        </Flex>
+
+        {/* =============================================
+                    TABLE
+                ============================================= */}
+
+        <Table
+          rowKey="id"
+          rowSelection={rowSelection}
+          columns={columns}
+          dataSource={records}
+          loading={loading}
+          bordered
+          size="middle"
+          scroll={{
+            x: "max-content",
+          }}
+          pagination={{
+            current: currentPage,
+
+            pageSize: PAGE_SIZE,
+
+            total: total,
+
+            showSizeChanger: false,
+
+            showTotal: (total) => `Total ${total} items`,
+
+            onChange: (page) => {
+              loadData(page, activeFilter);
+            },
+          }}
+        />
+      </Card>
+    </div>
+  );
+};
+
+// =========================================================
+// RENDER
+// =========================================================
+
+ctx.render(<App />);
