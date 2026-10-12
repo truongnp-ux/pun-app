@@ -30,7 +30,6 @@ const { useState, useEffect, useRef } = React;
 // CONFIG
 // =========================================================
 
-const COLLECTION = "PUN_Construction_Declaration_Non_BOQ_Confirms";
 
 const COLLECTION_TRIGGER = "PUN_Construction_Declaration_Non_BOQ";
 
@@ -172,6 +171,30 @@ const formatDateTime = (value) => {
 // =========================================================
 
 const App = () => {
+  const containerRef = useRef(null);
+  const [tableScrollY, setTableScrollY] = useState(620);
+
+  useEffect(() => {
+    const target = containerRef.current?.closest('[id^="model-"]');
+    if (!target) return;
+
+    const updateTableHeight = () => {
+      const height = target.getBoundingClientRect().height;
+      if (height > 0) setTableScrollY(Math.max(1, Math.floor(height - 342)));
+    };
+    updateTableHeight();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateTableHeight);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
+  const currentRoleName = ctx.auth.roleName;
+  const collection = currentRoleName === "punSM"
+    ? "PUN_Construction_Declaration_Non_BOQ_Confirms"
+    : "PUN_Construction_Declaration_Non_BOQ_Confirms_Not_SM";
+
   // =======================================================
   // FORM
   // =======================================================
@@ -579,7 +602,7 @@ const App = () => {
       // -------------------------------------------------
 
       const response = await ctx.request({
-        url: `${COLLECTION}:list`,
+        url: `${collection}:list`,
 
         method: "get",
 
@@ -626,8 +649,9 @@ const App = () => {
   // =======================================================
 
   useEffect(() => {
-    loadData(1, {});
-  }, []);
+    setSelectedRowKeys([]);
+    loadData(1, activeFilter);
+  }, [currentRoleName]);
 
   // =======================================================
   // SEARCH
@@ -1349,6 +1373,7 @@ const App = () => {
 
   return (
     <div
+      ref={containerRef}
       style={{
         width: "100%",
       }}
@@ -1542,6 +1567,7 @@ const App = () => {
           size="middle"
           scroll={{
             x: "max-content",
+            y: tableScrollY,
           }}
           pagination={{
             current: currentPage,

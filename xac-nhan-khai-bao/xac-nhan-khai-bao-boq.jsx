@@ -30,8 +30,6 @@ const { useState, useEffect, useRef } = React;
 // CONFIG
 // =========================================================
 
-const COLLECTION = "PUN_Construction_Declaration_Confirms";
-
 const COLLECTION_TRIGGER = "PUN_Construction_Declaration";
 
 const DECLARATION_WORKER_COLLECTION = "PUN_Construction_Declaration_Workers";
@@ -171,6 +169,32 @@ const formatDateTime = (value) => {
 // =========================================================
 
 const App = () => {
+  const containerRef = useRef(null);
+  const [tableScrollY, setTableScrollY] = useState(620);
+
+  useEffect(() => {
+    const target =
+      containerRef.current?.ownerDocument?.getElementById("model-47f0cfd1d18");
+    if (!target) return;
+
+    const updateTableHeight = () => {
+      const height = target.getBoundingClientRect().height;
+      if (height > 0) setTableScrollY(Math.max(1, Math.floor(height - 342)));
+    };
+    updateTableHeight();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateTableHeight);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
+  const currentRoleName = ctx.auth.roleName;
+  const collection =
+    currentRoleName === "punSM"
+      ? "PUN_Construction_Declaration_Confirms"
+      : "PUN_Construction_Declaration_Confirms_Not_SM";
+
   // =======================================================
   // FORM
   // =======================================================
@@ -274,7 +298,7 @@ const App = () => {
     if (values.area && String(values.area).trim() !== "") {
       conditions.push({
         areaFullName: {
-          $ilike: `%${String(values.area).trim()}%`,
+          $includes: String(values.area).trim(),
         },
       });
     }
@@ -286,7 +310,7 @@ const App = () => {
     if (values.projectName && String(values.projectName).trim() !== "") {
       conditions.push({
         projectName: {
-          $ilike: `%${String(values.projectName).trim()}%`,
+          $includes: String(values.projectName).trim(),
         },
       });
     }
@@ -578,7 +602,7 @@ const App = () => {
       // -------------------------------------------------
 
       const response = await ctx.request({
-        url: `${COLLECTION}:list`,
+        url: `${collection}:list`,
 
         method: "get",
 
@@ -625,8 +649,9 @@ const App = () => {
   // =======================================================
 
   useEffect(() => {
-    loadData(1, {});
-  }, []);
+    setSelectedRowKeys([]);
+    loadData(1, activeFilter);
+  }, [currentRoleName]);
 
   // =======================================================
   // SEARCH
@@ -1348,6 +1373,7 @@ const App = () => {
 
   return (
     <div
+      ref={containerRef}
       style={{
         width: "100%",
       }}
@@ -1541,6 +1567,7 @@ const App = () => {
           size="middle"
           scroll={{
             x: "max-content",
+            y: tableScrollY,
           }}
           pagination={{
             current: currentPage,
