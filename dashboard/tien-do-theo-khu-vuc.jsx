@@ -93,20 +93,20 @@ const escapeHtml = (value) =>
     /[&<>"']/g,
     (char) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-      char
+        char
       ],
   );
 const workerMoney = (item) => {
   const workers = item.employeeWorkers || [];
   return workers.length
     ? workers.reduce(
-      (sum, worker) =>
-        sum +
-        number(
-          worker.actualTotalAmount || worker.totalAmount || worker.amount,
-        ),
-      0,
-    )
+        (sum, worker) =>
+          sum +
+          number(
+            worker.actualTotalAmount || worker.totalAmount || worker.amount,
+          ),
+        0,
+      )
     : number(item.actualTotalAmount || item.totalAmount);
 };
 
@@ -127,7 +127,8 @@ async function loadFirstPage(collection, params, isCancelled = () => false) {
   });
   if (isCancelled()) return [];
   const rows = response?.data?.data;
-  if (!Array.isArray(rows)) throw new Error(`Không thể đọc dữ liệu ${collection}.`);
+  if (!Array.isArray(rows))
+    throw new Error(`Không thể đọc dữ liệu ${collection}.`);
   return rows;
 }
 
@@ -162,6 +163,49 @@ async function loadAll(
       break;
   }
   return result;
+}
+
+// Tải theo dự án và theo lô ID; tooltip chỉ đọc Map, không gọi API khi hover.
+async function loadHandoverStatuses(projectId, isCancelled) {
+  const areas = await loadAll(
+    "PUN_Areas",
+    {
+      fields: ["id", "fullName"],
+      filter: JSON.stringify({ f_IDProject: { $eq: projectId } }),
+    },
+    isCancelled,
+  );
+  const statusById = new Map();
+  for (
+    let offset = 0;
+    offset < areas.length && !isCancelled();
+    offset += PAGE_SIZE
+  ) {
+    const ids = areas.slice(offset, offset + PAGE_SIZE).map((area) => area.id);
+    const confirmations = await loadAll(
+      "PUN_Area_Handover_Confirmation",
+      {
+        fields: ["id", "idArea", "status"],
+        filter: JSON.stringify({ idArea: { $in: ids } }),
+      },
+      isCancelled,
+      ["-id"],
+    );
+    // Nếu dữ liệu có nhiều xác nhận, dùng bản ghi có id lớn nhất.
+    for (const confirmation of confirmations) {
+      const key = String(confirmation.idArea);
+      if (!statusById.has(key))
+        statusById.set(key, confirmation.status || "PENDING");
+    }
+  }
+  const byName = new Map();
+  for (const area of areas) {
+    const name = String(area.fullName || "").trim();
+    const handedOver = statusById.get(String(area.id)) === "HANDED_OVER";
+    // Nhóm trùng tên chỉ hiển thị đã bàn giao nếu tất cả ID đã bàn giao.
+    byName.set(name, (byName.get(name) ?? true) && handedOver);
+  }
+  return byName;
 }
 
 // View chưa khai báo chỉ cung cấp areaName: chuẩn hóa tên để ghép hai nguồn.
@@ -292,6 +336,8 @@ function buildAreaData(boq, nonBoq, remaining) {
 
 function AreaChart({ rows }) {
   const ref = useRef(null);
+  const [hoveredArea, setHoveredArea] = useState(null);
+  const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
   const [error, setError] = useState(null);
   // Trọng số diện tích tối thiểu; không thay đổi tỷ lệ hoàn thành thực tế.
   const minTileWeight = 5;
@@ -305,6 +351,7 @@ function AreaChart({ rows }) {
     let chart;
     let observer;
     setError(null);
+    setHoveredArea(null);
     const resize = () => chart?.resize();
     (async () => {
       try {
@@ -312,18 +359,7 @@ function AreaChart({ rows }) {
         if (disposed || !ref.current) return;
         chart = echarts.init(ref.current);
         chart.setOption({
-          tooltip: {
-            formatter: (params) => {
-              const row = params.data?.area;
-              if (!row) return "";
-              return `<b>${escapeHtml(row.name)}</b><br/>% hoàn thành: ${row.percent == null ? "N/A" : `${row.percent.toFixed(1)}%`}`;
-            },
-            // formatter: (params) => {
-            //   const row = params.data?.area;
-            //   if (!row) return "";
-            //   return `<b>${escapeHtml(row.name)}</b><br/>% hoàn thành: ${row.percent == null ? "Chưa có hạng mục phân bổ" : `${row.percent.toFixed(1)}%`}<br/>Hạng mục đã khai báo / đã phân bổ: ${row.declaredCount} / ${row.allocatedCount}<br/>Tổng trị giá lắp đặt: ${money(row.declared)}<br/>Trị giá lắp đặt(BOQ): ${money(row.boqCost)}<br/>Trị giá lắp đặt(Non BOQ): ${money(row.nonBoqCost)}<br/>Trị giá BOQ - Chưa khai báo sản lượng: ${money(row.remaining)}<br/>Tổng trị giá BOQ : ${money(row.total)}`;
-            // },
-          },
+          tooltip: { show: false },
           series: [
             {
               type: "treemap",
@@ -368,6 +404,22 @@ function AreaChart({ rows }) {
             },
           ],
         });
+        const updateTooltip = (params) => {
+          const area = params.data?.area;
+          if (!area) {
+            setHoveredArea(null);
+            return;
+          }
+          setHoveredArea(area);
+          setTooltipPosition({
+            x: params.event?.offsetX ?? 0,
+            y: params.event?.offsetY ?? 0,
+          });
+        };
+        chart.on("mouseover", updateTooltip);
+        chart.on("mousemove", updateTooltip);
+        chart.on("mouseout", () => setHoveredArea(null));
+        chart.getZr().on("globalout", () => setHoveredArea(null));
         window.addEventListener("resize", resize);
         if (typeof ResizeObserver !== "undefined") {
           observer = new ResizeObserver(resize);
@@ -389,7 +441,47 @@ function AreaChart({ rows }) {
   return (
     <>
       {error && <Alert type="error" message={error} />}
-      <div ref={ref} style={{ width: "100%", height: 430 }} />
+      <div style={{ position: "relative" }}>
+        <div ref={ref} style={{ width: "100%", height: 430 }} />
+        {hoveredArea && (
+          <Card
+            size="small"
+            role="tooltip"
+            style={{
+              position: "absolute",
+              left: Math.max(
+                0,
+                Math.min(
+                  tooltipPosition.x + 12,
+                  (ref.current?.clientWidth || 320) - 320,
+                ),
+              ),
+              top: Math.max(0, Math.min(tooltipPosition.y + 12, 310)),
+              width: 320,
+              maxWidth: "100%",
+              zIndex: 10,
+              pointerEvents: "none",
+              boxShadow: "0 4px 16px rgba(0, 0, 0, 0.15)",
+            }}
+          >
+            <Flex vertical gap={4}>
+              <Typography.Text strong>{hoveredArea.name}</Typography.Text>
+              <Typography.Text>
+                % hoàn thành:{" "}
+                {hoveredArea.percent == null
+                  ? "N/A"
+                  : `${hoveredArea.percent.toFixed(1)}%`}
+              </Typography.Text>
+              <Flex align="center" gap={6}>
+                <Typography.Text>Trạng thái:</Typography.Text>
+                <Tag color={hoveredArea.handedOver ? "success" : "warning"}>
+                  {hoveredArea.handedOver ? "Đã bàn giao" : "Chưa bàn giao"}
+                </Tag>
+              </Flex>
+            </Flex>
+          </Card>
+        )}
+      </div>
     </>
   );
 }
@@ -409,36 +501,50 @@ function App() {
     let cancelled = false;
     setProjectLoading(true);
     setProjectError(null);
-    const timer = setTimeout(() => loadFirstPage(
-      "PUN_Projects",
-      {
-        fields: ["id", "Project_definition", "Name"],
-        sort: ["-id"],
-        filter: JSON.stringify(projectSearch.trim() ? {
-          $or: [
-            { Project_definition: { $includes: projectSearch.trim() } },
-            { Name: { $includes: projectSearch.trim() } },
-          ],
-        } : {}),
-      },
-      () => cancelled,
-    )
-      .then((list) => {
-        if (cancelled) return;
-        const selected = selectedProjectRef.current;
-        setProjects(selected && !list.some(item => String(item.id) === String(selected.id))
-          ? [selected, ...list] : list);
-        if (!selected && !projectSearch && list.length) {
-          selectedProjectRef.current = list[0];
-          setProjectId(list[0].id);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setProjectError("Không thể tải danh sách dự án.");
-      })
-      .finally(() => {
-        if (!cancelled) setProjectLoading(false);
-      }), projectSearch ? SEARCH_DEBOUNCE : 0);
+    const timer = setTimeout(
+      () =>
+        loadFirstPage(
+          "PUN_Projects",
+          {
+            fields: ["id", "Project_definition", "Name"],
+            sort: ["-id"],
+            filter: JSON.stringify(
+              projectSearch.trim()
+                ? {
+                    $or: [
+                      {
+                        Project_definition: { $includes: projectSearch.trim() },
+                      },
+                      { Name: { $includes: projectSearch.trim() } },
+                    ],
+                  }
+                : {},
+            ),
+          },
+          () => cancelled,
+        )
+          .then((list) => {
+            if (cancelled) return;
+            const selected = selectedProjectRef.current;
+            setProjects(
+              selected &&
+                !list.some((item) => String(item.id) === String(selected.id))
+                ? [selected, ...list]
+                : list,
+            );
+            if (!selected && !projectSearch && list.length) {
+              selectedProjectRef.current = list[0];
+              setProjectId(list[0].id);
+            }
+          })
+          .catch(() => {
+            if (!cancelled) setProjectError("Không thể tải danh sách dự án.");
+          })
+          .finally(() => {
+            if (!cancelled) setProjectLoading(false);
+          }),
+      projectSearch ? SEARCH_DEBOUNCE : 0,
+    );
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -456,6 +562,7 @@ function App() {
     setLoading(true);
     const filter = JSON.stringify({ idProject: { $eq: projectId } });
     Promise.all([
+      loadHandoverStatuses(projectId, () => cancelled),
       loadAll(
         "PUN_Construction_Declaration",
         {
@@ -517,10 +624,13 @@ function App() {
         () => cancelled,
       ),
     ])
-      .then(([boq, nonBoq, remaining, unallocated]) => {
+      .then(([handoverStatuses, boq, nonBoq, remaining, unallocated]) => {
         if (!cancelled)
           setData({
-            areas: buildAreaData(boq, nonBoq, remaining),
+            areas: buildAreaData(boq, nonBoq, remaining).map((area) => ({
+              ...area,
+              handedOver: handoverStatuses.get(area.name) === true,
+            })),
             unallocated,
           });
       })
@@ -572,7 +682,24 @@ function App() {
     return sum;
   }, [data]);
   const columns = [
-    { title: "Khu vực", dataIndex: "name", width: 230 },
+    {
+      title: "Khu vực",
+      dataIndex: "name",
+      width: 230,
+      render: (value, row) => {
+        const isUndefined = !value || value === "Khu vực chưa xác định";
+        return (
+          <Flex align="start" gap={4}>
+            <Typography.Text>{value}</Typography.Text>
+            {!isUndefined && (
+              <Tag color={row.handedOver ? "success" : "warning"}>
+                {row.handedOver ? "Đã bàn giao" : "Chưa bàn giao"}
+              </Tag>
+            )}
+          </Flex>
+        );
+      },
+    },
     {
       title: "Tổng TG theo KV",
       dataIndex: "total",
@@ -709,7 +836,9 @@ function App() {
             onSearch={setProjectSearch}
             value={projectId}
             onChange={(value) => {
-              selectedProjectRef.current = projects.find(item => String(item.id) === String(value)) || null;
+              selectedProjectRef.current =
+                projects.find((item) => String(item.id) === String(value)) ||
+                null;
               setProjectId(value);
             }}
             loading={projectLoading}
@@ -938,8 +1067,8 @@ function App() {
                         {value == null
                           ? "—"
                           : number(value).toLocaleString("vi-VN", {
-                            maximumFractionDigits: 6,
-                          })}
+                              maximumFractionDigits: 6,
+                            })}
                         {row.unit ? ` ${row.unit}` : ""}
                       </span>
                     ),
@@ -951,7 +1080,7 @@ function App() {
                     render: (_, row) =>
                       money(
                         row.boqValue ??
-                        number(row.remainingQuantity) * number(row.costPrice),
+                          number(row.remainingQuantity) * number(row.costPrice),
                       ),
                   },
                 ]}
