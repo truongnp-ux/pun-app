@@ -283,19 +283,18 @@ const getWarningStatusInfo = (diffPercent) => {
 
 // Tổng hợp một nhóm item (area / project / toàn bộ)
 // - planned: chỉ tính trên các item có đủ startDate & endDate
-// - actual : tính trên tất cả item
+// - actual : chỉ tính trên cùng các item có đủ startDate & endDate
 // - diff   : null nếu không có item nào có thời gian
 const aggregateItems = (items) => {
   const withPeriod = items.filter(
     (i) => i.plannedProgress !== null && i.plannedProgress !== undefined,
   );
   const planned = avgOf(withPeriod.map((i) => i.plannedProgress));
-  const actual = avgOf(items.map((i) => i.actualProgress));
-  const actualWithPeriod = avgOf(withPeriod.map((i) => i.actualProgress));
+  const actual = avgOf(withPeriod.map((i) => i.actualProgress));
   const diff =
     planned === null
       ? null
-      : Math.round((actualWithPeriod - planned) * 10) / 10;
+      : Math.round((actual - planned) * 10) / 10;
   return { planned, actual, diff, info: getWarningStatusInfo(diff) };
 };
 
@@ -423,6 +422,7 @@ const App = () => {
   const [dataLoading, setDataLoading] = useState(false);
 
   const [rawPlanItems, setRawPlanItems] = useState([]);
+  const [evalDate, setEvalDate] = useState(() => dayjs().startOf("day"));
 
   const projectSearchTimerRef = useRef(null);
   const projectRequestRef = useRef(0);
@@ -789,6 +789,7 @@ const App = () => {
       statusFilter: null,
     };
     form.setFieldsValue(initialValues);
+    setEvalDate(initialValues.evalDate.startOf("day"));
 
     let cancelled = false;
     loadProjects().then((list) => {
@@ -818,6 +819,9 @@ const App = () => {
   };
 
   const handleValuesChange = (changedValues, allValues) => {
+    if (Object.prototype.hasOwnProperty.call(changedValues, "evalDate")) {
+      setEvalDate(dayjs(allValues.evalDate || dayjs()).startOf("day"));
+    }
     if (Object.prototype.hasOwnProperty.call(changedValues, "projectId")) {
       loadData(allValues);
     }
@@ -825,7 +829,7 @@ const App = () => {
 
   const handleReset = async () => {
     const resetValues = {
-      evalDate: dayjs("2026-09-15"),
+      evalDate: dayjs().startOf("day"),
       projectId: null,
       statusFilter: null,
     };
@@ -834,6 +838,7 @@ const App = () => {
     if (!list) return;
     resetValues.projectId = list[0] ? Number(list[0].id) : null;
     form.setFieldsValue(resetValues);
+    setEvalDate(resetValues.evalDate);
     loadData(resetValues);
   };
 
@@ -852,12 +857,9 @@ const App = () => {
   // PROCESSED & FILTERED DATA
   // =======================================================
 
-  const watchedEvalDate = Form.useWatch("evalDate", form);
   const watchedProjectId = Form.useWatch("projectId", form);
   const watchedStatusFilter = Form.useWatch("statusFilter", form);
 
-  const evalDate =
-    watchedEvalDate || form.getFieldValue("evalDate") || dayjs("2026-09-15");
   const selectedProjectId = watchedProjectId ? Number(watchedProjectId) : null;
   const selectedStatusFilter = watchedStatusFilter || null;
 
@@ -1232,7 +1234,7 @@ const App = () => {
             title="% Thực tế trung bình"
             icon={<BarChartOutlined style={{ fontSize: 18 }} />}
             value={summaryCards.avgActual}
-            subtitle="Nghiệm thu thực tế trung bình"
+            subtitle="Trung bình theo các loại (có thời gian)"
             color="#52c41a"
             loading={dataLoading}
           />
