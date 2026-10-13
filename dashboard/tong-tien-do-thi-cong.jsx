@@ -46,7 +46,7 @@ const AREA_PERIODS_COLLECTION = "PUN_Area_Periods";
 
 // Master Data Phân bổ & Khai báo thi công
 const ALLOCATED_MASTER_DATA_COLLECTION =
-  "PUN_Allocated_Master_Data_V2_Not_Product_group";
+  "PUN_Allocated_Master_Data_V2_Not_Product_Group";
 const CONSTRUCTION_DECLARATION_COLLECTION =
   "PUN_Master_Data_Construction_Declaration_V2_Not_Product_Group";
 
@@ -292,9 +292,7 @@ const aggregateItems = (items) => {
   const planned = avgOf(withPeriod.map((i) => i.plannedProgress));
   const actual = avgOf(withPeriod.map((i) => i.actualProgress));
   const diff =
-    planned === null
-      ? null
-      : Math.round((actual - planned) * 10) / 10;
+    planned === null ? null : Math.round((actual - planned) * 10) / 10;
   return { planned, actual, diff, info: getWarningStatusInfo(diff) };
 };
 
