@@ -45,9 +45,10 @@ const ALLOCATED_AREAS_COLLECTION = "PUN_Allocated_Areas";
 const AREA_PERIODS_COLLECTION = "PUN_Area_Periods";
 
 // Master Data Phân bổ & Khai báo thi công
-const ALLOCATED_MASTER_DATA_COLLECTION = "PUN_Allocated_Master_Data_V2";
+const ALLOCATED_MASTER_DATA_COLLECTION =
+  "PUN_Allocated_Master_Data_V2_Not_Product_group";
 const CONSTRUCTION_DECLARATION_COLLECTION =
-  "PUN_Master_Data_Construction_Declaration_V2";
+  "PUN_Master_Data_Construction_Declaration_V2_Not_Product_Group";
 
 // Danh mục loại Master Data (thay cho BUILT-IN / FITOUT / LOOSE & DOOR cố định)
 const MASTER_DATA_TYPES_COLLECTION = "PUN_Master_Data_Types_V2";
@@ -445,22 +446,26 @@ const App = () => {
         ];
       }
 
-      const response = await fetchFirstPage({
-        url: `${PROJECTS_COLLECTION}:list`,
-        method: "get",
-        params: {
-          sort: ["-id"],
-          fields: ["id", "Project_definition", "Name"],
-          filter: JSON.stringify(filter),
+      const response = await fetchFirstPage(
+        {
+          url: `${PROJECTS_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["-id"],
+            fields: ["id", "Project_definition", "Name"],
+            filter: JSON.stringify(filter),
+          },
         },
-      }, () => requestId === projectRequestRef.current);
+        () => requestId === projectRequestRef.current,
+      );
 
       if (requestId !== projectRequestRef.current) return;
       setProjects(response);
       return response;
     } catch (error) {
       console.error("Load projects error:", error);
-      if (requestId === projectRequestRef.current) message.error("Không thể tải danh sách dự án.");
+      if (requestId === projectRequestRef.current)
+        message.error("Không thể tải danh sách dự án.");
     } finally {
       if (requestId === projectRequestRef.current) setProjectLoading(false);
     }
@@ -476,21 +481,28 @@ const App = () => {
     setDataLoading(true);
     try {
       const { projectId } = filterValues;
-      if (projectId == null || projectId === "" || !Number.isFinite(Number(projectId))) {
+      if (
+        projectId == null ||
+        projectId === "" ||
+        !Number.isFinite(Number(projectId))
+      ) {
         setRawPlanItems([]);
         return;
       }
 
       // 1. Danh sách dự án
-      const projectsRes = await fetchAllPages({
-        url: `${PROJECTS_COLLECTION}:list`,
-        method: "get",
-        params: {
-          sort: ["id"],
-          fields: ["id", "Project_definition", "Name"],
-          filter: JSON.stringify({ id: { $eq: Number(projectId) } }),
+      const projectsRes = await fetchAllPages(
+        {
+          url: `${PROJECTS_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+            fields: ["id", "Project_definition", "Name"],
+            filter: JSON.stringify({ id: { $eq: Number(projectId) } }),
+          },
         },
-      }, isCurrent);
+        isCurrent,
+      );
       if (!isCurrent()) return;
       const projectList = projectsRes;
       const projectIds = projectList
@@ -503,19 +515,26 @@ const App = () => {
         return;
       }
 
-      const allocatedAreas = await fetchAllPages({
-        url: `${ALLOCATED_AREAS_COLLECTION}:list`,
-        method: "get",
-        params: {
-          sort: ["id"],
-          fields: ["id", "idArea", "fullName", "idProject"],
-          filter: JSON.stringify({ idProject: { $in: projectIds } }),
+      const allocatedAreas = await fetchAllPages(
+        {
+          url: `${ALLOCATED_AREAS_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["id"],
+            fields: ["id", "idArea", "fullName", "idProject"],
+            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+          },
         },
-      }, isCurrent)
-        .catch(() => []);
+        isCurrent,
+      ).catch(() => []);
       if (!isCurrent()) return;
-      const areaIds = [...new Set(allocatedAreas.map(area => normalizeId(area.idArea ?? area.id))
-        .filter(id => id != null && Number.isFinite(id)))];
+      const areaIds = [
+        ...new Set(
+          allocatedAreas
+            .map((area) => normalizeId(area.idArea ?? area.id))
+            .filter((id) => id != null && Number.isFinite(id)),
+        ),
+      ];
 
       // 2. Fetch song song
       const [
@@ -527,65 +546,66 @@ const App = () => {
       ] = await Promise.all([
         Promise.resolve(allocatedAreas),
 
-        areaIds.length ? fetchAllPages({
-          url: `${AREA_PERIODS_COLLECTION}:list`,
-          method: "get",
-          params: {
-            sort: ["id"],
-            fields: ["id", "idArea", "startDate", "endDate"],
-            filter: JSON.stringify({ idArea: { $in: areaIds } }),
-          },
-        }, isCurrent)
-          .catch(() => []) : Promise.resolve([]),
+        areaIds.length
+          ? fetchAllPages(
+              {
+                url: `${AREA_PERIODS_COLLECTION}:list`,
+                method: "get",
+                params: {
+                  sort: ["id"],
+                  fields: ["id", "idArea", "startDate", "endDate"],
+                  filter: JSON.stringify({ idArea: { $in: areaIds } }),
+                },
+              },
+              isCurrent,
+            ).catch(() => [])
+          : Promise.resolve([]),
 
-        fetchAllPages({
-          url: `${ALLOCATED_MASTER_DATA_COLLECTION}:list`,
-          method: "get",
-          params: {
-            sort: ["ID", "idProject", "idArea", "masterDataTypeId"],
-            fields: [
-              "ID",
-              "idProject",
-              "idArea",
-              "masterDataProductGroup",
-              "masterDataProductGroupId",
-              "masterDataTypeId",
-            ],
-            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+        fetchAllPages(
+          {
+            url: `${ALLOCATED_MASTER_DATA_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["ID", "idProject", "idArea", "masterDataTypeId"],
+              fields: ["ID", "idProject", "idArea", "masterDataTypeId"],
+              filter: JSON.stringify({ idProject: { $in: projectIds } }),
+            },
           },
-        }, isCurrent)
-          .catch(() => []),
+          isCurrent,
+        ).catch(() => []),
 
-        fetchAllPages({
-          url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-          method: "get",
-          params: {
-            sort: ["id"],
-            fields: [
-              "id",
-              "idProject",
-              "idMasterData",
-              "idArea",
-              "masterDataProductGroup",
-              "masterDataProductGroupId",
-              "masterDataTypeId",
-            ],
-            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+        fetchAllPages(
+          {
+            url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["id"],
+              fields: [
+                "id",
+                "idProject",
+                "idMasterData",
+                "idArea",
+                "masterDataTypeId",
+              ],
+              filter: JSON.stringify({ idProject: { $in: projectIds } }),
+            },
           },
-        }, isCurrent)
-          .catch(() => []),
+          isCurrent,
+        ).catch(() => []),
 
         // Loại master data: { id: "B001-BUILTIN", title: "B001 - BUILT IN", idProject }
-        fetchAllPages({
-          url: `${MASTER_DATA_TYPES_COLLECTION}:list`,
-          method: "get",
-          params: {
-            sort: ["id"],
-            fields: ["id", "title", "idProject"],
-            filter: JSON.stringify({ idProject: { $in: projectIds } }),
+        fetchAllPages(
+          {
+            url: `${MASTER_DATA_TYPES_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["id"],
+              fields: ["id", "title", "idProject"],
+              filter: JSON.stringify({ idProject: { $in: projectIds } }),
+            },
           },
-        }, isCurrent)
-          .catch(() => []),
+          isCurrent,
+        ).catch(() => []),
       ]);
 
       if (!isCurrent()) return;
@@ -771,9 +791,12 @@ const App = () => {
     form.setFieldsValue(initialValues);
 
     let cancelled = false;
-    loadProjects().then(list => {
+    loadProjects().then((list) => {
       if (cancelled || !list) return;
-      const values = { ...form.getFieldsValue(), projectId: list[0] ? Number(list[0].id) : null };
+      const values = {
+        ...form.getFieldsValue(),
+        projectId: list[0] ? Number(list[0].id) : null,
+      };
       form.setFieldsValue(values);
       loadData(values);
     });
@@ -1217,7 +1240,7 @@ const App = () => {
             title="Chênh lệch trung bình"
             icon={
               summaryCards.avgDiffNum !== null &&
-                summaryCards.avgDiffNum < 0 ? (
+              summaryCards.avgDiffNum < 0 ? (
                 <FallOutlined style={{ fontSize: 18 }} />
               ) : (
                 <RiseOutlined style={{ fontSize: 18 }} />
