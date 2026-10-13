@@ -1142,7 +1142,8 @@ const BulkWeightRatioApp = () => {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
                 gap: 12,
               }}
             >
@@ -1171,7 +1172,9 @@ const BulkWeightRatioApp = () => {
                     value={weightRatios[processType.id] ?? 0}
                     addonAfter="%"
                     style={{ width: "100%", marginTop: "auto" }}
-                    onChange={(value) => updateWeightRatio(processType.id, value)}
+                    onChange={(value) =>
+                      updateWeightRatio(processType.id, value)
+                    }
                   />
                 </Flex>
               ))}

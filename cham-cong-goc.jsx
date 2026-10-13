@@ -665,7 +665,7 @@ const App = () => {
     } catch (error) {
       console.error("Check existing working hours error:", error);
 
-      throw new Error("Không thể kiểm tra dữ liệu chấm công hiện có.");
+      throw new Error("Không thể kiểm tra dữ liệu điểm danh hiện có.");
     }
   };
 
@@ -749,7 +749,7 @@ const App = () => {
 
   const submitWorkingHours = async (rows, workingDate, displayDate) => {
     if (!Array.isArray(rows) || rows.length === 0) {
-      message.warning("Không có nhân viên cần tạo chấm công.");
+      message.warning("Không có nhân viên cần tạo điểm danh.");
 
       return;
     }
@@ -771,7 +771,7 @@ const App = () => {
             : "Ngày thường";
 
       message.success(
-        `Đã tạo chấm công cho ${rows.length} nhân viên ngày ${displayDate} - ${dayTypeLabel} - hệ số ×${salaryCoefficient}.`,
+        `Đã tạo điểm danh cho ${rows.length} nhân viên ngày ${displayDate} - ${dayTypeLabel} - hệ số ×${salaryCoefficient}.`,
       );
 
       resetFormData();
@@ -782,7 +782,7 @@ const App = () => {
     } catch (error) {
       console.error("Create working hours error:", error);
 
-      message.error(error?.message || "Tạo chấm công thất bại.");
+      message.error(error?.message || "Tạo điểm danh thất bại.");
     } finally {
       setLoading(false);
     }
@@ -969,7 +969,7 @@ const App = () => {
 
       if (rowsToCreate.length === 0) {
         message.warning(
-          `Các nhân viên được chọn đã chấm công ngày ${displayDate}.`,
+          `Các nhân viên được chọn đã điểm danh ngày ${displayDate}.`,
         );
 
         return;
@@ -995,14 +995,14 @@ const App = () => {
         }
 
         Modal.confirm({
-          title: "Nhân viên đã chấm công",
+          title: "Nhân viên đã điểm danh",
 
           content: (
             <div>
               <Typography.Paragraph>
                 Nhân viên{" "}
                 <Typography.Text strong>{employeeNames}</Typography.Text> đã
-                chấm công ngày{" "}
+                điểm danh ngày{" "}
                 <Typography.Text strong>{displayDate}</Typography.Text>.
               </Typography.Paragraph>
 
@@ -1042,12 +1042,12 @@ const App = () => {
       // ===================================================
 
       Modal.confirm({
-        title: "Xác nhận lưu chấm công",
+        title: "Xác nhận lưu điểm danh",
 
         content: (
           <div>
             <Typography.Paragraph>
-              Bạn đang tạo chấm công cho{" "}
+              Bạn đang tạo điểm danh cho{" "}
               <Typography.Text strong>{rowsToCreate.length}</Typography.Text>{" "}
               nhân viên ngày{" "}
               <Typography.Text strong>{displayDate}</Typography.Text>.
@@ -1089,7 +1089,7 @@ const App = () => {
     } catch (error) {
       console.error("Submit working hours error:", error);
 
-      message.error(error?.message || "Không thể kiểm tra dữ liệu chấm công.");
+      message.error(error?.message || "Không thể kiểm tra dữ liệu điểm danh.");
     } finally {
       setLoading(false);
     }
@@ -1440,7 +1440,7 @@ const App = () => {
               loading={loading}
               disabled={workingRows.length === 0 || configurationLoading}
             >
-              Lưu chấm công
+              Lưu điểm danh
             </Button>
           </Flex>
         </Form>
