@@ -2,7 +2,7 @@
 SELECT
     d."id",
 
-    d."createdAt" AS "createdAt",
+    d."declarationDate" AS "declarationDate",
 
     m."idProject" AS "idProject",
 

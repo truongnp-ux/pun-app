@@ -1753,7 +1753,7 @@ function TopWorkersTable({
       (a, b) =>
         Number(b.totalOutputValue || 0) - Number(a.totalOutputValue || 0),
     );
-    return sorted;
+    return sorted.map((worker, index) => ({ ...worker, rank: index + 1 }));
   }, [salaries]);
 
   const handleExportExcel = async () => {
@@ -1836,14 +1836,14 @@ function TopWorkersTable({
         key: "rank",
         align: "center",
         width: 80,
-        render: (_, __, index) => {
+        render: (_, record) => {
           const ranks = [
             { emoji: "🥇", bg: "#fffbe6", border: "#ffe58f", text: "#d46b08" }, // Top 1: Vàng
             { emoji: "🥈", bg: "#f5f5f5", border: "#d9d9d9", text: "#595959" }, // Top 2: Bạc
             { emoji: "🥉", bg: "#fff7e6", border: "#ffd591", text: "#d46b08" }, // Top 3: Đồng
           ];
 
-          const currentRank = ranks[index] || null;
+          const currentRank = ranks[record.rank - 1] || null;
 
           return (
             <div
@@ -1867,7 +1867,7 @@ function TopWorkersTable({
               {currentRank ? (
                 <span style={{ fontSize: 13 }}>{currentRank.emoji}</span>
               ) : null}
-              <span>{index + 1}</span>
+              <span>{record.rank}</span>
             </div>
           );
         },
