@@ -504,6 +504,12 @@ const App = () => {
 
   const loadProjects = useCallback(
     async (keyword = "") => {
+      // Không có phân công thì không có options dự án, kể cả khi search.
+      if (currentRoleName === "pundtdp" && (!projectIdsLoaded || !projectIds.length)) {
+        setProjects([]);
+        setProjectLoading(false);
+        return;
+      }
       try {
         setProjectLoading(true);
 
@@ -578,7 +584,7 @@ const App = () => {
         setProjectLoading(false);
       }
     },
-    [projectIds],
+    [projectIds, projectIdsLoaded, currentRoleName],
   );
 
   // Ref lưu trữ timer của debounce dự án

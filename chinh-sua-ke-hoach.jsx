@@ -391,9 +391,7 @@ const EditExecutionPlanComponent = () => {
     useState(false);
   const employeeSelectAllBusyRef = useRef(false);
 
-
   const [searchEmployeeText, setSearchEmployeeText] = useState("");
-
 
   // =======================================================
   // SELECTED
@@ -477,7 +475,6 @@ const EditExecutionPlanComponent = () => {
     resetExecutionSelection();
   };
 
-
   const handleMasterDataKeywordChange = (event) => {
     const keyword = event.target.value;
     setMasterDataSearch((previous) => ({ ...previous, keyword }));
@@ -485,7 +482,8 @@ const EditExecutionPlanComponent = () => {
     masterDataRequestRef.current += 1;
     setMasterDataLoading(false);
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    if (!selectedProjectId || !selectedParentItem || !currentParentMasterDataId) return;
+    if (!selectedProjectId || !selectedParentItem || !currentParentMasterDataId)
+      return;
     searchDebounceRef.current = setTimeout(() => {
       handleMasterDataSearch(keyword);
     }, 500);
@@ -1026,7 +1024,6 @@ const EditExecutionPlanComponent = () => {
 
       if (!isCurrent()) return;
       setMasterDataItems(allMasterData);
-
     } catch (error) {
       if (!isCurrent()) return;
       console.error("[Execution Plans] Load master data error:", error);
@@ -1720,7 +1717,11 @@ const EditExecutionPlanComponent = () => {
       const participants = await loadParticipants();
 
       setParticipantEmployees(participants);
-      setEligibleEmployeeIds(uniqueIds(participants.map((record) => getRelationId(record.idEmployee))));
+      setEligibleEmployeeIds(
+        uniqueIds(
+          participants.map((record) => getRelationId(record.idEmployee)),
+        ),
+      );
       setSearchEmployeeText("");
       setEmployeePage(1);
       setEmployeePageRows([]);
@@ -1766,7 +1767,11 @@ const EditExecutionPlanComponent = () => {
       const participants = await loadParticipants();
 
       setParticipantEmployees(participants);
-      setEligibleEmployeeIds(uniqueIds(participants.map((record) => getRelationId(record.idEmployee))));
+      setEligibleEmployeeIds(
+        uniqueIds(
+          participants.map((record) => getRelationId(record.idEmployee)),
+        ),
+      );
       setSearchEmployeeText("");
       setEmployeePage(1);
       setEmployeePageRows([]);
@@ -1794,7 +1799,6 @@ const EditExecutionPlanComponent = () => {
   // =======================================================
   const handleApplyEmployee = () => {
     const employeeIds = uniqueIds(employeeModalSelectedIds).slice();
-
 
     const targetItemIds = uniqueIds(employeeModalTargetItemIds);
 
@@ -1984,10 +1988,7 @@ const EditExecutionPlanComponent = () => {
     const isCurrent = () => requestId === employeePageRequestRef.current;
     setEmployeePageRows([]);
     setEmployeeTotal(0);
-    if (
-      !employeeModalOpen ||
-      !eligibleEmployeeIds.length
-    ) {
+    if (!employeeModalOpen || !eligibleEmployeeIds.length) {
       setEmployeeLoading(false);
       return;
     }
@@ -2056,8 +2057,6 @@ const EditExecutionPlanComponent = () => {
     setSearchEmployeeText(event.target.value);
     setEmployeePage(1);
   };
-
-
 
   const findEmployeeById = (employeeId) => {
     return (
@@ -2875,7 +2874,10 @@ const EditExecutionPlanComponent = () => {
                 prefix={<SearchOutlined />}
                 value={masterDataSearch.keyword}
                 onChange={handleMasterDataKeywordChange}
-                onPressEnter={(event) => { event.preventDefault(); handleMasterDataSearch(); }}
+                onPressEnter={(event) => {
+                  event.preventDefault();
+                  handleMasterDataSearch();
+                }}
                 style={{ width: 350 }}
               />
 
@@ -2943,113 +2945,120 @@ const EditExecutionPlanComponent = () => {
       {/* ================================================= */}
       {/* EMPLOYEE MODAL */}
       {/* ================================================= */}
-        <Modal
-          open={employeeModalOpen}
-          title={employeeModalMode === "ALL" ? `Phân công nhân viên cho ${employeeModalTargetItemIds.length} hạng mục` : "Phân công nhân viên"}
-          width={850}
-          centered
-          okText="Xác nhận"
-          cancelText="Hủy"
-          onCancel={() => setEmployeeModalOpen(false)}
-          okButtonProps={{ disabled: employeeSelectAllLoading }}
-          onOk={handleApplyEmployee}
+      <Modal
+        open={employeeModalOpen}
+        title={
+          employeeModalMode === "ALL"
+            ? `Phân công nhân viên cho ${employeeModalTargetItemIds.length} hạng mục`
+            : "Phân công nhân viên"
+        }
+        width={850}
+        centered
+        okText="Xác nhận"
+        cancelText="Hủy"
+        onCancel={() => setEmployeeModalOpen(false)}
+        okButtonProps={{ disabled: employeeSelectAllLoading }}
+        onOk={handleApplyEmployee}
+      >
+        <Typography.Text
+          type="secondary"
+          style={{
+            display: "block",
+            marginBottom: 12,
+          }}
         >
-          <Typography.Text
-            type="secondary"
-            style={{
-              display: "block",
-              marginBottom: 12,
-            }}
-          >
-            Chọn nhân viên cho mỗi công đoạn.
-          </Typography.Text>
+          Chọn nhân viên cho mỗi công đoạn.
+        </Typography.Text>
 
-          <Flex
-            gap={12}
+        <Flex
+          gap={12}
+          style={{
+            marginBottom: 16,
+          }}
+          align="center"
+          justify="space-between"
+          wrap="wrap"
+        >
+          <Input
+            placeholder="Tìm theo mã hoặc tên nhân viên..."
+            value={searchEmployeeText}
+            onChange={handleEmployeeSearch}
+            disabled={employeeSelectAllLoading}
+            allowClear
+            prefix={<SearchOutlined />}
             style={{
-              marginBottom: 16,
-            }}
-            align="center"
-            justify="space-between"
-            wrap="wrap"
-          >
-            <Input
-              placeholder="Tìm theo mã hoặc tên nhân viên..."
-              value={searchEmployeeText}
-              onChange={handleEmployeeSearch}
-              disabled={employeeSelectAllLoading}
-              allowClear
-              prefix={<SearchOutlined />}
-              style={{
-                width: 320,
-              }}
-            />
-            <Flex align="center" gap={8} wrap="wrap">
-              <Typography.Text strong>
-                Đã chọn: {employeeModalSelectedIds.length} nhân viên
-              </Typography.Text>
-              <Button
-                icon={
-                  allEmployeesSelected(employeeModalSelectedIds) ? (
-                    <CloseOutlined />
-                  ) : (
-                    <CheckOutlined />
-                  )
-                }
-                danger={allEmployeesSelected(employeeModalSelectedIds)}
-                loading={employeeSelectAllLoading}
-                disabled={
-                  employeeLoading ||
-                  employeeSelectAllLoading ||
-                  employeeTotal === 0
-                }
-                onClick={handleSelectAllEmployees}
-                title="Chọn hoặc bỏ chọn tất cả nhân viên khớp bộ lọc trên mọi trang"
-              >
-                {allEmployeesSelected(employeeModalSelectedIds)
-                  ? "Bỏ chọn tất cả"
-                  : "Chọn tất cả"}
-              </Button>
-              <Button
-                icon={<ReloadOutlined />}
-                disabled={employeeSelectAllLoading}
-                onClick={() => handleEmployeeSearch({ target: { value: "" } })}
-              >
-                Đặt lại
-              </Button>
-            </Flex>
-          </Flex>
-
-          <Table
-            rowKey="id"
-            bordered
-            size="middle"
-            rowSelection={{
-              selectedRowKeys: employeeModalSelectedIds,
-              preserveSelectedRowKeys: true,
-              onChange: (keys) => {
-                if (employeeSelectAllBusyRef.current) return;
-                const ids = uniqueIds(keys);
-                setEmployeeModalSelectedIds(ids);
-              },
-              getCheckboxProps: () => ({ disabled: employeeSelectAllLoading }),
-            }}
-            columns={employeeModalColumns}
-            dataSource={employeePageRows.map((employee) => ({ ...employee, teamLeader: participantEmployees.find((record) => isSameId(record.idEmployee, employee.id))?.teamLeader }))}
-            loading={employeeLoading}
-            pagination={{
-              disabled: employeeSelectAllLoading,
-              current: employeePage,
-              pageSize: EMPLOYEE_PAGE_SIZE,
-              total: employeeTotal,
-              onChange: (page) => setEmployeePage(page),
-              showTotal: (total) => `Tổng ${total} nhân viên`,
-              showSizeChanger: false,
+              width: 320,
             }}
           />
-        </Modal>
+          <Flex align="center" gap={8} wrap="wrap">
+            <Typography.Text strong>
+              Đã chọn: {employeeModalSelectedIds.length} nhân viên
+            </Typography.Text>
+            <Button
+              icon={
+                allEmployeesSelected(employeeModalSelectedIds) ? (
+                  <CloseOutlined />
+                ) : (
+                  <CheckOutlined />
+                )
+              }
+              danger={allEmployeesSelected(employeeModalSelectedIds)}
+              loading={employeeSelectAllLoading}
+              disabled={
+                employeeLoading ||
+                employeeSelectAllLoading ||
+                employeeTotal === 0
+              }
+              onClick={handleSelectAllEmployees}
+              title="Chọn hoặc bỏ chọn tất cả nhân viên khớp bộ lọc trên mọi trang"
+            >
+              {allEmployeesSelected(employeeModalSelectedIds)
+                ? "Bỏ chọn tất cả"
+                : "Chọn tất cả"}
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              disabled={employeeSelectAllLoading}
+              onClick={() => handleEmployeeSearch({ target: { value: "" } })}
+            >
+              Đặt lại
+            </Button>
+          </Flex>
+        </Flex>
 
-
+        <Table
+          rowKey="id"
+          bordered
+          size="middle"
+          rowSelection={{
+            selectedRowKeys: employeeModalSelectedIds,
+            preserveSelectedRowKeys: true,
+            onChange: (keys) => {
+              if (employeeSelectAllBusyRef.current) return;
+              const ids = uniqueIds(keys);
+              setEmployeeModalSelectedIds(ids);
+            },
+            getCheckboxProps: () => ({ disabled: employeeSelectAllLoading }),
+          }}
+          columns={employeeModalColumns}
+          dataSource={employeePageRows.map((employee) => ({
+            ...employee,
+            teamLeader: participantEmployees.find((record) =>
+              isSameId(record.idEmployee, employee.id),
+            )?.teamLeader,
+          }))}
+          loading={employeeLoading}
+          pagination={{
+            disabled: employeeSelectAllLoading,
+            current: employeePage,
+            pageSize: EMPLOYEE_PAGE_SIZE,
+            total: employeeTotal,
+            onChange: (page) => setEmployeePage(page),
+            showTotal: (total) => `Tổng ${total} nhân viên`,
+            showSizeChanger: false,
+          }}
+        />
+      </Modal>
     </Spin>
   );
 };
