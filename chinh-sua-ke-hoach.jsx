@@ -505,6 +505,12 @@ const EditExecutionPlanComponent = () => {
   // =======================================================
   const loadProjects = useCallback(
     async (keyword = "") => {
+      // Không có phân công thì không có options dự án, kể cả khi search.
+      if (currentRoleName === "pundtdp" && (!projectIdsLoaded || !projectIds.length)) {
+        setProjects([]);
+        setProjectLoading(false);
+        return;
+      }
       try {
         setProjectLoading(true);
 
@@ -551,7 +557,7 @@ const EditExecutionPlanComponent = () => {
         setProjectLoading(false);
       }
     },
-    [projectIds],
+    [projectIds, projectIdsLoaded, currentRoleName],
   );
 
   const projectSearchTimerRef = useRef(null);
@@ -570,6 +576,9 @@ const EditExecutionPlanComponent = () => {
   );
 
   const projectOptions = useMemo(() => {
+    if (currentRoleName === "pundtdp" && (!projectIdsLoaded || !projectIds.length)) {
+      return [];
+    }
     if (existingPlan?.project) {
       return [
         {
@@ -586,7 +595,7 @@ const EditExecutionPlanComponent = () => {
       value: project.id,
       label: getProjectName(project),
     }));
-  }, [projects, existingPlan]);
+  }, [projects, existingPlan, currentRoleName, projectIdsLoaded, projectIds]);
 
   // =======================================================
   // CURRENT PARENT MASTER DATA ID
