@@ -76,7 +76,7 @@ const PAYROLL_PERIOD_COLLECTION = "PUN_Payroll_Periods";
 
 const DECLARATION_TYPE = "BOQ";
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 2000;
 
 // =========================================================
 // SKILL LEVEL
@@ -359,6 +359,15 @@ const App = () => {
 
   const loadProjects = useCallback(
     async (keyword = "") => {
+      // Không có phân công thì không có options dự án, kể cả khi search.
+      if (
+        currentRoleName === "pundtdp" &&
+        (!projectIdsLoaded || !projectIds.length)
+      ) {
+        setProjects([]);
+        setProjectLoading(false);
+        return;
+      }
       try {
         setProjectLoading(true);
 

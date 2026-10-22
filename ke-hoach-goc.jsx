@@ -87,7 +87,7 @@ const DECLARATION_STRUCTURE_COLLECTION = "PUN_Declaration_Structure";
 // CONSTANTS
 // =========================================================
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 2000;
 
 const EMPLOYEE_COLLECTION = "PUN_Employees";
 
@@ -372,7 +372,6 @@ const App = () => {
     useState(false);
   const employeeSelectAllBusyRef = useRef(false);
 
-
   const [searchEmployeeText, setSearchEmployeeText] = useState("");
 
   // =======================================================
@@ -497,7 +496,6 @@ const App = () => {
     resetExecutionSelection();
   };
 
-
   // =======================================================
   // LOAD PROJECT
   // =======================================================
@@ -505,7 +503,10 @@ const App = () => {
   const loadProjects = useCallback(
     async (keyword = "") => {
       // Không có phân công thì không có options dự án, kể cả khi search.
-      if (currentRoleName === "pundtdp" && (!projectIdsLoaded || !projectIds.length)) {
+      if (
+        currentRoleName === "pundtdp" &&
+        (!projectIdsLoaded || !projectIds.length)
+      ) {
         setProjects([]);
         setProjectLoading(false);
         return;
@@ -514,7 +515,6 @@ const App = () => {
         setProjectLoading(true);
 
         const params = {
-
           sort: ["-id"],
 
           fields: ["id", "Project_definition", "Name"],
@@ -884,7 +884,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           fields: ["id", "idProject", "idEmployee", "isTeamLeader"],
 
           appends: [
@@ -1158,7 +1157,8 @@ const App = () => {
     masterDataRequestRef.current += 1;
     setMasterDataLoading(false);
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    if (!selectedProjectId || !selectedParentItem || !currentParentMasterDataId) return;
+    if (!selectedProjectId || !selectedParentItem || !currentParentMasterDataId)
+      return;
     searchDebounceRef.current = setTimeout(() => {
       handleMasterDataSearch(keyword);
     }, 500);
@@ -1486,7 +1486,6 @@ const App = () => {
       method: "get",
 
       params: {
-
         fields: [
           "id",
 
@@ -1498,7 +1497,6 @@ const App = () => {
 
           "idTeamLeader",
         ],
-
 
         filter: JSON.stringify({
           $and: [
@@ -1523,7 +1521,6 @@ const App = () => {
         }),
       },
     });
-
 
     return records.filter((record) => {
       if (record.isTeamLeader === true) {
@@ -1551,7 +1548,11 @@ const App = () => {
 
       const participants = await loadParticipants();
 
-      setEligibleEmployeeIds(uniqueIds(participants.map((record) => getRelationId(record.idEmployee))));
+      setEligibleEmployeeIds(
+        uniqueIds(
+          participants.map((record) => getRelationId(record.idEmployee)),
+        ),
+      );
       setSearchEmployeeText("");
       setEmployeePage(1);
       setEmployeePageRows([]);
@@ -1597,7 +1598,11 @@ const App = () => {
 
       const participants = await loadParticipants();
 
-      setEligibleEmployeeIds(uniqueIds(participants.map((record) => getRelationId(record.idEmployee))));
+      setEligibleEmployeeIds(
+        uniqueIds(
+          participants.map((record) => getRelationId(record.idEmployee)),
+        ),
+      );
       setSearchEmployeeText("");
       setEmployeePage(1);
       setEmployeePageRows([]);
@@ -1840,10 +1845,7 @@ const App = () => {
     const isCurrent = () => requestId === employeePageRequestRef.current;
     setEmployeePageRows([]);
     setEmployeeTotal(0);
-    if (
-      !employeeModalOpen ||
-      !eligibleEmployeeIds.length
-    ) {
+    if (!employeeModalOpen || !eligibleEmployeeIds.length) {
       setEmployeeLoading(false);
       return;
     }
@@ -1913,7 +1915,6 @@ const App = () => {
     setEmployeePage(1);
   };
 
-
   const employeeModalColumns = [
     {
       title: "Mã nhân viên",
@@ -1955,7 +1956,6 @@ const App = () => {
         record?.skillLevel?.name || record?.skillLevel?.title || "-",
     },
   ];
-
 
   const findEmployeeById = (employeeId) => {
     return (
@@ -2270,7 +2270,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           fields: [
             "id",
 
@@ -3293,7 +3292,8 @@ const App = () => {
               selectedRowKeys: employeeModalSelectedIds,
               preserveSelectedRowKeys: true,
               onChange: (keys) => {
-                if (!employeeSelectAllBusyRef.current) setEmployeeModalSelectedIds(uniqueIds(keys));
+                if (!employeeSelectAllBusyRef.current)
+                  setEmployeeModalSelectedIds(uniqueIds(keys));
               },
               getCheckboxProps: () => ({ disabled: employeeSelectAllLoading }),
             }}
@@ -3311,7 +3311,6 @@ const App = () => {
             }}
           />
         </Modal>
-
       </Spin>
     </div>
   );

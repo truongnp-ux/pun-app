@@ -38,7 +38,7 @@ const WORKING_HOURS_COLLECTION = "PUN_Working_Hours";
 
 const EMPLOYEE_COLLECTION = "PUN_Employees";
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 2000;
 
 const {
   SaveOutlined,
@@ -573,6 +573,15 @@ const App = () => {
   // Hàm loadProjects nâng cấp
   const loadProjects = useCallback(
     async (keyword = "") => {
+      // Không có phân công thì không có options dự án, kể cả khi search.
+      if (
+        currentRoleName === "pundtdp" &&
+        (!projectIdsLoaded || !projectIds.length)
+      ) {
+        setProjects([]);
+        setProjectLoading(false);
+        return;
+      }
       try {
         setProjectLoading(true);
 
