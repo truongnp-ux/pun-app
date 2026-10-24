@@ -1036,6 +1036,10 @@ const App = () => {
 
           name: item.itemName || item.title || "-",
 
+          weight: item.weightRatio * 100,
+
+          disabled: Number(item.weightRatio) === 0,
+
           masterData: item,
 
           processType: item.processType,
@@ -1145,7 +1149,7 @@ const App = () => {
   const updateProcessRow = (processId, field, value) => {
     setProcessRows((previous) =>
       previous.map((row) => {
-        if (Number(row.id) !== Number(processId)) {
+        if (row.disabled || Number(row.id) !== Number(processId)) {
           return row;
         }
 
@@ -1165,7 +1169,7 @@ const App = () => {
   const removeEmployeeFromProcess = (processId, employeeId) => {
     setProcessRows((previous) =>
       previous.map((row) => {
-        if (Number(row.id) !== Number(processId)) {
+        if (row.disabled || Number(row.id) !== Number(processId)) {
           return row;
         }
 
@@ -1187,6 +1191,8 @@ const App = () => {
   // =======================================================
 
   const openEmployeeModal = (record) => {
+    if (record.disabled) return;
+
     setEditingProcessId(record.id);
 
     setSelectedEmployeeIds([]);
@@ -1225,6 +1231,8 @@ const App = () => {
   // =======================================================
 
   const openBulkEmployeeModal = () => {
+    if (processRows.every((row) => row.disabled)) return;
+
     setBulkSelectedEmployeeIds([]);
 
     setSearchEmployeeText("");
@@ -1250,6 +1258,8 @@ const App = () => {
 
     setProcessRows((previous) =>
       previous.map((row) => {
+        if (row.disabled) return row;
+
         return {
           ...row,
 
@@ -1270,6 +1280,8 @@ const App = () => {
   // =======================================================
 
   const copyEmployees = (record) => {
+    if (record.disabled) return;
+
     const employeeIds = Array.isArray(record.employeeIds)
       ? record.employeeIds.map((id) => Number(id))
       : [];
@@ -1299,7 +1311,7 @@ const App = () => {
     }
 
     if (record.disabled) {
-      message.warning("Không thể cập nhật công đoạn đã khai báo.");
+      message.warning("Không thể cập nhật công đoạn có tỷ trọng bằng 0.");
 
       return;
     }
@@ -1684,6 +1696,8 @@ const App = () => {
           // ==========================================
 
           for (const row of processRows) {
+            if (row.disabled) continue;
+
             const employeeIds = (row.employeeIds || [])
               .map((id) => Number(id))
               .filter((id) => !Number.isNaN(id));
@@ -2038,7 +2052,9 @@ const App = () => {
       (row) => Number(row.id) === Number(processId),
     );
 
-    if (targetRow && targetRow.declarationId) {
+    if (!targetRow || targetRow.disabled) return;
+
+    if (targetRow.declarationId) {
       setDeletedDeclarations((previous) => [
         ...previous,
         {
@@ -2253,9 +2269,19 @@ const App = () => {
       fixed: "left",
 
       render: (value, record) => (
-        <Typography.Text strong>
+        <Typography.Text strong disabled={record.disabled}>
           {record.processType?.name || value || "-"}
         </Typography.Text>
+      ),
+    },
+
+    {
+      title: "Tỷ trọng",
+      dataIndex: "weight",
+      key: "weight",
+      width: 100,
+      render: (value) => (
+        <Typography.Text>{formatNumber(value) + "%"}</Typography.Text>
       ),
     },
 
@@ -2285,7 +2311,7 @@ const App = () => {
               <Tag
                 color="blue"
                 key={employee.id}
-                closable={true}
+                closable={!record.disabled}
                 closeIcon={
                   <CloseOutlined
                     style={{
@@ -2318,7 +2344,9 @@ const App = () => {
       dataIndex: "note",
       key: "note",
       width: 200,
-      render: (value, record) => (
+      render: (value, record) => record.disabled ? (
+        <Typography.Text type="secondary">{value || "-"}</Typography.Text>
+      ) : (
         <Input
           placeholder="Nhập ghi chú..."
           value={value || ""}
@@ -2339,6 +2367,8 @@ const App = () => {
       fixed: "right",
 
       render: (_, record) => {
+        if (record.disabled) return "";
+
         const isCopied = Number(copiedFromProcessId) === Number(record.id);
 
         return (
@@ -2674,6 +2704,7 @@ const App = () => {
                   type="primary"
                   icon={<UserOutlined />}
                   onClick={openBulkEmployeeModal}
+                  disabled={processRows.every((row) => row.disabled)}
                   style={{
                     margin: "10px 0",
                   }}
