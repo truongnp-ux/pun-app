@@ -1422,13 +1422,14 @@ const App = () => {
           key: item.id,
           id: item.id,
           name: item.itemName || item.title || "-",
+          weight: item.weightRatio * 100,
           masterData: item,
           processType: item.processType,
           employeeIds: [],
           employeeWorks,
           note: existingDeclaration?.note || "",
           existingDeclaration: existingDeclaration || null,
-          disabled: isDeclared,
+          disabled: isDeclared || item.weightRatio === 0,
           status: isDeclared ? existingDeclaration?.status : "UNDIFINED",
         };
       });
@@ -2280,8 +2281,20 @@ const App = () => {
               {record.processType?.name || value || "-"}
             </Typography.Text>
 
-            {record.disabled && <Tag color="success">Đã khai báo</Tag>}
+            {record.disabled && record.weight !== 0 && (
+              <Tag color="success">Đã khai báo</Tag>
+            )}
           </Flex>
+        ),
+      },
+
+      {
+        title: "Tỷ trọng",
+        dataIndex: "weight",
+        key: "weight",
+        width: 100,
+        render: (value) => (
+          <Typography.Text>{formatNumber(value) + "%"}</Typography.Text>
         ),
       },
 

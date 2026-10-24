@@ -300,7 +300,6 @@ const App = () => {
       setProjectLoading(true);
 
       const params = {
-
         sort: ["-id"],
 
         fields: ["id", "Project_definition", "Name"],
@@ -315,7 +314,6 @@ const App = () => {
 
         params,
       });
-
 
       setProjects(data);
 
@@ -340,7 +338,10 @@ const App = () => {
       return [];
     }
 
-    if (masterDataApp && Number(getRelationId(masterDataApp.idProject)) === Number(projectId)) {
+    if (
+      masterDataApp &&
+      Number(getRelationId(masterDataApp.idProject)) === Number(projectId)
+    ) {
       const data = [masterDataApp];
       setParentItems(data);
       return data;
@@ -355,7 +356,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           sort: ["-id"],
 
           fields: [
@@ -404,7 +404,6 @@ const App = () => {
         },
       });
 
-
       setParentItems(data);
 
       return data;
@@ -435,7 +434,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           fields: [
             "id",
 
@@ -470,7 +468,6 @@ const App = () => {
         },
       });
 
-
       setChildItems(data);
 
       return data;
@@ -499,7 +496,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           sort: ["-id"],
 
           fields: ["id", "idMasterDataApp", "idArea", "quantity"],
@@ -513,7 +509,6 @@ const App = () => {
           }),
         },
       });
-
 
       setAreaOptions(data);
 
@@ -541,8 +536,6 @@ const App = () => {
     }
 
     try {
-
-
       const normalizedProjectId = Number(projectId);
 
       // ===================================================
@@ -686,7 +679,6 @@ const App = () => {
       message.error("Không thể tải danh sách nhân viên đã chấm công.");
 
       return [];
-
     }
   };
 
@@ -702,7 +694,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           fields: [
             "id",
 
@@ -718,7 +709,6 @@ const App = () => {
           ],
         },
       });
-
 
       setDeclarationStructures(data);
 
@@ -776,7 +766,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           fields: [
             "id",
 
@@ -826,7 +815,6 @@ const App = () => {
         method: "get",
 
         params: {
-
           fields: [
             "id",
 
@@ -1063,7 +1051,9 @@ const App = () => {
         };
       });
 
-      const savedEmployeeIds = [...new Set(rows.flatMap((row) => row.employeeIds))];
+      const savedEmployeeIds = [
+        ...new Set(rows.flatMap((row) => row.employeeIds)),
+      ];
       if (savedEmployeeIds.length) {
         const savedEmployees = await fetchAllPages({
           url: `${EMPLOYEE_COLLECTION}:list`,

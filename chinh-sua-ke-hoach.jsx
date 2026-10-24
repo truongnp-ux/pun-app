@@ -81,7 +81,7 @@ const DECLARATION_STRUCTURE_COLLECTION = "PUN_Declaration_Structure";
 // CONSTANTS
 // =========================================================
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 2000;
 const EMPLOYEE_COLLECTION = "PUN_Employees";
 
 const WORKER_SKILL_LEVEL_ID = 1;
@@ -506,7 +506,10 @@ const EditExecutionPlanComponent = () => {
   const loadProjects = useCallback(
     async (keyword = "") => {
       // Không có phân công thì không có options dự án, kể cả khi search.
-      if (currentRoleName === "pundtdp" && (!projectIdsLoaded || !projectIds.length)) {
+      if (
+        currentRoleName === "pundtdp" &&
+        (!projectIdsLoaded || !projectIds.length)
+      ) {
         setProjects([]);
         setProjectLoading(false);
         return;
@@ -576,7 +579,10 @@ const EditExecutionPlanComponent = () => {
   );
 
   const projectOptions = useMemo(() => {
-    if (currentRoleName === "pundtdp" && (!projectIdsLoaded || !projectIds.length)) {
+    if (
+      currentRoleName === "pundtdp" &&
+      (!projectIdsLoaded || !projectIds.length)
+    ) {
       return [];
     }
     if (existingPlan?.project) {

@@ -376,7 +376,7 @@ const App = () => {
 
         {
           idPosition: {
-            $notIn: [1, 2, 7, 8, 9],
+            $notIn: [1, 2, 7, 8, 9, 12],
           },
         },
       ];
