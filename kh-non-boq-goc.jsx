@@ -193,29 +193,6 @@ const getEmployeeUnitPrice = (employee) => {
 };
 
 // =========================================================
-// GET EMPLOYEE SALARY COEFFICIENT
-// =========================================================
-//
-// Hệ số được lấy từ PUN_Working_Hours
-//
-// NORMAL  = 1
-// WEEKEND = 1.5
-// HOLIDAY = 3
-//
-// Nếu database không có hệ số thì mặc định = 1
-//
-
-const getEmployeeSalaryCoefficient = (employee) => {
-  if (!employee) {
-    return 1;
-  }
-
-  const coefficient = toNumber(employee.salaryCoefficient);
-
-  return coefficient > 0 ? coefficient : 1;
-};
-
-// =========================================================
 // GET DAY TYPE LABEL
 // =========================================================
 
@@ -278,7 +255,7 @@ const createEmptyProcessRow = (key) => ({
 // = Tổng số công / Số nhân viên
 //
 // THÀNH TIỀN / NHÂN VIÊN
-// = Đơn giá × Số công/người × Hệ số
+// = Đơn giá × Số công/người
 //
 // THÀNH TIỀN CÔNG ĐOẠN
 // = Tổng thành tiền của tất cả nhân viên
@@ -308,8 +285,6 @@ const calculateProcessValues = (row, employeeList = []) => {
 
       const unitPrice = getEmployeeUnitPrice(employee);
 
-      const salaryCoefficient = getEmployeeSalaryCoefficient(employee);
-
       // ==========================================
       // THÀNH TIỀN
       // ==========================================
@@ -327,8 +302,6 @@ const calculateProcessValues = (row, employeeList = []) => {
         employee,
 
         unitPrice,
-
-        salaryCoefficient,
 
         dayType: employee.dayType || "NORMAL",
 
@@ -839,8 +812,6 @@ const App = () => {
   // PUN_Employee_MDProjects
   //       ↓
   // Nhân viên thuộc dự án
-  //       ↓
-  // salaryCoefficient
   //
   // Chỉ load:
   // - Nhân viên thuộc dự án
@@ -900,7 +871,6 @@ const App = () => {
 
               "dayType",
 
-              "salaryCoefficient",
             ],
 
             filter: JSON.stringify({
@@ -922,7 +892,6 @@ const App = () => {
       // Mỗi nhân viên lấy:
       // - workingHours
       // - dayType
-      // - salaryCoefficient
       //
 
       const workingHourMap = new Map();
@@ -947,10 +916,6 @@ const App = () => {
 
               dayType: item.dayType || "NORMAL",
 
-              salaryCoefficient:
-                toNumber(item.salaryCoefficient) > 0
-                  ? toNumber(item.salaryCoefficient)
-                  : 1,
             },
           );
         }
@@ -1336,7 +1301,7 @@ const App = () => {
     }
 
     // ===================================================
-    // KIỂM TRA ĐƠN GIÁ + HỆ SỐ
+    // KIỂM TRA ĐƠN GIÁ
     // ===================================================
 
     row.employeeIds.forEach((employeeId) => {
@@ -1356,17 +1321,6 @@ const App = () => {
 
         throw new Error(
           `Công đoạn ${processNumber}: Nhân viên "${employeeName}" chưa có đơn giá hoặc đơn giá không hợp lệ.`,
-        );
-      }
-
-      const salaryCoefficient = getEmployeeSalaryCoefficient(employee);
-
-      if (salaryCoefficient <= 0) {
-        const employeeName =
-          employee.name || employee.fullName || employee.code || employeeId;
-
-        throw new Error(
-          `Công đoạn ${processNumber}: Nhân viên "${employeeName}" có hệ số lương không hợp lệ.`,
         );
       }
     });
@@ -1490,7 +1444,7 @@ const App = () => {
         // Số công thực tế
         actualWorkHours: toNumber(actualWorkHours),
 
-        // Thành tiền đã bao gồm hệ số
+        // Thành tiền = đơn giá × số công
         actualTotalAmount: toNumber(actualTotalAmount),
       },
     });
@@ -1552,7 +1506,7 @@ const App = () => {
     Modal.confirm({
       title: "Xác nhận lưu",
 
-      content: `Hệ thống sẽ tạo ${processRows.length} khai báo Non BOQ và tính số công, thành tiền theo đơn giá và hệ số lương của từng nhân viên.`,
+      content: `Hệ thống sẽ tạo ${processRows.length} khai báo Non BOQ và tính số công, thành tiền theo đơn giá và số công của từng nhân viên.`,
 
       okText: "Xác nhận",
 
@@ -1655,8 +1609,7 @@ const App = () => {
 
               unitPrice: 0,
 
-              // Tổng thành tiền
-              // đã bao gồm hệ số
+              // Tổng thành tiền của các nhân viên
               totalAmount: totalAmount,
 
               workingHours: workingDays,
@@ -1696,12 +1649,6 @@ const App = () => {
               // ==================================
 
               const employeeUnitPrice = calculation.unitPrice;
-
-              // ==================================
-              // HỆ SỐ
-              // ==================================
-
-              const salaryCoefficient = calculation.salaryCoefficient;
 
               // ==================================
               // THÀNH TIỀN
@@ -2098,65 +2045,7 @@ const App = () => {
 
     // },
 
-    // ===================================================
-    // HỆ SỐ
-    // ===================================================
 
-    // {
-
-    //     title:
-    //         'Hệ số',
-
-    //     key:
-    //         'salaryCoefficient',
-
-    //     width:
-    //         130,
-
-    //     align:
-    //         'center',
-
-    //     render: (
-    //         _,
-    //         record
-    //     ) => {
-
-    //         const salaryCoefficient =
-    //             getEmployeeSalaryCoefficient(
-    //                 record
-    //             );
-
-    //         const dayType =
-    //             record.dayType ||
-    //             'NORMAL';
-
-    //         return (
-
-    //             <Tooltip
-    //                 title={
-    //                     getDayTypeLabel(
-    //                         dayType
-    //                     )
-    //                 }
-    //             >
-
-    //                 <Tag
-    //                     color={
-    //                         getDayTypeColor(
-    //                             dayType
-    //                         )
-    //                     }
-    //                 >
-    //                     ×{salaryCoefficient}
-    //                 </Tag>
-
-    //             </Tooltip>
-
-    //         );
-
-    //     },
-
-    // },
   ];
 
   // =======================================================
@@ -2378,7 +2267,6 @@ const App = () => {
     //
     // = SỐ CÔNG / NV
     // × ĐƠN GIÁ
-    // × HỆ SỐ
     // ===================================================
 
     {
@@ -2437,8 +2325,6 @@ const App = () => {
           <Flex wrap="wrap" gap={8}>
             {selectedEmployees.map((employee) => {
               const unitPrice = getEmployeeUnitPrice(employee);
-
-              const salaryCoefficient = getEmployeeSalaryCoefficient(employee);
 
               const dayType = employee.dayType || "NORMAL";
 

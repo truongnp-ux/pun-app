@@ -181,26 +181,6 @@ const getEmployeeUnitPrice = (employee) => {
 };
 
 // =========================================================
-// GET SALARY COEFFICIENT
-// =========================================================
-
-const getSalaryCoefficient = (employeeId, workingHoursList = []) => {
-  const normalizedEmployeeId = Number(employeeId);
-
-  if (!Number.isFinite(normalizedEmployeeId) || normalizedEmployeeId <= 0) {
-    return 1;
-  }
-
-  const attendance = workingHoursList.find(
-    (item) => Number(getRelationId(item.idEmployee)) === normalizedEmployeeId,
-  );
-
-  const coefficient = toNumber(attendance?.salaryCoefficient);
-
-  return coefficient > 0 ? coefficient : 1;
-};
-
-// =========================================================
 // GET ATTENDANCE INFO
 // =========================================================
 
@@ -354,7 +334,7 @@ const App = () => {
   // Công thức:
   //
   // Thành tiền NV =
-  // Đơn giá × Số công/người × Hệ số chấm công
+  // Đơn giá × Số công/người
   //
   // =====================================================
 
@@ -392,16 +372,11 @@ const App = () => {
 
       const attendance = getEmployeeAttendance(employeeId, workingHoursList);
 
-      const salaryCoefficient = getSalaryCoefficient(
-        employeeId,
-        workingHoursList,
-      );
-
       // -------------------------------------
-      // Thành tiền theo hệ số
+      // Thành tiền = đơn giá × số công/người
       // -------------------------------------
 
-      const rawAmount = unitPrice * workDaysPerEmployee * salaryCoefficient;
+      const rawAmount = unitPrice * workDaysPerEmployee;
 
       return {
         employeeId,
@@ -411,8 +386,6 @@ const App = () => {
         unitPrice,
 
         workDays: workDaysPerEmployee,
-
-        salaryCoefficient,
 
         dayType: attendance?.dayType || "NORMAL",
 
@@ -740,7 +713,6 @@ const App = () => {
               "workingDate",
               "workingHours",
               "dayType",
-              "salaryCoefficient",
             ],
 
             filter: JSON.stringify({
@@ -1402,7 +1374,7 @@ const App = () => {
   // =====================================================
   // SYNC DECLARATION WORKERS
   //
-  // Thành tiền worker đã bao gồm hệ số.
+  // Thành tiền worker = đơn giá × số công/người.
   //
   // =====================================================
 
@@ -1455,7 +1427,6 @@ const App = () => {
 
         workDays: item.workDays,
 
-        salaryCoefficient: item.salaryCoefficient,
       });
     });
 
@@ -1726,7 +1697,7 @@ const App = () => {
       title: "Xác nhận cập nhật",
 
       content:
-        "Hệ thống sẽ cập nhật khai báo Non BOQ và đồng bộ lại danh sách nhân viên thực hiện. Thành tiền được tính theo đơn giá × số công × hệ số chấm công.",
+        "Hệ thống sẽ cập nhật khai báo Non BOQ và đồng bộ lại danh sách nhân viên thực hiện. Thành tiền được tính theo đơn giá × số công.",
 
       okText: "Xác nhận",
 
@@ -1920,9 +1891,7 @@ const App = () => {
     selectedEmployees.reduce((total, employee) => {
       const unitPrice = getEmployeeUnitPrice(employee);
 
-      const salaryCoefficient = getSalaryCoefficient(employee.id, workingHours);
-
-      return total + unitPrice * currentWorkDaysPerEmployee * salaryCoefficient;
+      return total + unitPrice * currentWorkDaysPerEmployee;
     }, 0),
   );
 
@@ -2480,11 +2449,6 @@ const App = () => {
           <Form.Item label="Nhân viên thực hiện">
             <Flex wrap="wrap" gap={8} align="center">
               {selectedEmployees.map((employee) => {
-                const coefficient = getSalaryCoefficient(
-                  employee.id,
-                  workingHours,
-                );
-
                 return (
                   <Tag
                     color="blue"
@@ -2502,15 +2466,7 @@ const App = () => {
                       removeEmployee(employee.id);
                     }}
                   >
-                    {employee.name || employee.fullName || employee.code || "-"}{" "}
-                    <Typography.Text
-                      type="secondary"
-                      style={{
-                        fontSize: 11,
-                      }}
-                    >
-                      ×{coefficient}
-                    </Typography.Text>
+                    {employee.name || employee.fullName || employee.code || "-"}
                   </Tag>
                 );
               })}
