@@ -200,8 +200,7 @@ const App = () => {
   // STATE
   // =======================================================
 
-  const [selectedDeclarationDate, setSelectedDeclarationDate] =
-    useState(dayjs());
+  const [selectedDeclarationDate, setSelectedDeclarationDate] = useState(null);
 
   const [projectIdsLoaded, setProjectIdsLoaded] = useState(false);
 
@@ -341,17 +340,7 @@ const App = () => {
     }
   }, [currentRoleName]);
 
-  useEffect(() => {
-    if (dayjs && typeof dayjs === "function") {
-      const defaultDate = dayjs();
 
-      form.setFieldsValue({
-        declarationDate: defaultDate,
-      });
-
-      setSelectedDeclarationDate(defaultDate);
-    }
-  }, []);
 
   // =======================================================
   // LOAD PROJECTS

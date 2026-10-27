@@ -473,18 +473,6 @@ const App = () => {
 
   const [creatingProcess, setCreatingProcess] = useState(false);
 
-  // =======================================================
-  // DEFAULT DATE
-  // =======================================================
-
-  useEffect(() => {
-    if (dayjs && typeof dayjs === "function") {
-      form.setFieldsValue({
-        declarationDate: dayjs(),
-      });
-    }
-  }, []);
-
   useEffect(() => {
     const loadProjectAllowed = async () => {
       try {
