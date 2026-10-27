@@ -598,6 +598,14 @@ const App = () => {
       idProject: {
         $eq: selectedProject,
       },
+      // Chỉ lấy thành viên của đội đang chọn và bản ghi đội trưởng.
+      $or: [
+        { idTeamLeader: { $eq: selectedTeamLeader } },
+        {
+          idEmployee: { $eq: selectedTeamLeader },
+          isTeamLeader: { $eq: true },
+        },
+      ],
     };
 
     const params = {
@@ -848,18 +856,22 @@ const App = () => {
       console.log("Existing Records:", existingRecords);
 
       // =============================================
-      // ALL EMPLOYEES ALREADY IN PROJECT
+      // EMPLOYEES ALREADY IN THE SELECTED TEAM
       //
-      // Bao gồm cả record đội trưởng
+      // Kiểm tra trùng theo idProject + idTeamLeader + idEmployee
       // =============================================
 
-      const projectEmployeeIds = new Set();
+      const teamEmployeeIds = new Set();
 
       existingRecords.forEach((record) => {
+        if (
+          normalizeId(getRelationId(record.idProject)) !== normalizeId(selectedProject) ||
+          normalizeId(getRelationId(record.idTeamLeader)) !== normalizeId(selectedTeamLeader)
+        ) return;
         const employeeId = getRelationId(record.idEmployee);
 
         if (employeeId !== null) {
-          projectEmployeeIds.add(normalizeId(employeeId));
+          teamEmployeeIds.add(normalizeId(employeeId));
         }
       });
 
@@ -868,7 +880,7 @@ const App = () => {
       // =============================================
 
       const duplicateEmployees = selectedEmployees.filter((employeeId) =>
-        projectEmployeeIds.has(normalizeId(employeeId)),
+        teamEmployeeIds.has(normalizeId(employeeId)),
       );
 
       // =============================================
@@ -876,7 +888,7 @@ const App = () => {
       // =============================================
 
       const newEmployees = selectedEmployees.filter(
-        (employeeId) => !projectEmployeeIds.has(normalizeId(employeeId)),
+        (employeeId) => !teamEmployeeIds.has(normalizeId(employeeId)),
       );
 
       // =============================================
@@ -890,7 +902,7 @@ const App = () => {
           );
 
           message.warning(
-            `Nhân viên ${names.join(", ")} đã tồn tại trong dự án.`,
+            `Nhân viên ${names.join(", ")} đã tồn tại trong đội của đội trưởng đã chọn.`,
           );
         }
 
@@ -917,7 +929,7 @@ const App = () => {
                 }}
               >
                 Nhân viên <strong>{names.join(", ")}</strong> đã tồn tại trong
-                dự án.
+                đội của đội trưởng đã chọn.
               </div>
 
               <div>Bạn có muốn tiếp tục thêm các nhân viên khác không?</div>
