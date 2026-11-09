@@ -44,7 +44,7 @@ const NON_BOQ_DECLARATION_COLLECTION = "PUN_Construction_Declaration_Non_BOQ";
 const WORKING_HOURS_COLLECTION = "PUN_Working_Hours";
 const SALARY_RATES_COLLECTION = "PUN_Salary_Rates";
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 1000;
 const SEARCH_DEBOUNCE = 500;
 
 // =========================================================
@@ -263,31 +263,12 @@ const calculateWorkerSalaries = (
     return workerMap.get(empId);
   };
 
-  // 1. Track declaration dates per worker and overall
-  const workerDeclDatesMap = new Map();
-  const allDeclDatesSet = new Set();
-
-  const addDeclDate = (empId, dateVal) => {
-    if (!dateVal) return;
-    const dStr = dayjs(dateVal).format("YYYY-MM-DD");
-    allDeclDatesSet.add(dStr);
-    if (empId) {
-      if (!workerDeclDatesMap.has(empId)) {
-        workerDeclDatesMap.set(empId, new Set());
-      }
-      workerDeclDatesMap.get(empId).add(dStr);
-    }
-  };
-
-  // Process BOQ Declarations
+  // 1. Process BOQ Declarations
   (boqList || []).forEach((decl) => {
-    const declDate = decl.declarationDate;
     const workers = decl.employeeWorkers || [];
     workers.forEach((w) => {
       const entry = getOrCreateWorker(w);
       const empId = entry.id;
-      addDeclDate(empId, declDate);
-
       const amount = Number(
         w.actualTotalAmount || w.totalAmount || w.amount || 0,
       );
@@ -298,13 +279,10 @@ const calculateWorkerSalaries = (
 
   // Process Non-BOQ Declarations
   (nonBoqList || []).forEach((decl) => {
-    const declDate = decl.declarationDate;
     const workers = decl.employeeWorkers || [];
     workers.forEach((w) => {
       const entry = getOrCreateWorker(w);
       const empId = entry.id;
-      addDeclDate(empId, declDate);
-
       const amount = Number(
         w.actualTotalAmount || w.totalAmount || w.amount || 0,
       );
@@ -323,7 +301,7 @@ const calculateWorkerSalaries = (
     });
   });
 
-  // 2. Process PUN_Working_Hours (chỉ lấy các ngày công có workingDate trùng với declarationDate)
+  // 2. Process all PUN_Working_Hours records in the selected period
   (workingHoursList || []).forEach((wh) => {
     const empObj = wh.employee || {};
     const empId =
@@ -332,21 +310,7 @@ const calculateWorkerSalaries = (
       getEmployeeName(wh);
     if (!empId) return;
 
-    const whDateStr = wh.workingDate
-      ? dayjs(wh.workingDate).format("YYYY-MM-DD")
-      : null;
-    if (!whDateStr) return;
-
-    // Check if workingDate matches declarationDate
-    const hasWorkerDecl =
-      workerDeclDatesMap.has(empId) &&
-      workerDeclDatesMap.get(empId).has(whDateStr);
-    const hasAnyDecl = allDeclDatesSet.has(whDateStr);
-
-    if (!hasWorkerDecl && !hasAnyDecl) {
-      // Skip working hours on dates without matching declarationDate
-      return;
-    }
+    if (!wh.workingDate) return;
 
     const wHours = Number(wh.workingHours || 0);
     const coef =
@@ -770,152 +734,153 @@ const App = () => {
         pendingNonBoqRes,
         workingHoursRes,
         salaryRatesRes,
-      ] =
-        await Promise.all([
-          fetchAllPages(
-            {
-              url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-              method: "get",
-              params: {
-                sort: ["declarationDate", "-id"],
-                fields: [
-                  "id",
-                  "declarationDate",
-                  "productionAmount",
-                  "status",
-                  "createdAt",
-                ],
-                appends: [
-                  "employeeWorkers",
-                  "employeeWorkers.employee",
-                  "employeeWorkers.employee.Position",
-                  "employeeWorkers.employee.skillLevel",
-                  "masterDataApp",
-                  "masterDataApp.project",
-                ],
-                filter: JSON.stringify({ $and: boqConditions }),
-              },
+      ] = await Promise.all([
+        fetchAllPages(
+          {
+            url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["declarationDate", "-id"],
+              fields: [
+                "id",
+                "declarationDate",
+                "productionAmount",
+                "status",
+                "createdAt",
+              ],
+              appends: [
+                "employeeWorkers",
+                "employeeWorkers.employee",
+                "employeeWorkers.employee.Position",
+                "employeeWorkers.employee.skillLevel",
+                "masterDataApp",
+                "masterDataApp.project",
+              ],
+              filter: JSON.stringify({ $and: boqConditions }),
             },
-            () => requestId === fetchRequestRef.current,
-          ),
-          fetchAllPages(
-            {
-              url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
-              method: "get",
-              params: {
-                sort: ["declarationDate", "-id"],
-                fields: [
-                  "id",
-                  "idProject",
-                  "idConstructionCode",
-                  "declarationDate",
-                  "status",
-                  "createdAt",
-                  "quantity",
-                  "unit",
-                  "itemName",
-                ],
-                appends: [
-                  "employeeWorkers",
-                  "employeeWorkers.employee",
-                  "employeeWorkers.employee.Position",
-                  "employeeWorkers.employee.skillLevel",
-                  "project",
-                ],
-                filter: JSON.stringify({ $and: nonBoqConditions }),
-              },
+          },
+          () => requestId === fetchRequestRef.current,
+        ),
+        fetchAllPages(
+          {
+            url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["declarationDate", "-id"],
+              fields: [
+                "id",
+                "idProject",
+                "idConstructionCode",
+                "declarationDate",
+                "status",
+                "createdAt",
+                "quantity",
+                "unit",
+                "itemName",
+              ],
+              appends: [
+                "employeeWorkers",
+                "employeeWorkers.employee",
+                "employeeWorkers.employee.Position",
+                "employeeWorkers.employee.skillLevel",
+                "project",
+              ],
+              filter: JSON.stringify({ $and: nonBoqConditions }),
             },
-            () => requestId === fetchRequestRef.current,
-          ),
-          fetchAllPages(
-            {
-              url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
-              method: "get",
-              params: {
-                sort: ["declarationDate", "-id"],
-                fields: ["id", "declarationDate", "status", "createdAt"],
-                appends: [
-                  "employeeWorkers",
-                  "employeeWorkers.employee",
-                  "employeeWorkers.employee.Position",
-                  "employeeWorkers.employee.skillLevel",
-                  "masterDataApp",
-                  "masterDataApp.project",
-                ],
-                filter: JSON.stringify({ $and: pendingBoqConditions }),
-              },
+          },
+          () => requestId === fetchRequestRef.current,
+        ),
+        fetchAllPages(
+          {
+            url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["declarationDate", "-id"],
+              fields: ["id", "declarationDate", "status", "createdAt"],
+              appends: [
+                "employeeWorkers",
+                "employeeWorkers.employee",
+                "employeeWorkers.employee.Position",
+                "employeeWorkers.employee.skillLevel",
+                "masterDataApp",
+                "masterDataApp.project",
+              ],
+              filter: JSON.stringify({ $and: pendingBoqConditions }),
             },
-            () => requestId === fetchRequestRef.current,
-          ),
-          fetchAllPages(
-            {
-              url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
-              method: "get",
-              params: {
-                sort: ["declarationDate", "-id"],
-                fields: ["id", "idProject", "declarationDate", "status", "createdAt"],
-                appends: [
-                  "employeeWorkers",
-                  "employeeWorkers.employee",
-                  "employeeWorkers.employee.Position",
-                  "employeeWorkers.employee.skillLevel",
-                  "project",
-                ],
-                filter: JSON.stringify({ $and: pendingNonBoqConditions }),
-              },
+          },
+          () => requestId === fetchRequestRef.current,
+        ),
+        fetchAllPages(
+          {
+            url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["declarationDate", "-id"],
+              fields: [
+                "id",
+                "idProject",
+                "declarationDate",
+                "status",
+                "createdAt",
+              ],
+              appends: [
+                "employeeWorkers",
+                "employeeWorkers.employee",
+                "employeeWorkers.employee.Position",
+                "employeeWorkers.employee.skillLevel",
+                "project",
+              ],
+              filter: JSON.stringify({ $and: pendingNonBoqConditions }),
             },
-            () => requestId === fetchRequestRef.current,
-          ),
-          fetchAllPages(
-            {
-              url: `${WORKING_HOURS_COLLECTION}:list`,
-              method: "get",
-              params: {
-                sort: ["workingDate", "-id"],
-                fields: [
-                  "id",
-                  "idEmployee",
-                  "workingDate",
-                  "workingHours",
-                  "salaryCoefficient",
-                  "dayType",
-                ],
-                appends: [
-                  "employee",
-                  "employee.Position",
-                  "employee.skillLevel",
-                ],
-                filter: JSON.stringify(
-                  workingHoursConditions.length > 0
-                    ? { $and: workingHoursConditions }
-                    : {},
-                ),
-              },
+          },
+          () => requestId === fetchRequestRef.current,
+        ),
+        fetchAllPages(
+          {
+            url: `${WORKING_HOURS_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["workingDate", "-id"],
+              fields: [
+                "id",
+                "idEmployee",
+                "workingDate",
+                "workingHours",
+                "salaryCoefficient",
+                "dayType",
+              ],
+              appends: ["employee", "employee.Position", "employee.skillLevel"],
+              filter: JSON.stringify(
+                workingHoursConditions.length > 0
+                  ? { $and: workingHoursConditions }
+                  : {},
+              ),
             },
-            () => requestId === fetchRequestRef.current,
-          ),
-          fetchAllPages(
-            {
-              url: `${SALARY_RATES_COLLECTION}:list`,
-              method: "get",
-              params: {
-                sort: ["id"],
-                fields: ["id", "idSkillLevel", "rateType", "rate", "status"],
-                appends: ["skillLevel"],
-                filter: JSON.stringify(
-                  {
-                    $and: [
-                      { rateType: { $eq: "SKILL_LEVEL" } },
-                      { status: { $eq: "ACTIVE" } },
-                    ],
-                  },
-                  () => requestId === fetchRequestRef.current,
-                ),
-              },
+          },
+          () => requestId === fetchRequestRef.current,
+        ),
+        fetchAllPages(
+          {
+            url: `${SALARY_RATES_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["id"],
+              fields: ["id", "idSkillLevel", "rateType", "rate", "status"],
+              appends: ["skillLevel"],
+              filter: JSON.stringify(
+                {
+                  $and: [
+                    { rateType: { $eq: "SKILL_LEVEL" } },
+                    { status: { $eq: "ACTIVE" } },
+                  ],
+                },
+                () => requestId === fetchRequestRef.current,
+              ),
             },
-            () => requestId === fetchRequestRef.current,
-          ),
-        ]);
+          },
+          () => requestId === fetchRequestRef.current,
+        ),
+      ]);
 
       if (requestId !== fetchRequestRef.current) return;
 
@@ -1915,9 +1880,9 @@ function TopWorkersTable({
       ];
 
       const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
-      worksheet["!cols"] = [10, 28, 18, 20, 18, 14, 24, 28, 24, 24, 24, 24, 28].map(
-        (wch) => ({ wch }),
-      );
+      worksheet["!cols"] = [
+        10, 28, 18, 20, 18, 14, 24, 28, 24, 24, 24, 24, 28,
+      ].map((wch) => ({ wch }));
       worksheet["!merges"] = [
         { s: { r: 0, c: 0 }, e: { r: 0, c: 12 } },
         { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } },
