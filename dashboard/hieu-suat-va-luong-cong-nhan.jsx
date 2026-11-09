@@ -60,7 +60,7 @@ const formatCurrency = (value) => {
   const number = Number(value) || 0;
   return `${number.toLocaleString("en-US", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   })}đ`;
 };
 
@@ -1932,30 +1932,29 @@ function TopWorkersTable({
         ),
       },
       {
-        title: "CHỨC VỤ",
+        title: "CHỨC VỤ/TAY NGHỀ",
         key: "position",
         align: "center",
-        width: 110,
+        width: 160,
         render: (_, record) => (
-          <Tag color="blue">{record.position || "CÔNG NHÂN"}</Tag>
-        ),
-      },
-      {
-        title: "TAY NGHỀ",
-        key: "skillLevel",
-        align: "center",
-        width: 100,
-        render: (_, record) => (
-          <Tag color={record.skillLevel === "THỢ" ? "blue" : "default"}>
-            {record.skillLevel || "THỢ"}
-          </Tag>
+          <Flex vertical align="start" justify="start" gap={8}>
+            <span>
+              Chức vụ: <Tag color="blue">{record.position || "CÔNG NHÂN"}</Tag>
+            </span>
+            <span>
+              Tay nghề:{" "}
+              <Tag color={record.skillLevel === "THỢ" ? "blue" : "default"}>
+                {record.skillLevel || "THỢ"}
+              </Tag>
+            </span>
+          </Flex>
         ),
       },
       {
         title: "NGÀY CÔNG",
         key: "workingDays",
         align: "right",
-        width: 110,
+        width: 80,
         render: (_, record) => (
           <Typography.Text strong style={{ fontSize: 13, color: "#1f1f1f" }}>
             {Number(record.workingDays || 0).toFixed(2)}
@@ -1966,7 +1965,7 @@ function TopWorkersTable({
         title: "TRỊ GIÁ LẮP ĐẶT(BOQ)",
         key: "boqSalary",
         align: "right",
-        width: 160,
+        width: 100,
         render: (_, record) => (
           <span style={{ fontSize: 13, color: "#434343" }}>
             {formatCurrency(record.boqSalary)}
@@ -1977,7 +1976,7 @@ function TopWorkersTable({
         title: "TRỊ GIÁ LẮP ĐẶT(NON-BOQ)",
         key: "nonBoqSalary",
         align: "right",
-        width: 180,
+        width: 100,
         render: (_, record) => (
           <span style={{ fontSize: 13, color: "#434343" }}>
             {formatCurrency(record.nonBoqSalary)}
@@ -1988,7 +1987,7 @@ function TopWorkersTable({
         title: "TRỊ GIÁ LẮP ĐẶT",
         key: "totalOutputValue",
         align: "right",
-        width: 160,
+        width: 100,
         render: (_, record) => (
           <Typography.Text strong style={{ color: "#722ed1", fontSize: 13 }}>
             {formatCurrency(record.totalOutputValue)}
@@ -1999,7 +1998,7 @@ function TopWorkersTable({
         title: "LƯƠNG CHUẨN",
         key: "standardSalary",
         align: "right",
-        width: 130,
+        width: 120,
         render: (_, record) => (
           <span style={{ fontSize: 13, color: "#595959" }}>
             {formatCurrency(record.standardSalary)}
@@ -2010,7 +2009,7 @@ function TopWorkersTable({
         title: "GT VƯỢT NS",
         key: "productivityBonus",
         align: "right",
-        width: 140,
+        width: 100,
         render: (_, record) => (
           <Typography.Text strong style={{ color: "#52c41a", fontSize: 13 }}>
             {record.productivityBonus > 0
@@ -2023,7 +2022,7 @@ function TopWorkersTable({
         title: "THU NHẬP SAU THƯỞNG",
         key: "totalIncome",
         align: "right",
-        width: 160,
+        width: 100,
         fixed: "right",
         render: (_, record) => (
           <Typography.Text strong style={{ color: "#52c41a", fontSize: 13 }}>

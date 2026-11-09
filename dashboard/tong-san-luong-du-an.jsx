@@ -105,7 +105,7 @@ const formatCurrency = (value) => {
   const number = Number(value) || 0;
   return `${number.toLocaleString("en-US", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   })}đ`;
 };
 

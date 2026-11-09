@@ -84,7 +84,7 @@ const money = (value) => {
 
   return `${number.toLocaleString("en-US", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   })}đ`;
 };
 const number = (value) => Number(value) || 0;

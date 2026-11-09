@@ -168,13 +168,22 @@ const avgOf = (arr) => {
 const getDefaultPayrollPeriod = (periods) => {
   const today = dayjs().format("YYYY-MM-DD");
   const month = dayjs().format("YYYY-MM");
-  return periods.find((p) =>
-    isValidDate(p.startDate) && isValidDate(p.endDate) &&
-    today >= dayjs(p.startDate).format("YYYY-MM-DD") &&
-    today <= dayjs(p.endDate).format("YYYY-MM-DD")
-  ) || periods.find((p) => isValidDate(p.startDate) &&
-    dayjs(p.startDate).format("YYYY-MM") === month
-  ) || periods[0] || null;
+  return (
+    periods.find(
+      (p) =>
+        isValidDate(p.startDate) &&
+        isValidDate(p.endDate) &&
+        today >= dayjs(p.startDate).format("YYYY-MM-DD") &&
+        today <= dayjs(p.endDate).format("YYYY-MM-DD"),
+    ) ||
+    periods.find(
+      (p) =>
+        isValidDate(p.startDate) &&
+        dayjs(p.startDate).format("YYYY-MM") === month,
+    ) ||
+    periods[0] ||
+    null
+  );
 };
 
 const TAG_COLORS = [
@@ -503,16 +512,23 @@ const App = () => {
         (p) => String(p.id) === String(payrollPeriodId),
       );
       const hasPeriodFilter = payrollPeriodId != null && payrollPeriodId !== "";
-      if (hasPeriodFilter && (!period || !isValidDate(period.startDate) || !isValidDate(period.endDate) ||
-          dayjs(period.startDate).isAfter(dayjs(period.endDate), "day"))) {
+      if (
+        hasPeriodFilter &&
+        (!period ||
+          !isValidDate(period.startDate) ||
+          !isValidDate(period.endDate) ||
+          dayjs(period.startDate).isAfter(dayjs(period.endDate), "day"))
+      ) {
         setRawPlanItems([]);
         if (period) message.error("Kỳ lương chưa có khoảng ngày hợp lệ.");
         return;
       }
-      const dateRange = hasPeriodFilter ? [
-        dayjs(period.startDate).format("YYYY-MM-DD"),
-        dayjs(period.endDate).format("YYYY-MM-DD"),
-      ] : null;
+      const dateRange = hasPeriodFilter
+        ? [
+            dayjs(period.startDate).format("YYYY-MM-DD"),
+            dayjs(period.endDate).format("YYYY-MM-DD"),
+          ]
+        : null;
       const hasProject = projectId != null && projectId !== "";
       if (hasProject && !Number.isFinite(Number(projectId))) {
         setRawPlanItems([]);
@@ -527,7 +543,9 @@ const App = () => {
           params: {
             sort: ["id"],
             fields: ["id", "Project_definition", "Name"],
-            filter: JSON.stringify(hasProject ? { id: { $eq: Number(projectId) } } : {}),
+            filter: JSON.stringify(
+              hasProject ? { id: { $eq: Number(projectId) } } : {},
+            ),
           },
         },
         isCurrent,
@@ -597,7 +615,12 @@ const App = () => {
             params: {
               sort: ["ID", "idProject", "idArea", "masterDataTypeId"],
               fields: ["ID", "idProject", "idArea", "masterDataTypeId"],
-              filter: JSON.stringify({ idProject: { $in: projectIds }, ...(dateRange ? { createdAt: { $dateBetween: dateRange } } : {}) }),
+              filter: JSON.stringify({
+                idProject: { $in: projectIds },
+                ...(dateRange
+                  ? { createdAt: { $dateBetween: dateRange } }
+                  : {}),
+              }),
             },
           },
           isCurrent,
@@ -616,7 +639,12 @@ const App = () => {
                 "idArea",
                 "masterDataTypeId",
               ],
-              filter: JSON.stringify({ idProject: { $in: projectIds }, ...(dateRange ? { declarationDate: { $dateBetween: dateRange } } : {}) }),
+              filter: JSON.stringify({
+                idProject: { $in: projectIds },
+                ...(dateRange
+                  ? { declarationDate: { $dateBetween: dateRange } }
+                  : {}),
+              }),
             },
           },
           isCurrent,
@@ -813,23 +841,30 @@ const App = () => {
     const requestId = ++periodRequestRef.current;
     setPeriodLoading(true);
     try {
-      const list = await fetchFirstPage({
-        url: `${PAYROLL_PERIOD_COLLECTION}:list`,
-        method: "get",
-        params: {
-          sort: ["-startDate", "-id"],
-          fields: ["id", "name", "startDate", "endDate", "status"],
+      const list = await fetchFirstPage(
+        {
+          url: `${PAYROLL_PERIOD_COLLECTION}:list`,
+          method: "get",
+          params: {
+            sort: ["-startDate", "-id"],
+            fields: ["id", "name", "startDate", "endDate", "status"],
+          },
         },
-      }, () => requestId === periodRequestRef.current);
+        () => requestId === periodRequestRef.current,
+      );
       if (requestId !== periodRequestRef.current) return;
       payrollPeriodsRef.current = list;
       setPayrollPeriods(list);
       const selected = getDefaultPayrollPeriod(list);
-      const values = { ...form.getFieldsValue(), payrollPeriodId: selected?.id ?? null };
+      const values = {
+        ...form.getFieldsValue(),
+        payrollPeriodId: selected?.id ?? null,
+      };
       form.setFieldsValue(values);
       loadData(values);
     } catch (error) {
-      if (requestId === periodRequestRef.current) message.error("Không thể tải danh sách kỳ lương.");
+      if (requestId === periodRequestRef.current)
+        message.error("Không thể tải danh sách kỳ lương.");
     } finally {
       if (requestId === periodRequestRef.current) setPeriodLoading(false);
     }
@@ -868,8 +903,10 @@ const App = () => {
     if (Object.prototype.hasOwnProperty.call(changedValues, "evalDate")) {
       setEvalDate(dayjs(allValues.evalDate || dayjs()).startOf("day"));
     }
-    if (Object.prototype.hasOwnProperty.call(changedValues, "projectId") ||
-        Object.prototype.hasOwnProperty.call(changedValues, "payrollPeriodId")) {
+    if (
+      Object.prototype.hasOwnProperty.call(changedValues, "projectId") ||
+      Object.prototype.hasOwnProperty.call(changedValues, "payrollPeriodId")
+    ) {
       loadData(allValues);
     }
   };
@@ -877,7 +914,8 @@ const App = () => {
   const handleReset = () => {
     const resetValues = {
       evalDate: dayjs().startOf("day"),
-      payrollPeriodId: getDefaultPayrollPeriod(payrollPeriodsRef.current)?.id ?? null,
+      payrollPeriodId:
+        getDefaultPayrollPeriod(payrollPeriodsRef.current)?.id ?? null,
       projectId: null,
       statusFilter: null,
     };
@@ -1187,13 +1225,20 @@ const App = () => {
               gap: "16px",
             }}
           >
-            <Form.Item name="payrollPeriodId" label="Kỳ lương" style={{ marginBottom: 0 }}>
+            <Form.Item
+              name="payrollPeriodId"
+              label="Kỳ lương"
+              style={{ marginBottom: 0 }}
+            >
               <Select
                 allowClear
                 placeholder="Tất cả kỳ lương"
                 loading={periodLoading}
                 style={{ width: "100%" }}
-                options={payrollPeriods.map((p) => ({ value: p.id, label: p.name }))}
+                options={payrollPeriods.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                }))}
               />
             </Form.Item>
 
