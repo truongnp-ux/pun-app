@@ -4,6 +4,7 @@ const {
   Form,
   DatePicker,
   Table,
+  Tag,
   Button,
   Typography,
   message,
@@ -11,6 +12,7 @@ const {
   Spin,
   Flex,
   Input,
+  Select,
   InputNumber,
   Checkbox,
   Tooltip,
@@ -114,6 +116,11 @@ const App = () => {
   // =======================================================
 
   const [employeeSearchKeyword, setEmployeeSearchKeyword] = useState("");
+
+  const [employeePositionFilter, setEmployeePositionFilter] =
+    useState(undefined);
+
+  const [employeeSkillFilter, setEmployeeSkillFilter] = useState(undefined);
 
   // =======================================================
   // WORKING HOUR ROWS
@@ -460,18 +467,82 @@ const App = () => {
       .trim()
       .toLowerCase();
 
-    if (!keyword) {
-      return employees;
-    }
+    const selectedIds = new Set(
+      workingRows.map((row) => Number(row.idEmployee)),
+    );
 
-    return employees.filter((employee) => {
+    const availableEmployees = employees.filter(
+      (employee) => !selectedIds.has(Number(employee.id)),
+    );
+
+    return availableEmployees.filter((employee) => {
       const code = String(employee?.code || "").toLowerCase();
 
       const name = String(employee?.name || "").toLowerCase();
 
-      return code.includes(keyword) || name.includes(keyword);
+      const positionId = Number(
+        getRelationId(employee?.idPosition) ??
+          getRelationId(employee?.Position),
+      );
+
+      const skillId = Number(getRelationId(employee?.skillLevel));
+
+      const matchesKeyword =
+        !keyword || code.includes(keyword) || name.includes(keyword);
+
+      const matchesPosition =
+        employeePositionFilter === undefined ||
+        positionId === Number(employeePositionFilter);
+
+      const matchesSkill =
+        employeeSkillFilter === undefined ||
+        skillId === Number(employeeSkillFilter);
+
+      return matchesKeyword && matchesPosition && matchesSkill;
     });
-  }, [employees, employeeSearchKeyword]);
+  }, [
+    employees,
+    employeeSearchKeyword,
+    workingRows,
+    employeePositionFilter,
+    employeeSkillFilter,
+  ]);
+
+  const employeePositionOptions = useMemo(() => {
+    const options = new Map();
+
+    employees.forEach((employee) => {
+      const position = employee?.Position || employee?.position;
+      const id = getRelationId(employee?.idPosition) ?? getRelationId(position);
+      const label = position?.name;
+
+      if (id !== null && id !== undefined && label) {
+        options.set(Number(id), label);
+      }
+    });
+
+    return [...options.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }, [employees]);
+
+  const employeeSkillOptions = useMemo(() => {
+    const options = new Map();
+
+    employees.forEach((employee) => {
+      const skill = employee?.skillLevel;
+      const id = getRelationId(skill);
+      const label = skill?.name || skill?.title;
+
+      if (id !== null && id !== undefined && label) {
+        options.set(Number(id), label);
+      }
+    });
+
+    return [...options.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }, [employees]);
 
   // =======================================================
   // GET EMPLOYEE
@@ -498,9 +569,13 @@ const App = () => {
   // =======================================================
 
   const openEmployeeModal = () => {
-    setSelectedEmployeeIds(workingRowEmployeeIds);
+    setSelectedEmployeeIds([]);
 
     setEmployeeSearchKeyword("");
+
+    setEmployeePositionFilter(undefined);
+
+    setEmployeeSkillFilter(undefined);
 
     setEmployeeModalOpen(true);
   };
@@ -510,23 +585,20 @@ const App = () => {
   // =======================================================
 
   const saveEmployeeSelection = () => {
-    const normalizedIds = selectedEmployeeIds.map((id) => Number(id));
+    const normalizedIds = selectedEmployeeIds
+      .map((id) => Number(id))
+      .filter((id) => !workingRowEmployeeIds.includes(id));
 
-    const newRows = normalizedIds.map((employeeId) => {
-      const existingRow = workingRows.find(
-        (row) => Number(row.idEmployee) === Number(employeeId),
-      );
-
-      return {
+    const newRows = [
+      ...workingRows,
+      ...normalizedIds.map((employeeId) => ({
         key: employeeId,
 
         idEmployee: employeeId,
 
-        workingHours: existingRow
-          ? existingRow.workingHours
-          : DEFAULT_WORKING_HOURS,
-      };
-    });
+        workingHours: DEFAULT_WORKING_HOURS,
+      })),
+    ];
 
     setWorkingRows(newRows);
 
@@ -563,6 +635,15 @@ const App = () => {
     setWorkingRows((previous) =>
       previous.filter((row) => Number(row.idEmployee) !== Number(employeeId)),
     );
+  };
+
+  // =======================================================
+  // RESET SELECTED EMPLOYEES
+  // =======================================================
+
+  const resetSelectedEmployees = () => {
+    setWorkingRows([]);
+    setSelectedEmployeeIds([]);
   };
 
   // =======================================================
@@ -1366,6 +1447,13 @@ const App = () => {
 
             <Flex gap={8} wrap="wrap">
               <Button
+                disabled={workingRows.length === 0}
+                onClick={resetSelectedEmployees}
+              >
+                Đặt lại
+              </Button>
+
+              <Button
                 icon={<ReloadOutlined />}
                 disabled={workingRows.length === 0}
                 onClick={setAllDefaultHours}
@@ -1393,7 +1481,12 @@ const App = () => {
             size="middle"
             columns={workingColumns}
             dataSource={workingRows}
-            pagination={false}
+            pagination={{
+              defaultPageSize: 10,
+              showSizeChanger: true,
+              pageSizeOptions: ["10", "20", "50", "100"],
+              showTotal: (total) => `Tổng ${total} nhân viên`,
+            }}
             scroll={{
               x: 400,
             }}
@@ -1457,44 +1550,71 @@ const App = () => {
           okText="Xác nhận"
           cancelText="Hủy"
           onCancel={() => {
-            setSelectedEmployeeIds(workingRowEmployeeIds);
+            setSelectedEmployeeIds([]);
 
             setEmployeeSearchKeyword("");
+
+            setEmployeePositionFilter(undefined);
+
+            setEmployeeSkillFilter(undefined);
 
             setEmployeeModalOpen(false);
           }}
           onOk={saveEmployeeSelection}
         >
-          <Typography.Text
-            type="secondary"
-            style={{
-              display: "block",
-
-              marginBottom: 12,
-            }}
-          >
-            Có thể chọn nhiều nhân viên. Nhân viên đã được chọn sẽ giữ nguyên số
-            giờ công hiện tại.
-          </Typography.Text>
-
           {/* ============================================= */}
           {/* SEARCH EMPLOYEE */}
           {/* ============================================= */}
-
-          <Input
-            allowClear
-            prefix={<UserOutlined />}
-            placeholder="Tìm theo Mã nhân viên hoặc Tên nhân viên"
-            value={employeeSearchKeyword}
-            onChange={(event) => {
-              setEmployeeSearchKeyword(event.target.value);
-            }}
-            style={{
-              width: "100%",
-              marginBottom: 16,
-            }}
-          />
-
+          <Typography.Text strong>Tìm kiếm</Typography.Text>
+          <Flex
+            justify="space-between"
+            align="center"
+            wrap="wrap"
+            gap={16}
+            style={{ marginBottom: 16 }}
+          >
+            <Flex
+              gap={8}
+              justify="space-between"
+              align="center"
+              wrap="wrap"
+              style={{ flex: 1 }}
+            >
+              <Input
+                allowClear
+                prefix={<UserOutlined />}
+                placeholder="Tìm theo Mã nhân viên hoặc Tên nhân viên"
+                value={employeeSearchKeyword}
+                onChange={(event) =>
+                  setEmployeeSearchKeyword(event.target.value)
+                }
+                style={{ flex: "1 1 240px" }}
+              />
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chức vụ"
+                value={employeePositionFilter}
+                options={employeePositionOptions}
+                onChange={setEmployeePositionFilter}
+                style={{ flex: "1 1 180px" }}
+              />
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="Tay nghề"
+                value={employeeSkillFilter}
+                options={employeeSkillOptions}
+                onChange={setEmployeeSkillFilter}
+                style={{ flex: "1 1 180px" }}
+              />
+            </Flex>
+            <Tag color="blue" style={{ padding: 4 }}>
+              Đang chọn: {selectedEmployeeIds.length} nhân viên
+            </Tag>
+          </Flex>
           {/* ============================================= */}
           {/* EMPLOYEE TABLE */}
           {/* ============================================= */}
