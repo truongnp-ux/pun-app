@@ -178,6 +178,8 @@ const calculateWorkerSalaries = (
   nonBoqList = [],
   workingHoursList = [],
   salaryRatesList = [],
+  pendingBoqList = [],
+  pendingNonBoqList = [],
 ) => {
   const workerMap = new Map();
   const workingHoursMap = new Map();
@@ -253,6 +255,7 @@ const calculateWorkerSalaries = (
         boqSalary: 0,
         nonBoqSalary: 0,
         totalOutputValue: 0,
+        pendingOutputValue: 0,
         productivityBonus: 0,
         totalIncome: 0,
       });
@@ -307,6 +310,16 @@ const calculateWorkerSalaries = (
       );
       entry.nonBoqSalary += amount;
       entry.totalOutputValue += amount;
+    });
+  });
+
+  // Pending declarations are shown separately and excluded from confirmed output totals.
+  [...(pendingBoqList || []), ...(pendingNonBoqList || [])].forEach((decl) => {
+    (decl.employeeWorkers || []).forEach((w) => {
+      const entry = getOrCreateWorker(w);
+      entry.pendingOutputValue += Number(
+        w.actualTotalAmount || w.totalAmount || w.amount || 0,
+      );
     });
   });
 
@@ -368,6 +381,7 @@ const calculateWorkerSalaries = (
         boqSalary: 0,
         nonBoqSalary: 0,
         totalOutputValue: 0,
+        pendingOutputValue: 0,
         productivityBonus: 0,
         totalIncome: 0,
       });
@@ -730,6 +744,15 @@ const App = () => {
         });
       }
 
+      const pendingBoqConditions = [
+        { status: { $eq: "PENDING" } },
+        ...boqConditions.filter((condition) => !condition.status),
+      ];
+      const pendingNonBoqConditions = [
+        { status: { $eq: "PENDING" } },
+        ...nonBoqConditions.filter((condition) => !condition.status),
+      ];
+
       // Build filter for PUN_Working_Hours
       const workingHoursConditions = [];
       if (startDateStr && endDateStr) {
@@ -740,7 +763,14 @@ const App = () => {
         });
       }
 
-      const [boqRes, nonBoqRes, workingHoursRes, salaryRatesRes] =
+      const [
+        boqRes,
+        nonBoqRes,
+        pendingBoqRes,
+        pendingNonBoqRes,
+        workingHoursRes,
+        salaryRatesRes,
+      ] =
         await Promise.all([
           fetchAllPages(
             {
@@ -793,6 +823,45 @@ const App = () => {
                   "project",
                 ],
                 filter: JSON.stringify({ $and: nonBoqConditions }),
+              },
+            },
+            () => requestId === fetchRequestRef.current,
+          ),
+          fetchAllPages(
+            {
+              url: `${CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+              method: "get",
+              params: {
+                sort: ["declarationDate", "-id"],
+                fields: ["id", "declarationDate", "status", "createdAt"],
+                appends: [
+                  "employeeWorkers",
+                  "employeeWorkers.employee",
+                  "employeeWorkers.employee.Position",
+                  "employeeWorkers.employee.skillLevel",
+                  "masterDataApp",
+                  "masterDataApp.project",
+                ],
+                filter: JSON.stringify({ $and: pendingBoqConditions }),
+              },
+            },
+            () => requestId === fetchRequestRef.current,
+          ),
+          fetchAllPages(
+            {
+              url: `${NON_BOQ_DECLARATION_COLLECTION}:list`,
+              method: "get",
+              params: {
+                sort: ["declarationDate", "-id"],
+                fields: ["id", "idProject", "declarationDate", "status", "createdAt"],
+                appends: [
+                  "employeeWorkers",
+                  "employeeWorkers.employee",
+                  "employeeWorkers.employee.Position",
+                  "employeeWorkers.employee.skillLevel",
+                  "project",
+                ],
+                filter: JSON.stringify({ $and: pendingNonBoqConditions }),
               },
             },
             () => requestId === fetchRequestRef.current,
@@ -862,6 +931,8 @@ const App = () => {
         fetchedNonBoq,
         fetchedWorkingHours,
         fetchedSalaryRates,
+        pendingBoqRes,
+        pendingNonBoqRes,
       );
       setSalaries(workerSalaries);
     } catch (error) {
@@ -1821,6 +1892,7 @@ function TopWorkersTable({
           "TRỊ GIÁ LẮP ĐẶT(BOQ)",
           "TRỊ GIÁ LẮP ĐẶT(NON-BOQ)",
           "TRỊ GIÁ LẮP ĐẶT",
+          "TRỊ GIÁ LĐ CHỜ DUYỆT",
           "LƯƠNG CHUẨN",
           "GT VƯỢT NS",
           "THU NHẬP SAU THƯỞNG",
@@ -1835,6 +1907,7 @@ function TopWorkersTable({
           Number(record.boqSalary || 0),
           Number(record.nonBoqSalary || 0),
           Number(record.totalOutputValue || 0),
+          Number(record.pendingOutputValue || 0),
           Number(record.standardSalary || 0),
           Number(record.productivityBonus || 0),
           Number(record.totalIncome || 0),
@@ -1842,16 +1915,16 @@ function TopWorkersTable({
       ];
 
       const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
-      worksheet["!cols"] = [10, 28, 18, 20, 18, 14, 24, 28, 24, 24, 24, 28].map(
+      worksheet["!cols"] = [10, 28, 18, 20, 18, 14, 24, 28, 24, 24, 24, 24, 28].map(
         (wch) => ({ wch }),
       );
       worksheet["!merges"] = [
-        { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
-        { s: { r: 1, c: 0 }, e: { r: 1, c: 11 } },
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 12 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } },
       ];
-      worksheet["!autofilter"] = { ref: `A4:L${excelRows.length}` };
+      worksheet["!autofilter"] = { ref: `A4:M${excelRows.length}` };
       for (let row = 4; row < excelRows.length; row++) {
-        for (let col = 5; col < 12; col++) {
+        for (let col = 5; col < 13; col++) {
           const cell = worksheet[XLSX.utils.encode_cell({ r: row, c: col })];
           cell.z = col === 5 ? "0.00" : '#,##0.00"đ"';
         }
@@ -1991,6 +2064,17 @@ function TopWorkersTable({
         render: (_, record) => (
           <Typography.Text strong style={{ color: "#722ed1", fontSize: 13 }}>
             {formatCurrency(record.totalOutputValue)}
+          </Typography.Text>
+        ),
+      },
+      {
+        title: "TRỊ GIÁ LĐ CHỜ DUYỆT",
+        key: "pendingOutputValue",
+        align: "right",
+        width: 140,
+        render: (_, record) => (
+          <Typography.Text strong style={{ color: "#fa8c16", fontSize: 13 }}>
+            {formatCurrency(record.pendingOutputValue)}
           </Typography.Text>
         ),
       },
