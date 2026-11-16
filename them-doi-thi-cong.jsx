@@ -865,9 +865,12 @@ const App = () => {
 
       existingRecords.forEach((record) => {
         if (
-          normalizeId(getRelationId(record.idProject)) !== normalizeId(selectedProject) ||
-          normalizeId(getRelationId(record.idTeamLeader)) !== normalizeId(selectedTeamLeader)
-        ) return;
+          normalizeId(getRelationId(record.idProject)) !==
+            normalizeId(selectedProject) ||
+          normalizeId(getRelationId(record.idTeamLeader)) !==
+            normalizeId(selectedTeamLeader)
+        )
+          return;
         const employeeId = getRelationId(record.idEmployee);
 
         if (employeeId !== null) {

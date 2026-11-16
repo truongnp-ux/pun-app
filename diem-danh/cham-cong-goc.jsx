@@ -463,9 +463,11 @@ const App = () => {
   // =======================================================
 
   const filteredEmployees = useMemo(() => {
-    const keyword = String(employeeSearchKeyword || "")
-      .trim()
-      .toLowerCase();
+    // Split input by commas, trim, lowercase, ignore empty parts
+    const keywords = String(employeeSearchKeyword || "")
+      .split(",")
+      .map((k) => k.trim().toLowerCase())
+      .filter((k) => k);
 
     const selectedIds = new Set(
       workingRows.map((row) => Number(row.idEmployee)),
@@ -477,7 +479,6 @@ const App = () => {
 
     return availableEmployees.filter((employee) => {
       const code = String(employee?.code || "").toLowerCase();
-
       const name = String(employee?.name || "").toLowerCase();
 
       const positionId = Number(
@@ -488,7 +489,8 @@ const App = () => {
       const skillId = Number(getRelationId(employee?.skillLevel));
 
       const matchesKeyword =
-        !keyword || code.includes(keyword) || name.includes(keyword);
+        keywords.length === 0 ||
+        keywords.some((k) => code.includes(k) || name.includes(k));
 
       const matchesPosition =
         employeePositionFilter === undefined ||
@@ -1583,7 +1585,7 @@ const App = () => {
               <Input
                 allowClear
                 prefix={<UserOutlined />}
-                placeholder="Tìm theo Mã nhân viên hoặc Tên nhân viên"
+                placeholder="Phân tách bằng dấu phẩy để tìm kiếm nhiều nhân viên"
                 value={employeeSearchKeyword}
                 onChange={(event) =>
                   setEmployeeSearchKeyword(event.target.value)
