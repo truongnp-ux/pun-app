@@ -13,18 +13,11 @@ const {
   Flex,
   Input,
   Select,
-  InputNumber,
-  Checkbox,
+  TimePicker,
   Tooltip,
 } = antd;
 
-const {
-  SaveOutlined,
-  UserOutlined,
-  PlusOutlined,
-  DeleteOutlined,
-  ReloadOutlined,
-} = antdIcons;
+const { SaveOutlined, UserOutlined, ReloadOutlined, SyncOutlined } = antdIcons;
 
 const { useState, useEffect, useMemo } = React;
 
@@ -35,38 +28,15 @@ const { useState, useEffect, useMemo } = React;
 const dayjs = ctxDayjs || window.dayjs;
 
 // =========================================================
-// CONFIG
+// CONFIG & CONSTANTS
 // =========================================================
 
 const EMPLOYEE_COLLECTION = "PUN_Employees";
-
 const WORKING_HOURS_COLLECTION = "PUN_Working_Hours";
 
-const SYSTEM_CONFIG_COLLECTION = "PUN_System_Configurations";
-
-// =========================================================
-// CONSTANT
-// =========================================================
-
-const DEFAULT_WORKING_HOURS = 8;
-
-const MIN_WORKING_HOURS = 0.1;
-
-const MAX_WORKING_HOURS = 24;
-
-const MAX_DISPLAY_EMPLOYEES = 5;
-
-// =========================================================
-// DAY TYPE
-// =========================================================
-
-const DAY_TYPE = {
-  NORMAL: "NORMAL",
-
-  WEEKEND: "WEEKEND",
-
-  HOLIDAY: "HOLIDAY",
-};
+// Biến cấu hình chung
+const DEFAULT_CHECKIN_TIME = "07:30";
+const LUNCH_BREAK_HOURS = 1; // Số giờ nghỉ trưa mặc định
 
 // =========================================================
 // HELPER
@@ -76,18 +46,10 @@ const getRelationId = (value) => {
   if (value === null || value === undefined) {
     return null;
   }
-
   if (typeof value === "object") {
     return value.id;
   }
-
   return value;
-};
-
-const toNumber = (value, defaultValue = 0) => {
-  const number = Number(value);
-
-  return Number.isNaN(number) ? defaultValue : number;
 };
 
 // =========================================================
@@ -95,397 +57,217 @@ const toNumber = (value, defaultValue = 0) => {
 // =========================================================
 
 const App = () => {
-  // =======================================================
-  // FORM
-  // =======================================================
-
   const [form] = Form.useForm();
 
-  // =======================================================
-  // STATE
-  // =======================================================
-
   const [loading, setLoading] = useState(false);
-
-  const [employeeLoading, setEmployeeLoading] = useState(false);
-
   const [employees, setEmployees] = useState([]);
-
-  // =======================================================
-  // EMPLOYEE SEARCH
-  // =======================================================
-
-  const [employeeSearchKeyword, setEmployeeSearchKeyword] = useState("");
-
-  const [employeePositionFilter, setEmployeePositionFilter] =
-    useState(undefined);
-
-  const [employeeSkillFilter, setEmployeeSkillFilter] = useState(undefined);
-
-  // =======================================================
-  // WORKING HOUR ROWS
-  // =======================================================
-
   const [workingRows, setWorkingRows] = useState([]);
 
-  // =======================================================
-  // EMPLOYEE MODAL
-  // =======================================================
+  // Search & Filter
+  const [employeeSearchKeyword, setEmployeeSearchKeyword] = useState("");
+  const [employeePositionFilter, setEmployeePositionFilter] =
+    useState(undefined);
+  const [employeeSkillFilter, setEmployeeSkillFilter] = useState(undefined);
 
-  const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
-
-  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
-
-  // =======================================================
-  // SYSTEM CONFIGURATION
-  // =======================================================
-
-  const [systemConfigurations, setSystemConfigurations] = useState({
-    HOLIDAY: null,
-
-    WEEKEND: null,
-  });
-
-  const [configurationLoading, setConfigurationLoading] = useState(true);
-
-  // =======================================================
-  // GET CONFIG VALUE
-  // =======================================================
-
-  const getConfigurationValue = (code) => {
-    const config = systemConfigurations?.[code];
-
-    if (!config) {
-      return null;
-    }
-
-    const value = Number(config.value);
-
-    if (Number.isNaN(value)) {
-      return null;
-    }
-
-    return value;
-  };
-
-  // =======================================================
-  // LOAD SYSTEM CONFIGURATIONS
-  // =======================================================
-
-  const loadSystemConfigurations = async () => {
-    try {
-      setConfigurationLoading(true);
-
-      const response = await ctx.request({
-        url: `${SYSTEM_CONFIG_COLLECTION}:list`,
-
-        method: "get",
-
-        params: {
-          page: 1,
-
-          pageSize: 100,
-
-          fields: ["id", "code", "title", "value"],
-
-          filter: JSON.stringify({
-            code: {
-              $in: ["HOLIDAY", "WEEKEND"],
-            },
-          }),
-        },
-      });
-
-      const data = response?.data?.data || [];
-
-      const configurationMap = {
-        HOLIDAY: null,
-
-        WEEKEND: null,
-      };
-
-      data.forEach((item) => {
-        const code = String(item?.code || "")
-          .trim()
-          .toUpperCase();
-
-        if (code === "HOLIDAY") {
-          configurationMap.HOLIDAY = item;
-        }
-
-        if (code === "WEEKEND") {
-          configurationMap.WEEKEND = item;
-        }
-      });
-
-      setSystemConfigurations(configurationMap);
-
-      // =================================================
-      // VALIDATE CONFIGURATION
-      // =================================================
-
-      const holidayValue = Number(configurationMap.HOLIDAY?.value);
-
-      const weekendValue = Number(configurationMap.WEEKEND?.value);
-
-      if (!configurationMap.HOLIDAY) {
-        console.warn(
-          "Không tìm thấy cấu hình HOLIDAY trong PUN_System_Configurations.",
-        );
-      } else if (Number.isNaN(holidayValue)) {
-        console.warn("Cấu hình HOLIDAY có value không hợp lệ.");
-      }
-
-      if (!configurationMap.WEEKEND) {
-        console.warn(
-          "Không tìm thấy cấu hình WEEKEND trong PUN_System_Configurations.",
-        );
-      } else if (Number.isNaN(weekendValue)) {
-        console.warn("Cấu hình WEEKEND có value không hợp lệ.");
-      }
-    } catch (error) {
-      console.error("Load system configurations error:", error);
-
-      message.error("Không thể tải cấu hình hệ số lương.");
-    } finally {
-      setConfigurationLoading(false);
-    }
-  };
-
-  // =======================================================
-  // GET SALARY COEFFICIENT
-  // =======================================================
-
-  const getSalaryCoefficient = (dayType) => {
-    if (dayType === DAY_TYPE.HOLIDAY) {
-      return getConfigurationValue("HOLIDAY");
-    }
-
-    if (dayType === DAY_TYPE.WEEKEND) {
-      return getConfigurationValue("WEEKEND");
-    }
-
-    return 1;
-  };
-
-  // =======================================================
-  // DAY TYPE STATE
-  // =======================================================
-
-  const [dayType, setDayType] = useState(DAY_TYPE.NORMAL);
-
-  // =======================================================
-  // CURRENT SALARY COEFFICIENT
-  // =======================================================
-
-  const salaryCoefficient = useMemo(() => {
-    return getSalaryCoefficient(dayType);
-  }, [dayType, systemConfigurations]);
-
-  // =======================================================
-  // HANDLE HOLIDAY CHECKBOX
-  // =======================================================
-
-  const handleHolidayChange = (checked) => {
-    if (checked) {
-      setDayType(DAY_TYPE.HOLIDAY);
-    } else if (dayType === DAY_TYPE.HOLIDAY) {
-      setDayType(DAY_TYPE.NORMAL);
-    }
-  };
-
-  // =======================================================
-  // HANDLE WEEKEND CHECKBOX
-  // =======================================================
-
-  const handleWeekendChange = (checked) => {
-    if (checked) {
-      setDayType(DAY_TYPE.WEEKEND);
-    } else if (dayType === DAY_TYPE.WEEKEND) {
-      setDayType(DAY_TYPE.NORMAL);
-    }
-  };
-
-  // =======================================================
-  // HANDLE WORKING DATE CHANGE (AUTO WEEKEND CHECK)
-  // =======================================================
-
-  const handleWorkingDateChange = (date) => {
-    if (!date) {
-      setDayType(DAY_TYPE.NORMAL);
-
-      return;
-    }
-
-    let dayOfWeek;
-
-    if (typeof date.day === "function") {
-      dayOfWeek = date.day();
-    } else if (typeof date.getDay === "function") {
-      dayOfWeek = date.getDay();
-    } else if (dayjs && typeof dayjs === "function") {
-      dayOfWeek = dayjs(date).day();
-    } else {
-      dayOfWeek = new Date(date).getDay();
-    }
-
-    if (dayOfWeek === 0) {
-      setDayType(DAY_TYPE.WEEKEND);
-    } else {
-      setDayType(DAY_TYPE.NORMAL);
-    }
-  };
-
-  // =======================================================
-  // DEFAULT DATE
-  // =======================================================
-
-  useEffect(() => {
-    if (dayjs && typeof dayjs === "function") {
-      const initialDate = dayjs();
-
-      form.setFieldsValue({
-        workingDate: initialDate,
-      });
-
-      handleWorkingDateChange(initialDate);
-    }
-  }, []);
-
-  // =======================================================
-  // INITIAL CONFIG LOAD
-  // =======================================================
-
-  useEffect(() => {
-    loadSystemConfigurations();
-  }, []);
+  // Sync Checkout Modal
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [syncTime, setSyncTime] = useState(null);
 
   // =======================================================
   // LOAD EMPLOYEES
   // =======================================================
 
-  const loadEmployees = async (keyword = "") => {
+  const loadEmployees = async () => {
     try {
-      setEmployeeLoading(true);
-
-      const baseConditions = [
-        {
-          deletedAt: {
-            $empty: true,
-          },
-        },
-
-        {
-          status: {
-            $eq: "ACTIVE",
-          },
-        },
-
-        {
-          idPosition: {
-            $notIn: [1, 2, 7, 8, 9, 12],
-          },
-        },
-      ];
-
-      // ===================================================
-      // SEARCH CODE / NAME
-      // ===================================================
-
-      if (keyword && keyword.trim() !== "") {
-        baseConditions.push({
-          $or: [
-            {
-              code: {
-                $includes: keyword.trim(),
-              },
-            },
-
-            {
-              name: {
-                $includes: keyword.trim(),
-              },
-            },
-          ],
-        });
-      }
-
-      const filter = {
-        $and: [
-          {
-            $and: baseConditions,
-          },
-        ],
-      };
-
       const response = await ctx.request({
         url: `${EMPLOYEE_COLLECTION}:list`,
-
         method: "get",
-
         params: {
           page: 1,
-
           pageSize: 100000,
-
           sort: ["code", "name"],
-
           fields: ["id", "code", "name", "idPosition", "status", "deletedAt"],
-
           appends: ["Position", "skillLevel"],
-
-          filter: JSON.stringify(filter),
+          filter: JSON.stringify({
+            $and: [
+              {
+                deletedAt: {
+                  $empty: true,
+                },
+              },
+              {
+                status: {
+                  $eq: "ACTIVE",
+                },
+              },
+              {
+                idPosition: {
+                  $notIn: [1, 2, 7, 8, 9, 12],
+                },
+              },
+            ],
+          }),
         },
       });
 
       const data = response?.data?.data || [];
-
       setEmployees(data);
     } catch (error) {
       console.error("Load employees error:", error);
-
       message.error("Không thể tải danh sách nhân viên.");
-    } finally {
-      setEmployeeLoading(false);
     }
   };
-
-  // =======================================================
-  // INITIAL EMPLOYEE LOAD
-  // =======================================================
 
   useEffect(() => {
     loadEmployees();
   }, []);
 
   // =======================================================
-  // FILTER EMPLOYEES
+  // LOAD WORKING HOURS BY DATE
   // =======================================================
 
-  const filteredEmployees = useMemo(() => {
-    // Split input by commas, trim, lowercase, ignore empty parts
-    const keywords = String(employeeSearchKeyword || "")
+  const loadWorkingHoursByDate = async (targetDate) => {
+    if (!targetDate) {
+      setWorkingRows([]);
+      return;
+    }
+
+    const dateStr =
+      typeof targetDate.format === "function"
+        ? targetDate.format("YYYY-MM-DD")
+        : dayjs(targetDate).format("YYYY-MM-DD");
+
+    try {
+      setLoading(true);
+
+      const response = await ctx.request({
+        url: `${WORKING_HOURS_COLLECTION}:list`,
+        method: "get",
+        params: {
+          page: 1,
+          pageSize: 10000,
+          fields: [
+            "id",
+            "idEmployee",
+            "workingDate",
+            "workingHours",
+            "checkInTime",
+            "checkOutTime",
+            "dayType",
+            "salaryCoefficient",
+            "createdAt",
+          ],
+          filter: JSON.stringify({
+            workingDate: {
+              $eq: dateStr,
+            },
+          }),
+          sort: ["id"],
+        },
+      });
+
+      const data = response?.data?.data || [];
+      const rows = data.map((item) => {
+        const defaultTime = dayjs(`${dateStr} ${DEFAULT_CHECKIN_TIME}:00`);
+
+        return {
+          id: item.id,
+          key: item.id,
+          idEmployee: Number(getRelationId(item.idEmployee)),
+          workingDate: item.workingDate,
+          workingHours: item.workingHours,
+          checkInTime: item.checkInTime ? dayjs(item.checkInTime) : defaultTime,
+          checkOutTime: item.checkOutTime ? dayjs(item.checkOutTime) : null,
+          dayType: item.dayType,
+          salaryCoefficient: item.salaryCoefficient,
+          createdAt: item.createdAt,
+        };
+      });
+
+      setWorkingRows(rows);
+    } catch (error) {
+      console.error("Load working hours error:", error);
+      message.error("Không thể tải dữ liệu điểm danh theo ngày.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Set default initial date & load
+  useEffect(() => {
+    if (dayjs && typeof dayjs === "function") {
+      const initialDate = dayjs();
+      form.setFieldsValue({
+        workingDate: initialDate,
+      });
+      loadWorkingHoursByDate(initialDate);
+    }
+  }, []);
+
+  // =======================================================
+  // GET EMPLOYEE BY ID
+  // =======================================================
+
+  const getEmployeeById = (employeeId) => {
+    return employees.find(
+      (employee) => Number(employee.id) === Number(employeeId),
+    );
+  };
+
+  // =======================================================
+  // OPTIONS
+  // =======================================================
+
+  const employeePositionOptions = useMemo(() => {
+    const options = new Map();
+    employees.forEach((employee) => {
+      const position = employee?.Position || employee?.position;
+      const id = getRelationId(employee?.idPosition) ?? getRelationId(position);
+      const label = position?.name;
+      if (id !== null && id !== undefined && label) {
+        options.set(Number(id), label);
+      }
+    });
+    return [...options.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }, [employees]);
+
+  const employeeSkillOptions = useMemo(() => {
+    const options = new Map();
+    employees.forEach((employee) => {
+      const skill = employee?.skillLevel;
+      const id = getRelationId(skill);
+      const label = skill?.name || skill?.title;
+      if (id !== null && id !== undefined && label) {
+        options.set(Number(id), label);
+      }
+    });
+    return [...options.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }, [employees]);
+
+  // =======================================================
+  // FILTERED WORKING ROWS
+  // =======================================================
+
+  const filteredWorkingRows = useMemo(() => {
+    const raw = employeeSearchKeyword ?? "";
+    const keywords = raw
       .split(",")
       .map((k) => k.trim().toLowerCase())
-      .filter((k) => k);
+      .filter(Boolean);
 
-    const selectedIds = new Set(
-      workingRows.map((row) => Number(row.idEmployee)),
-    );
-
-    const availableEmployees = employees.filter(
-      (employee) => !selectedIds.has(Number(employee.id)),
-    );
-
-    return availableEmployees.filter((employee) => {
-      const code = String(employee?.code || "").toLowerCase();
-      const name = String(employee?.name || "").toLowerCase();
+    return workingRows.filter((row) => {
+      const employee = getEmployeeById(row.idEmployee);
+      const code = String(employee?.code ?? "").toLowerCase();
+      const name = String(employee?.name ?? "").toLowerCase();
 
       const positionId = Number(
         getRelationId(employee?.idPosition) ??
           getRelationId(employee?.Position),
       );
-
       const skillId = Number(getRelationId(employee?.skillLevel));
 
       const matchesKeyword =
@@ -503,126 +285,122 @@ const App = () => {
       return matchesKeyword && matchesPosition && matchesSkill;
     });
   }, [
+    workingRows,
     employees,
     employeeSearchKeyword,
-    workingRows,
     employeePositionFilter,
     employeeSkillFilter,
   ]);
 
-  const employeePositionOptions = useMemo(() => {
-    const options = new Map();
-
-    employees.forEach((employee) => {
-      const position = employee?.Position || employee?.position;
-      const id = getRelationId(employee?.idPosition) ?? getRelationId(position);
-      const label = position?.name;
-
-      if (id !== null && id !== undefined && label) {
-        options.set(Number(id), label);
-      }
-    });
-
-    return [...options.entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
-  }, [employees]);
-
-  const employeeSkillOptions = useMemo(() => {
-    const options = new Map();
-
-    employees.forEach((employee) => {
-      const skill = employee?.skillLevel;
-      const id = getRelationId(skill);
-      const label = skill?.name || skill?.title;
-
-      if (id !== null && id !== undefined && label) {
-        options.set(Number(id), label);
-      }
-    });
-
-    return [...options.entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
-  }, [employees]);
-
   // =======================================================
-  // GET EMPLOYEE
+  // SYNC SUGGESTIONS (CALCULATED FROM 07:30)
   // =======================================================
 
-  const getEmployeeById = (employeeId) => {
-    return employees.find(
-      (employee) => Number(employee.id) === Number(employeeId),
-    );
-  };
+  const syncSuggestions = useMemo(() => {
+    const workingDateVal = form.getFieldValue("workingDate");
+    const workingDateStr =
+      workingDateVal && typeof workingDateVal.format === "function"
+        ? workingDateVal.format("YYYY-MM-DD")
+        : dayjs().format("YYYY-MM-DD");
 
-  // =======================================================
-  // SELECTED EMPLOYEE IDS
-  // =======================================================
+    // Mốc bắt đầu mặc định: DEFAULT_CHECKIN_TIME
+    const baseStart = dayjs(`${workingDateStr} ${DEFAULT_CHECKIN_TIME}:00`);
+    if (!baseStart.isValid()) return [];
 
-  const workingRowEmployeeIds = useMemo(
-    () => workingRows.map((row) => Number(row.idEmployee)),
-
-    [workingRows],
-  );
-
-  // =======================================================
-  // OPEN EMPLOYEE MODAL
-  // =======================================================
-
-  const openEmployeeModal = () => {
-    setSelectedEmployeeIds([]);
-
-    setEmployeeSearchKeyword("");
-
-    setEmployeePositionFilter(undefined);
-
-    setEmployeeSkillFilter(undefined);
-
-    setEmployeeModalOpen(true);
-  };
-
-  // =======================================================
-  // SAVE EMPLOYEE SELECTION
-  // =======================================================
-
-  const saveEmployeeSelection = () => {
-    const normalizedIds = selectedEmployeeIds
-      .map((id) => Number(id))
-      .filter((id) => !workingRowEmployeeIds.includes(id));
-
-    const newRows = [
-      ...workingRows,
-      ...normalizedIds.map((employeeId) => ({
-        key: employeeId,
-
-        idEmployee: employeeId,
-
-        workingHours: DEFAULT_WORKING_HOURS,
-      })),
+    // Tìm các mức workingHours xuất hiện trong danh sách lọc (nếu không có thì mặc định 8h)
+    const distinctHours = [
+      ...new Set(
+        filteredWorkingRows
+          .map((r) => Number(r.workingHours))
+          .filter((h) => !Number.isNaN(h) && h > 0),
+      ),
     ];
+    if (distinctHours.length === 0) {
+      distinctHours.push(8);
+    }
 
-    setWorkingRows(newRows);
+    const list = [];
+    const addedTimes = new Set();
 
-    setEmployeeSearchKeyword("");
+    const addSug = (hourOffset, label, tooltip, color) => {
+      const t = baseStart.add(hourOffset, "hour");
+      const timeStr = t.format("HH:mm");
+      if (!addedTimes.has(timeStr)) {
+        addedTimes.add(timeStr);
+        list.push({
+          time: t,
+          timeStr,
+          label,
+          tooltip,
+          color,
+        });
+      }
+    };
 
-    setEmployeeModalOpen(false);
-  };
+    distinctHours
+      .sort((a, b) => a - b)
+      .forEach((h) => {
+        // Gợi ý làm đúng số giờ h (không nghỉ trưa)
+        addSug(
+          h,
+          `${baseStart.add(h, "hour").format("HH:mm")} (${h}h)`,
+          `${DEFAULT_CHECKIN_TIME} + ${h}h làm việc liên tục`,
+          "blue",
+        );
 
-  // =======================================================
-  // UPDATE WORKING ROW
-  // =======================================================
-
-  const updateWorkingRow = (employeeId, field, value) => {
-    setWorkingRows((previous) =>
-      previous.map((row) => {
-        if (Number(row.idEmployee) !== Number(employeeId)) {
-          return row;
+        // Gợi ý làm h + LUNCH_BREAK_HOURS nghỉ trưa (nếu làm từ 5h trở lên)
+        if (h >= 5) {
+          addSug(
+            h + LUNCH_BREAK_HOURS,
+            `${baseStart.add(h + LUNCH_BREAK_HOURS, "hour").format("HH:mm")} (${h}h + ${LUNCH_BREAK_HOURS}h trưa)`,
+            `${DEFAULT_CHECKIN_TIME} + ${h}h làm việc + ${LUNCH_BREAK_HOURS}h nghỉ trưa`,
+            "cyan",
+          );
         }
 
+        // Gợi ý ca dài / tăng ca nghỉ trưa thêm 30p
+        if (h >= 7) {
+          const extendedBreak = LUNCH_BREAK_HOURS + 0.5;
+          addSug(
+            h + extendedBreak,
+            `${baseStart.add(h + extendedBreak, "hour").format("HH:mm")} (${h}h + ${extendedBreak}h trưa)`,
+            `${DEFAULT_CHECKIN_TIME} + ${h}h làm việc + ${extendedBreak}h nghỉ trưa`,
+            "purple",
+          );
+        }
+      });
+
+    // Mốc tăng ca phổ biến từ ca 8h
+    const ot1 = 8 + LUNCH_BREAK_HOURS + 1;
+    const ot2 = 8 + LUNCH_BREAK_HOURS + 1.5;
+    addSug(
+      ot1,
+      `${baseStart.add(ot1, "hour").format("HH:mm")} (+1h tăng ca)`,
+      `${DEFAULT_CHECKIN_TIME} + 8h làm việc + ${LUNCH_BREAK_HOURS}h nghỉ trưa + 1h tăng ca`,
+      "orange",
+    );
+    addSug(
+      ot2,
+      `${baseStart.add(ot2, "hour").format("HH:mm")} (+1.5h tăng ca)`,
+      `${DEFAULT_CHECKIN_TIME} + 8h làm việc + ${LUNCH_BREAK_HOURS}h nghỉ trưa + 1.5h tăng ca`,
+      "volcano",
+    );
+
+    return list;
+  }, [workingRows, form]);
+
+  // =======================================================
+  // UPDATE SINGLE ROW
+  // =======================================================
+
+  const updateWorkingRow = (rowId, field, value) => {
+    setWorkingRows((previous) =>
+      previous.map((row) => {
+        if (row.id !== rowId) {
+          return row;
+        }
         return {
           ...row,
-
           [field]: value,
         };
       }),
@@ -630,715 +408,218 @@ const App = () => {
   };
 
   // =======================================================
-  // REMOVE EMPLOYEE
+  // SYNC CHECKOUT BY CHECKIN (+ 1 HOUR LUNCH BREAK)
   // =======================================================
 
-  const removeEmployee = (employeeId) => {
-    setWorkingRows((previous) =>
-      previous.filter((row) => Number(row.idEmployee) !== Number(employeeId)),
-    );
-  };
-
-  // =======================================================
-  // RESET SELECTED EMPLOYEES
-  // =======================================================
-
-  const resetSelectedEmployees = () => {
-    setWorkingRows([]);
-    setSelectedEmployeeIds([]);
-  };
-
-  // =======================================================
-  // SET ALL DEFAULT HOURS
-  // =======================================================
-
-  const setAllDefaultHours = () => {
-    if (workingRows.length === 0) {
-      message.warning("Chưa có nhân viên để cập nhật giờ công.");
-
+  const handleSyncCheckOutByCheckIn = () => {
+    if (filteredWorkingRows.length === 0) {
+      message.warning("Không có nhân viên nào trong danh sách lọc.");
       return;
     }
+
+    const workingDateVal = form.getFieldValue("workingDate");
+    const workingDateStr =
+      workingDateVal && typeof workingDateVal.format === "function"
+        ? workingDateVal.format("YYYY-MM-DD")
+        : dayjs().format("YYYY-MM-DD");
+
+    const filteredIds = new Set(filteredWorkingRows.map((r) => r.id));
 
     setWorkingRows((previous) =>
-      previous.map((row) => ({
-        ...row,
-
-        workingHours: DEFAULT_WORKING_HOURS,
-      })),
-    );
-
-    message.success(`Đã cập nhật tất cả thành ${DEFAULT_WORKING_HOURS} giờ.`);
-  };
-
-  // =======================================================
-  // CREATE WORKING HOURS
-  // =======================================================
-
-  const createWorkingHours = async (data) => {
-    const response = await ctx.request({
-      url: `${WORKING_HOURS_COLLECTION}:create`,
-
-      method: "post",
-
-      data,
-    });
-
-    return response?.data?.data || response?.data;
-  };
-
-  // =======================================================
-  // CHECK EXISTING WORKING HOURS
-  // =======================================================
-
-  const checkExistingWorkingHours = async (employeeIds, workingDate) => {
-    if (
-      !Array.isArray(employeeIds) ||
-      employeeIds.length === 0 ||
-      !workingDate
-    ) {
-      return [];
-    }
-
-    const normalizedEmployeeIds = employeeIds.map((id) => Number(id));
-
-    try {
-      const response = await ctx.request({
-        url: `${WORKING_HOURS_COLLECTION}:list`,
-
-        method: "get",
-
-        params: {
-          page: 1,
-
-          pageSize: 10000,
-
-          fields: [
-            "id",
-
-            "idEmployee",
-
-            "workingDate",
-
-            "workingHours",
-
-            "dayType",
-
-            "salaryCoefficient",
-          ],
-
-          filter: JSON.stringify({
-            $and: [
-              {
-                idEmployee: {
-                  $in: normalizedEmployeeIds,
-                },
-              },
-
-              {
-                workingDate: {
-                  $eq: workingDate,
-                },
-              },
-            ],
-          }),
-        },
-      });
-
-      return response?.data?.data || [];
-    } catch (error) {
-      console.error("Check existing working hours error:", error);
-
-      throw new Error("Không thể kiểm tra dữ liệu điểm danh hiện có.");
-    }
-  };
-
-  // =======================================================
-  // CREATE WORKING HOURS FOR ROWS
-  // =======================================================
-
-  const createWorkingHoursForRows = async (rows, workingDate) => {
-    for (const row of rows) {
-      await createWorkingHours({
-        idEmployee: Number(row.idEmployee),
-
-        workingDate,
-
-        workingHours: Number(row.workingHours),
-
-        dayType: dayType,
-
-        salaryCoefficient: Number(salaryCoefficient),
-      });
-    }
-  };
-
-  // =======================================================
-  // RESET FORM DATA
-  // =======================================================
-
-  const resetFormData = () => {
-    setWorkingRows([]);
-
-    setSelectedEmployeeIds([]);
-
-    setEmployeeSearchKeyword("");
-
-    if (dayjs && typeof dayjs === "function") {
-      const initialDate = dayjs();
-
-      form.setFieldsValue({
-        workingDate: initialDate,
-      });
-
-      handleWorkingDateChange(initialDate);
-    } else {
-      setDayType(DAY_TYPE.NORMAL);
-    }
-  };
-
-  // =======================================================
-  // VALIDATE DAY TYPE / CONFIG
-  // =======================================================
-
-  const validateDayTypeConfiguration = () => {
-    if (dayType === DAY_TYPE.NORMAL) {
-      return true;
-    }
-
-    const requiredCode = dayType === DAY_TYPE.HOLIDAY ? "HOLIDAY" : "WEEKEND";
-
-    const config = systemConfigurations?.[requiredCode];
-
-    if (!config) {
-      message.error(`Chưa cấu hình hệ số ${requiredCode}.`);
-
-      return false;
-    }
-
-    const coefficient = Number(config.value);
-
-    if (Number.isNaN(coefficient) || coefficient <= 0) {
-      message.error(`Giá trị cấu hình ${requiredCode} không hợp lệ.`);
-
-      return false;
-    }
-
-    return true;
-  };
-
-  // =======================================================
-  // SUBMIT WORKING HOURS
-  // =======================================================
-
-  const submitWorkingHours = async (rows, workingDate, displayDate) => {
-    if (!Array.isArray(rows) || rows.length === 0) {
-      message.warning("Không có nhân viên cần tạo điểm danh.");
-
-      return;
-    }
-
-    try {
-      setLoading(true);
-
-      await createWorkingHoursForRows(
-        rows,
-
-        workingDate,
-      );
-
-      const dayTypeLabel =
-        dayType === DAY_TYPE.HOLIDAY
-          ? "Ngày lễ"
-          : dayType === DAY_TYPE.WEEKEND
-            ? "Ngày cuối tuần"
-            : "Ngày thường";
-
-      message.success(
-        `Đã tạo điểm danh cho ${rows.length} nhân viên ngày ${displayDate} - ${dayTypeLabel} - hệ số ×${salaryCoefficient}.`,
-      );
-
-      resetFormData();
-
-      setTimeout(() => {
-        ctx.view.close();
-      }, 500);
-    } catch (error) {
-      console.error("Create working hours error:", error);
-
-      message.error(error?.message || "Tạo điểm danh thất bại.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // =======================================================
-  // VALIDATE WORKING ROWS
-  // =======================================================
-
-  const validateWorkingRows = () => {
-    if (!Array.isArray(workingRows) || workingRows.length === 0) {
-      message.warning("Vui lòng chọn ít nhất một nhân viên.");
-
-      return false;
-    }
-
-    const employeeIds = workingRows.map((row) => Number(row.idEmployee));
-
-    const uniqueEmployeeIds = [...new Set(employeeIds)];
-
-    if (employeeIds.length !== uniqueEmployeeIds.length) {
-      message.error("Danh sách nhân viên có dữ liệu trùng.");
-
-      return false;
-    }
-
-    for (const row of workingRows) {
-      const employeeId = getRelationId(row.idEmployee);
-
-      const workingHours = toNumber(row.workingHours, null);
-
-      if (!employeeId) {
-        message.error("Có nhân viên không hợp lệ trong danh sách.");
-
-        return false;
-      }
-
-      if (
-        workingHours === null ||
-        workingHours === undefined ||
-        Number.isNaN(Number(workingHours))
-      ) {
-        message.error("Vui lòng nhập số giờ công cho tất cả nhân viên.");
-
-        return false;
-      }
-
-      if (workingHours < MIN_WORKING_HOURS) {
-        message.error(
-          `Số giờ công phải lớn hơn hoặc bằng ${MIN_WORKING_HOURS}.`,
-        );
-
-        return false;
-      }
-
-      if (workingHours > MAX_WORKING_HOURS) {
-        message.error(
-          `Số giờ công không được lớn hơn ${MAX_WORKING_HOURS} giờ/ngày.`,
-        );
-
-        return false;
-      }
-    }
-
-    return true;
-  };
-
-  // =======================================================
-  // SUBMIT
-  // =======================================================
-
-  const handleSubmit = async (values) => {
-    // ===================================================
-    // VALIDATE DATE
-    // ===================================================
-
-    if (!values.workingDate) {
-      message.warning("Vui lòng chọn ngày công.");
-
-      return;
-    }
-
-    // ===================================================
-    // VALIDATE CONFIGURATION
-    // ===================================================
-
-    if (configurationLoading) {
-      message.warning(
-        "Hệ thống đang tải cấu hình hệ số lương. Vui lòng thử lại.",
-      );
-
-      return;
-    }
-
-    const isDayTypeValid = validateDayTypeConfiguration();
-
-    if (!isDayTypeValid) {
-      return;
-    }
-
-    // ===================================================
-    // VALIDATE EMPLOYEES
-    // ===================================================
-
-    const isValid = validateWorkingRows();
-
-    if (!isValid) {
-      return;
-    }
-
-    // ===================================================
-    // FORMAT DATE
-    // ===================================================
-
-    const workingDate =
-      values.workingDate && typeof values.workingDate.format === "function"
-        ? values.workingDate.format("YYYY-MM-DD")
-        : null;
-
-    if (!workingDate) {
-      message.error("Ngày công không hợp lệ.");
-
-      return;
-    }
-
-    const displayDate = values.workingDate.format("DD/MM/YYYY");
-
-    try {
-      setLoading(true);
-
-      // ===================================================
-      // GET ALL EMPLOYEE IDS
-      // ===================================================
-
-      const employeeIds = workingRows.map((row) => Number(row.idEmployee));
-
-      // ===================================================
-      // CHECK EXISTING WORKING HOURS
-      // ===================================================
-
-      const existingRecords = await checkExistingWorkingHours(
-        employeeIds,
-
-        workingDate,
-      );
-
-      // ===================================================
-      // GET EXISTING EMPLOYEE IDS
-      // ===================================================
-
-      const existingEmployeeIds = [
-        ...new Set(
-          existingRecords
-
-            .map((record) => Number(getRelationId(record.idEmployee)))
-
-            .filter((id) => !Number.isNaN(id)),
-        ),
-      ];
-
-      // ===================================================
-      // GET ROWS TO CREATE
-      // ===================================================
-
-      const rowsToCreate = workingRows.filter(
-        (row) => !existingEmployeeIds.includes(Number(row.idEmployee)),
-      );
-
-      // ===================================================
-      // GET DUPLICATE EMPLOYEES
-      // ===================================================
-
-      const duplicateEmployees = workingRows
-
-        .filter((row) => existingEmployeeIds.includes(Number(row.idEmployee)))
-
-        .map((row) => getEmployeeById(row.idEmployee))
-
-        .filter(Boolean);
-
-      // ===================================================
-      // ALL EMPLOYEES ALREADY HAVE WORKING HOURS
-      // ===================================================
-
-      if (rowsToCreate.length === 0) {
-        message.warning(
-          `Các nhân viên được chọn đã điểm danh ngày ${displayDate}.`,
-        );
-
-        return;
-      }
-
-      // ===================================================
-      // FOUND DUPLICATE EMPLOYEES
-      // ===================================================
-
-      if (duplicateEmployees.length > 0) {
-        var employeeNames = duplicateEmployees
-
-          .slice(0, MAX_DISPLAY_EMPLOYEES)
-
-          .map(
-            (employee) => employee.name || employee.code || `ID ${employee.id}`,
-          )
-
-          .join(", ");
-
-        if (duplicateEmployees.length > MAX_DISPLAY_EMPLOYEES) {
-          employeeNames += ` và ${duplicateEmployees.length - MAX_DISPLAY_EMPLOYEES} nhân viên khác`;
+      previous.map((row) => {
+        if (!filteredIds.has(row.id)) {
+          return row;
         }
 
-        Modal.confirm({
-          title: "Nhân viên đã điểm danh",
+        let inTime = null;
+        if (row.checkInTime && typeof row.checkInTime.format === "function") {
+          inTime = row.checkInTime;
+        } else if (row.checkInTime) {
+          inTime = dayjs(row.checkInTime);
+        } else {
+          inTime = dayjs(`${workingDateStr} ${DEFAULT_CHECKIN_TIME}:00`);
+        }
 
-          content: (
-            <div>
-              <Typography.Paragraph>
-                Nhân viên{" "}
-                <Typography.Text strong>{employeeNames}</Typography.Text> đã
-                điểm danh ngày{" "}
-                <Typography.Text strong>{displayDate}</Typography.Text>.
-              </Typography.Paragraph>
+        const hours = Number(row.workingHours) || 8;
+        // Tính giờ ra: Giờ vào + Giờ công + thời gian nghỉ trưa (LUNCH_BREAK_HOURS)
+        const outTime = inTime.add(hours + LUNCH_BREAK_HOURS, "hour");
 
-              <Typography.Paragraph
-                type="secondary"
-                style={{
-                  marginBottom: 0,
-                }}
-              >
-                Hệ thống sẽ bỏ qua các nhân viên này. Bạn có muốn tiếp tục?
-              </Typography.Paragraph>
-            </div>
-          ),
+        return {
+          ...row,
+          checkInTime: inTime,
+          checkOutTime: outTime,
+        };
+      }),
+    );
 
-          okText: "Tiếp tục",
+    message.success(
+      `Đã tính toán giờ ra theo giờ vào (+ ${LUNCH_BREAK_HOURS}h nghỉ trưa) cho ${filteredWorkingRows.length} nhân viên.`,
+    );
+  };
 
-          cancelText: "Hủy",
+  // =======================================================
+  // SUBMIT / SAVE
+  // =======================================================
 
-          centered: true,
+  const handleSubmit = async () => {
+    const rowsToUpdate = filteredWorkingRows;
 
-          onOk: async () => {
-            await submitWorkingHours(
-              rowsToCreate,
+    if (rowsToUpdate.length === 0) {
+      message.warning("Không có nhân viên nào trong danh sách lọc để lưu.");
+      return;
+    }
 
-              workingDate,
+    const workingDateVal = form.getFieldValue("workingDate");
+    const workingDateStr =
+      workingDateVal && typeof workingDateVal.format === "function"
+        ? workingDateVal.format("YYYY-MM-DD")
+        : dayjs().format("YYYY-MM-DD");
 
-              displayDate,
-            );
-          },
-        });
+    try {
+      setLoading(true);
 
-        return;
-      }
+      await Promise.all(
+        rowsToUpdate.map((row) => {
+          let formattedCheckIn = null;
+          if (row.checkInTime) {
+            if (
+              row.checkInTime &&
+              typeof row.checkInTime.format === "function"
+            ) {
+              formattedCheckIn = `${workingDateStr} ${row.checkInTime.format("HH:mm:ss")}`;
+            } else {
+              formattedCheckIn = String(row.checkInTime);
+            }
+          }
 
-      // ===================================================
-      // NO DUPLICATE
-      // ===================================================
+          let formattedCheckOut = null;
+          if (row.checkOutTime) {
+            if (
+              row.checkOutTime &&
+              typeof row.checkOutTime.format === "function"
+            ) {
+              formattedCheckOut = `${workingDateStr} ${row.checkOutTime.format("HH:mm:ss")}`;
+            } else {
+              formattedCheckOut = String(row.checkOutTime);
+            }
+          }
 
-      Modal.confirm({
-        title: "Xác nhận lưu điểm danh",
+          return ctx.request({
+            url: `${WORKING_HOURS_COLLECTION}:update?filterByTk=${row.id}`,
+            method: "post",
+            data: {
+              checkInTime: formattedCheckIn,
+              checkOutTime: formattedCheckOut,
+            },
+          });
+        }),
+      );
 
-        content: (
-          <div>
-            <Typography.Paragraph>
-              Bạn đang tạo điểm danh cho{" "}
-              <Typography.Text strong>{rowsToCreate.length}</Typography.Text>{" "}
-              nhân viên ngày{" "}
-              <Typography.Text strong>{displayDate}</Typography.Text>.
-            </Typography.Paragraph>
+      message.success(
+        `Đã cập nhật giờ vào & giờ ra cho ${rowsToUpdate.length} nhân viên (theo danh sách lọc).`,
+      );
 
-            <Typography.Paragraph
-              style={{
-                marginBottom: 0,
-              }}
-            >
-              Loại ngày:{" "}
-              <Typography.Text strong>
-                {dayType === DAY_TYPE.HOLIDAY
-                  ? "Ngày lễ"
-                  : dayType === DAY_TYPE.WEEKEND
-                    ? "Ngày cuối tuần"
-                    : "Ngày thường"}
-              </Typography.Text>
-            </Typography.Paragraph>
-          </div>
-        ),
-
-        okText: "Lưu",
-
-        cancelText: "Hủy",
-
-        centered: true,
-
-        onOk: async () => {
-          await submitWorkingHours(
-            rowsToCreate,
-
-            workingDate,
-
-            displayDate,
-          );
-        },
-      });
+      // Reload fresh data
+      await loadWorkingHoursByDate(workingDateVal);
     } catch (error) {
-      console.error("Submit working hours error:", error);
-
-      message.error(error?.message || "Không thể kiểm tra dữ liệu điểm danh.");
+      console.error("Save checkout time error:", error);
+      message.error(error?.message || "Cập nhật giờ ra thất bại.");
     } finally {
       setLoading(false);
     }
   };
 
   // =======================================================
-  // EMPLOYEE MODAL COLUMNS
-  // =======================================================
-
-  const employeeModalColumns = [
-    {
-      title: "Mã nhân viên",
-
-      dataIndex: "code",
-
-      key: "code",
-
-      width: 140,
-    },
-
-    {
-      title: "Tên nhân viên",
-
-      dataIndex: "name",
-
-      key: "name",
-
-      width: 220,
-    },
-
-    {
-      title: "Chức vụ",
-
-      key: "position",
-
-      width: 180,
-
-      render: (_, record) =>
-        record?.Position?.name || record?.position?.name || "-",
-    },
-
-    {
-      title: "Tay nghề",
-
-      key: "skillLevel",
-
-      width: 180,
-
-      render: (_, record) =>
-        record?.skillLevel?.name || record?.skillLevel?.title || "-",
-    },
-  ];
-
-  // =======================================================
-  // EMPLOYEE ROW SELECTION
-  // =======================================================
-
-  const employeeRowSelection = {
-    selectedRowKeys: selectedEmployeeIds,
-
-    onChange: (keys) => {
-      const normalizedKeys = keys.map((key) => Number(key));
-
-      setSelectedEmployeeIds(normalizedKeys);
-    },
-  };
-
-  // =======================================================
-  // WORKING HOURS COLUMNS
+  // TABLE COLUMNS
   // =======================================================
 
   const workingColumns = [
     {
       title: "STT",
-
       key: "index",
-
       width: 50,
-
       align: "center",
-
       render: (_, __, index) => index + 1,
     },
-
-    {
-      title: "Mã nhân viên",
-
-      key: "code",
-
-      width: 120,
-
-      render: (_, record) => {
-        const employee = getEmployeeById(record.idEmployee);
-
-        return <Typography.Text>{employee?.code || "-"}</Typography.Text>;
-      },
-    },
-
     {
       title: "Nhân viên",
-
-      width: 180,
-
       key: "employee",
-
+      width: 150,
       render: (_, record) => {
         const employee = getEmployeeById(record.idEmployee);
-
         return (
-          <Typography.Text strong>{employee?.name || "-"}</Typography.Text>
+          <Flex vertical>
+            <Typography.Text strong>{employee?.name || "-"}</Typography.Text>
+            <Typography.Text type="secondary">
+              CODE: {employee?.code || "-"}
+            </Typography.Text>
+          </Flex>
         );
       },
     },
-
+    {
+      title: "Chức vụ/tay nghề",
+      key: "position",
+      width: 150,
+      render: (_, record) => {
+        const employee = getEmployeeById(record.idEmployee);
+        return (
+          <Flex vertical>
+            <Typography.Text>
+              CHỨC VỤ: {employee?.Position?.name || "-"}
+            </Typography.Text>
+            <Typography.Text>
+              TAY NGHỀ: {employee?.skillLevel?.name || "-"}
+            </Typography.Text>
+          </Flex>
+        );
+      },
+    },
     {
       title: "Giờ công",
-
       key: "workingHours",
-
-      width: 100,
-
+      width: 80,
       render: (_, record) => (
-        <InputNumber
-          min={MIN_WORKING_HOURS}
-          max={MAX_WORKING_HOURS}
-          step={0.5}
-          precision={2}
-          style={{
-            width: "100%",
-          }}
-          value={record.workingHours}
-          placeholder="Nhập số giờ"
-          addonAfter="giờ"
-          onChange={(value) =>
-            updateWorkingRow(
-              record.idEmployee,
-
-              "workingHours",
-
-              value,
-            )
-          }
-        />
+        <Tag color="blue">
+          {record.workingHours ? `${record.workingHours} giờ` : "-"}
+        </Tag>
       ),
     },
-
     {
-      title: "",
-
-      key: "action",
-
-      fixed: "right",
-
-      width: 50,
-
-      align: "center",
-
+      title: "Giờ vào",
+      key: "checkInTime",
+      width: 80,
+      render: (_, record) => {
+        let displayStr = "-";
+        if (record.checkInTime) {
+          displayStr =
+            typeof record.checkInTime.format === "function"
+              ? record.checkInTime.format("HH:mm")
+              : dayjs(record.checkInTime).format("HH:mm");
+        }
+        return <Typography.Text strong>{displayStr}</Typography.Text>;
+      },
+    },
+    {
+      title: "Giờ ra",
+      key: "checkOutTime",
+      width: 80,
       render: (_, record) => (
-        <Tooltip title="Xóa nhân viên">
-          <Button
-            danger
-            type="text"
-            icon={<DeleteOutlined />}
-            onClick={() => removeEmployee(record.idEmployee)}
-          />
-        </Tooltip>
+        <TimePicker
+          format="HH:mm"
+          placeholder="Chọn giờ ra"
+          allowClear
+          value={
+            record.checkOutTime
+              ? typeof record.checkOutTime.format === "function"
+                ? record.checkOutTime
+                : dayjs(record.checkOutTime)
+              : null
+          }
+          onChange={(time) => {
+            updateWorkingRow(record.id, "checkOutTime", time);
+          }}
+        />
       ),
     },
   ];
@@ -1348,251 +629,82 @@ const App = () => {
   // =======================================================
 
   return (
-    <div
-      style={{
-        width: "100%",
-      }}
-    >
-      <Spin spinning={loading || configurationLoading}>
+    <div style={{ width: "100%" }}>
+      <Spin spinning={loading}>
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           {/* ============================================= */}
-          {/* WORKING DATE */}
+          {/* DATE PICKER & RELOAD */}
           {/* ============================================= */}
-
-          <Flex gap={12} align="end" justify="start" wrap="wrap">
+          <Flex
+            gap={12}
+            align="end"
+            justify="start"
+            wrap="wrap"
+            style={{ marginBottom: 16 }}
+          >
             <Form.Item
               label="Ngày công"
               name="workingDate"
+              style={{ marginBottom: 0 }}
               rules={[
                 {
                   required: true,
-
                   message: "Vui lòng chọn ngày công.",
                 },
               ]}
             >
               <DatePicker
-                style={{
-                  width: 300,
-
-                  maxWidth: 400,
-                }}
+                style={{ width: 260 }}
                 format="DD/MM/YYYY"
                 placeholder="Chọn ngày công"
                 allowClear={false}
                 onChange={(date) => {
-                  handleWorkingDateChange(date);
+                  if (date) {
+                    loadWorkingHoursByDate(date);
+                  } else {
+                    setWorkingRows([]);
+                  }
                 }}
                 disabledDate={(current) => {
                   if (!current || !dayjs) {
                     return false;
                   }
-
                   return current.isAfter(dayjs(), "day");
                 }}
               />
             </Form.Item>
-            <Flex
-              gap={24}
-              wrap="wrap"
-              align="center"
-              style={{
-                marginBottom: 20,
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                const currentDate =
+                  form.getFieldValue("workingDate") || dayjs();
+                loadWorkingHoursByDate(currentDate);
               }}
             >
-              <Checkbox
-                checked={dayType === DAY_TYPE.HOLIDAY}
-                onChange={(event) => handleHolidayChange(event.target.checked)}
-              >
-                Ngày lễ
-              </Checkbox>
-
-              <Checkbox
-                checked={dayType === DAY_TYPE.WEEKEND}
-                onChange={(event) => handleWeekendChange(event.target.checked)}
-              >
-                Ngày cuối tuần
-              </Checkbox>
-            </Flex>
-          </Flex>
-
-          {/* ============================================= */}
-          {/* EMPLOYEE HEADER */}
-          {/* ============================================= */}
-
-          <Flex
-            justify="space-between"
-            align="center"
-            wrap="wrap"
-            gap={12}
-            style={{
-              marginTop: 8,
-
-              marginBottom: 12,
-            }}
-          >
-            <Flex vertical gap={2}>
-              <Typography.Title
-                level={5}
-                style={{
-                  margin: 0,
-                }}
-              >
-                Danh sách nhân viên
-              </Typography.Title>
-
-              <Typography.Text type="secondary">
-                Mặc định số giờ công của nhân viên mới là{" "}
-                {DEFAULT_WORKING_HOURS} giờ.
-              </Typography.Text>
-            </Flex>
-
-            <Flex gap={8} wrap="wrap">
-              <Button
-                disabled={workingRows.length === 0}
-                onClick={resetSelectedEmployees}
-              >
-                Đặt lại
-              </Button>
-
-              <Button
-                icon={<ReloadOutlined />}
-                disabled={workingRows.length === 0}
-                onClick={setAllDefaultHours}
-              >
-                Tất cả {DEFAULT_WORKING_HOURS} giờ
-              </Button>
-
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={openEmployeeModal}
-              >
-                Thêm nhân viên
-              </Button>
-            </Flex>
-          </Flex>
-
-          {/* ============================================= */}
-          {/* WORKING HOURS TABLE */}
-          {/* ============================================= */}
-
-          <Table
-            rowKey="key"
-            bordered
-            size="middle"
-            columns={workingColumns}
-            dataSource={workingRows}
-            pagination={{
-              defaultPageSize: 10,
-              showSizeChanger: true,
-              pageSizeOptions: ["10", "20", "50", "100"],
-              showTotal: (total) => `Tổng ${total} nhân viên`,
-            }}
-            scroll={{
-              x: 400,
-            }}
-            locale={{
-              emptyText: (
-                <Flex
-                  vertical
-                  align="center"
-                  gap={12}
-                  style={{
-                    padding: 24,
-                  }}
-                >
-                  <Typography.Text type="secondary">
-                    Chưa có nhân viên nào được chọn.
-                  </Typography.Text>
-
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={openEmployeeModal}
-                  >
-                    Thêm nhân viên
-                  </Button>
-                </Flex>
-              ),
-            }}
-          />
-
-          {/* ============================================= */}
-          {/* SAVE */}
-          {/* ============================================= */}
-
-          <Flex
-            justify="end"
-            style={{
-              marginTop: 24,
-            }}
-          >
-            <Button
-              type="primary"
-              htmlType="submit"
-              icon={<SaveOutlined />}
-              loading={loading}
-              disabled={workingRows.length === 0 || configurationLoading}
-            >
-              Lưu điểm danh
+              Tải lại
             </Button>
           </Flex>
-        </Form>
 
-        {/* ============================================= */}
-        {/* EMPLOYEE MODAL */}
-        {/* ============================================= */}
-
-        <Modal
-          open={employeeModalOpen}
-          title="Chọn nhân viên"
-          width={850}
-          centered
-          okText="Xác nhận"
-          cancelText="Hủy"
-          onCancel={() => {
-            setSelectedEmployeeIds([]);
-
-            setEmployeeSearchKeyword("");
-
-            setEmployeePositionFilter(undefined);
-
-            setEmployeeSkillFilter(undefined);
-
-            setEmployeeModalOpen(false);
-          }}
-          onOk={saveEmployeeSelection}
-        >
           {/* ============================================= */}
-          {/* SEARCH EMPLOYEE */}
+          {/* SEARCH & FILTER CONTROLS + SYNC BUTTON */}
           {/* ============================================= */}
-          <Typography.Text strong>Tìm kiếm</Typography.Text>
           <Flex
             justify="space-between"
-            align="center"
+            align="end"
             wrap="wrap"
-            gap={16}
+            gap={12}
             style={{ marginBottom: 16 }}
           >
-            <Flex
-              gap={8}
-              justify="space-between"
-              align="center"
-              wrap="wrap"
-              style={{ flex: 1 }}
-            >
+            <Flex gap={8} wrap="wrap" align="center" style={{ flex: 1 }}>
               <Input
                 allowClear
                 prefix={<UserOutlined />}
-                placeholder="Phân tách bằng dấu phẩy để tìm kiếm nhiều nhân viên"
+                placeholder="Tìm theo mã, tên nhân viên (phân tách bằng dấu phẩy)"
                 value={employeeSearchKeyword}
-                onChange={(event) =>
-                  setEmployeeSearchKeyword(event.target.value)
-                }
-                style={{ flex: "1 1 240px" }}
+                onChange={(e) => setEmployeeSearchKeyword(e.target.value)}
+                style={{ minWidth: 260, maxWidth: 380, flex: 1 }}
               />
-              <Select
+              {/* <Select
                 allowClear
                 showSearch
                 optionFilterProp="label"
@@ -1600,7 +712,7 @@ const App = () => {
                 value={employeePositionFilter}
                 options={employeePositionOptions}
                 onChange={setEmployeePositionFilter}
-                style={{ flex: "1 1 180px" }}
+                style={{ width: 180 }}
               />
               <Select
                 allowClear
@@ -1610,42 +722,181 @@ const App = () => {
                 value={employeeSkillFilter}
                 options={employeeSkillOptions}
                 onChange={setEmployeeSkillFilter}
-                style={{ flex: "1 1 180px" }}
-              />
+                style={{ width: 180 }}
+              /> */}
             </Flex>
-            <Tag color="blue" style={{ padding: 4 }}>
-              Đang chọn: {selectedEmployeeIds.length} nhân viên
-            </Tag>
-          </Flex>
-          {/* ============================================= */}
-          {/* EMPLOYEE TABLE */}
-          {/* ============================================= */}
 
+            <Flex gap={8} wrap="wrap" align="center">
+              <Button
+                type="primary"
+                icon={<SyncOutlined />}
+                onClick={handleSyncCheckOutByCheckIn}
+                disabled={filteredWorkingRows.length === 0}
+              >
+                Đồng bộ giờ ra theo giờ vào
+              </Button>
+              <Button
+                onClick={() => {
+                  setSyncTime(null);
+                  setCheckoutModalOpen(true);
+                }}
+                disabled={filteredWorkingRows.length === 0}
+              >
+                Đồng bộ cùng giờ ra
+              </Button>
+            </Flex>
+          </Flex>
+
+          {/* ============================================= */}
+          {/* WORKING HOURS TABLE */}
+          {/* ============================================= */}
           <Table
             rowKey="id"
             bordered
             size="middle"
-            loading={employeeLoading}
-            rowSelection={employeeRowSelection}
-            columns={employeeModalColumns}
-            dataSource={filteredEmployees}
-            scroll={{
-              x: 750,
-            }}
+            columns={workingColumns}
+            dataSource={filteredWorkingRows}
             pagination={{
-              pageSize: 10,
-
-              showSizeChanger: false,
-
+              defaultPageSize: 10,
+              showSizeChanger: true,
+              pageSizeOptions: ["10", "20", "50", "100"],
               showTotal: (total) => `Tổng ${total} nhân viên`,
             }}
+            scroll={{
+              x: 600,
+            }}
             locale={{
-              emptyText:
-                employeeSearchKeyword && employeeSearchKeyword.trim() !== ""
-                  ? "Không tìm thấy nhân viên phù hợp."
-                  : "Không có nhân viên.",
+              emptyText: (
+                <Flex vertical align="center" gap={8} style={{ padding: 24 }}>
+                  <Typography.Text type="secondary">
+                    {workingRows.length === 0
+                      ? "Không có dữ liệu điểm danh trong ngày đã chọn."
+                      : "Không tìm thấy nhân viên phù hợp với bộ lọc."}
+                  </Typography.Text>
+                </Flex>
+              ),
             }}
           />
+
+          {/* ============================================= */}
+          {/* SAVE BUTTON */}
+          {/* ============================================= */}
+          <Flex justify="end" style={{ marginTop: 24 }}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              icon={<SaveOutlined />}
+              loading={loading}
+              disabled={filteredWorkingRows.length === 0}
+            >
+              Lưu thay đổi
+            </Button>
+          </Flex>
+        </Form>
+
+        {/* ============================================= */}
+        {/* POPUP ĐỒNG BỘ GIỜ RA */}
+        {/* ============================================= */}
+        <Modal
+          open={checkoutModalOpen}
+          title="Đồng bộ giờ ra"
+          centered
+          okText="Đồng bộ"
+          cancelText="Hủy"
+          onCancel={() => {
+            setCheckoutModalOpen(false);
+            setSyncTime(null);
+          }}
+          onOk={() => {
+            if (!syncTime) {
+              message.warning("Vui lòng chọn giờ ra.");
+              return;
+            }
+            const filteredIds = new Set(filteredWorkingRows.map((r) => r.id));
+            setWorkingRows((previous) =>
+              previous.map((row) => {
+                if (filteredIds.has(row.id)) {
+                  return {
+                    ...row,
+                    checkOutTime: syncTime,
+                  };
+                }
+                return row;
+              }),
+            );
+            message.success(
+              `Đã đồng bộ giờ ra (${syncTime.format("HH:mm")}) cho ${filteredWorkingRows.length} nhân viên (theo bộ lọc).`,
+            );
+            setCheckoutModalOpen(false);
+            setSyncTime(null);
+          }}
+        >
+          <Flex vertical gap={16} style={{ padding: "16px 0" }}>
+            <Flex align="center" gap={12}>
+              <Typography.Text strong style={{ width: 100 }}>
+                Ngày công:
+              </Typography.Text>
+              <Typography.Text>
+                {form.getFieldValue("workingDate")
+                  ? form.getFieldValue("workingDate").format("DD/MM/YYYY")
+                  : dayjs().format("DD/MM/YYYY")}
+              </Typography.Text>
+            </Flex>
+            <Flex align="center" gap={12}>
+              <Typography.Text strong style={{ width: 100 }}>
+                Áp dụng cho:
+              </Typography.Text>
+              <Tag color="blue">
+                {filteredWorkingRows.length} nhân viên (theo bộ lọc)
+              </Tag>
+            </Flex>
+            <Flex align="center" gap={12}>
+              <Typography.Text strong style={{ width: 100 }}>
+                Mốc bắt đầu:
+              </Typography.Text>
+              <Tag color="green" style={{ fontSize: 13, padding: "2px 8px" }}>
+                {DEFAULT_CHECKIN_TIME} (Mặc định)
+              </Tag>
+            </Flex>
+            <Flex align="center" gap={12}>
+              <Typography.Text strong style={{ width: 100 }}>
+                Giờ ra:
+              </Typography.Text>
+              <TimePicker
+                format="HH:mm"
+                placeholder="Chọn giờ ra"
+                value={syncTime}
+                onChange={setSyncTime}
+                style={{ width: 200 }}
+              />
+            </Flex>
+            {syncSuggestions.length > 0 && (
+              <Flex vertical gap={8} style={{ marginTop: 4 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Gợi ý giờ ra (tính từ {DEFAULT_CHECKIN_TIME}, nghỉ trưa{" "}
+                  {LUNCH_BREAK_HOURS}h):
+                </Typography.Text>
+                <Flex wrap="wrap" gap={8}>
+                  {syncSuggestions.map((item, idx) => (
+                    <Tooltip key={idx} title={item.tooltip}>
+                      <Tag
+                        color={item.color || "blue"}
+                        style={{
+                          cursor: "pointer",
+                          margin: 0,
+                          padding: "4px 10px",
+                          fontSize: 12,
+                        }}
+                        onClick={() => setSyncTime(item.time)}
+                      >
+                        {item.label}
+                      </Tag>
+                    </Tooltip>
+                  ))}
+                </Flex>
+              </Flex>
+            )}
+          </Flex>
         </Modal>
       </Spin>
     </div>

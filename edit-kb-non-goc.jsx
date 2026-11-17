@@ -306,6 +306,8 @@ const App = () => {
 
   const [workingHours, setWorkingHours] = useState([]);
 
+  const [note, setNote] = useState("");
+
   const [selectedProject, setSelectedProject] = useState(null);
 
   const [selectedArea, setSelectedArea] = useState(null);
@@ -1121,6 +1123,8 @@ const App = () => {
         declarationDate,
 
         workingHours: totalWorkDays,
+
+        note: declarationData.note || "",
       });
 
       // -----------------------------------------
@@ -1426,7 +1430,6 @@ const App = () => {
         amount: roundTo2(item.amount),
 
         workDays: item.workDays,
-
       });
     });
 
@@ -1769,6 +1772,8 @@ const App = () => {
             workingHours: roundTo2(totalWorkDays),
 
             declarationDate,
+
+            note: String(values.note).trim(),
           });
 
           // ---------------------------------
@@ -2441,6 +2446,14 @@ const App = () => {
               </Typography.Text>
             </Flex>
           </div>
+
+          {/* ================================================= */}
+          {/* NOTE */}
+          {/* ================================================= */}
+
+          <Form.Item label="Ghi chú" name="note">
+            <Input.TextArea placeholder="Nhập ghi chú" />
+          </Form.Item>
 
           {/* ================================================= */}
           {/* EMPLOYEES */}

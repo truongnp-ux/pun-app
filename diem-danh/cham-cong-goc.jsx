@@ -16,6 +16,7 @@ const {
   InputNumber,
   Checkbox,
   Tooltip,
+  TimePicker,
 } = antd;
 
 const {
@@ -24,6 +25,7 @@ const {
   PlusOutlined,
   DeleteOutlined,
   ReloadOutlined,
+  SyncOutlined,
 } = antdIcons;
 
 const { useState, useEffect, useMemo } = React;
@@ -49,6 +51,10 @@ const SYSTEM_CONFIG_COLLECTION = "PUN_System_Configurations";
 // =========================================================
 
 const DEFAULT_WORKING_HOURS = 8;
+
+const DEFAULT_CHECK_IN_TIME = "07:30";
+
+const LUNCH_BREAK_HOURS = 1;
 
 const MIN_WORKING_HOURS = 0.1;
 
@@ -88,6 +94,28 @@ const toNumber = (value, defaultValue = 0) => {
   const number = Number(value);
 
   return Number.isNaN(number) ? defaultValue : number;
+};
+
+const calculateCheckOutTime = (checkInTime, workingHours) => {
+  if (!checkInTime) return null;
+  const inTime =
+    typeof checkInTime.format === "function"
+      ? checkInTime
+      : dayjs(`2000-01-01 ${checkInTime}`);
+  if (!inTime || (typeof inTime.isValid === "function" && !inTime.isValid())) {
+    return null;
+  }
+
+  const hours = Number(workingHours) || 0;
+  if (hours <= 0) return null;
+
+  const breakHours = hours >= 5 ? LUNCH_BREAK_HOURS : 0;
+  return inTime.add(hours + breakHours, "hour");
+};
+
+const calculateCheckOutTimeStr = (checkInTime, workingHours) => {
+  const dt = calculateCheckOutTime(checkInTime, workingHours);
+  return dt ? dt.format("HH:mm") : null;
 };
 
 // =========================================================
@@ -135,6 +163,27 @@ const App = () => {
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
 
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
+
+  // =======================================================
+  // SYNC WORKING HOURS MODAL
+  // =======================================================
+
+  const [syncWorkingHoursModalOpen, setSyncWorkingHoursModalOpen] =
+    useState(false);
+
+  const [syncWorkingHours, setSyncWorkingHours] = useState(
+    DEFAULT_WORKING_HOURS,
+  );
+
+  // =======================================================
+  // SYNC CHECK-IN MODAL
+  // =======================================================
+
+  const [syncCheckInModalOpen, setSyncCheckInModalOpen] = useState(false);
+
+  const [syncCheckInTime, setSyncCheckInTime] = useState(() =>
+    dayjs("2000-01-01 07:30"),
+  );
 
   // =======================================================
   // SYSTEM CONFIGURATION
@@ -599,6 +648,13 @@ const App = () => {
         idEmployee: employeeId,
 
         workingHours: DEFAULT_WORKING_HOURS,
+
+        checkInTime: DEFAULT_CHECK_IN_TIME,
+
+        checkOutTime: calculateCheckOutTimeStr(
+          DEFAULT_CHECK_IN_TIME,
+          DEFAULT_WORKING_HOURS,
+        ),
       })),
     ];
 
@@ -620,11 +676,20 @@ const App = () => {
           return row;
         }
 
-        return {
+        const updated = {
           ...row,
 
           [field]: value,
         };
+
+        if (field === "workingHours" || field === "checkInTime") {
+          updated.checkOutTime = calculateCheckOutTimeStr(
+            updated.checkInTime,
+            updated.workingHours,
+          );
+        }
+
+        return updated;
       }),
     );
   };
@@ -649,25 +714,89 @@ const App = () => {
   };
 
   // =======================================================
-  // SET ALL DEFAULT HOURS
+  // SYNC WORKING HOURS
   // =======================================================
 
-  const setAllDefaultHours = () => {
+  const openSyncWorkingHoursModal = () => {
     if (workingRows.length === 0) {
-      message.warning("Chưa có nhân viên để cập nhật giờ công.");
+      message.warning("Chưa có nhân viên để đồng bộ giờ công.");
+      return;
+    }
 
+    setSyncWorkingHours(DEFAULT_WORKING_HOURS);
+    setSyncWorkingHoursModalOpen(true);
+  };
+
+  const handleApplySyncWorkingHours = () => {
+    const hours = toNumber(syncWorkingHours, null);
+    if (hours === null || hours <= 0) {
+      message.warning("Vui lòng nhập số giờ công hợp lệ.");
+      return;
+    }
+
+    if (hours < MIN_WORKING_HOURS || hours > MAX_WORKING_HOURS) {
+      message.warning(
+        `Số giờ công phải từ ${MIN_WORKING_HOURS} đến ${MAX_WORKING_HOURS} giờ.`,
+      );
       return;
     }
 
     setWorkingRows((previous) =>
+      previous.map((row) => {
+        const inTime = row.checkInTime || DEFAULT_CHECK_IN_TIME;
+        return {
+          ...row,
+
+          workingHours: hours,
+
+          checkOutTime: calculateCheckOutTimeStr(inTime, hours),
+        };
+      }),
+    );
+
+    message.success(
+      `Đã đồng bộ giờ công ${hours} giờ cho tất cả ${workingRows.length} nhân viên.`,
+    );
+    setSyncWorkingHoursModalOpen(false);
+  };
+
+  // =======================================================
+  // SYNC CHECK-IN TIME
+  // =======================================================
+
+  const openSyncCheckInModal = () => {
+    if (workingRows.length === 0) {
+      message.warning("Chưa có nhân viên để đồng bộ giờ vào.");
+      return;
+    }
+
+    setSyncCheckInTime(dayjs("2000-01-01 07:30"));
+    setSyncCheckInModalOpen(true);
+  };
+
+  const handleApplySyncCheckIn = () => {
+    if (!syncCheckInTime) {
+      message.warning("Vui lòng chọn giờ vào.");
+      return;
+    }
+
+    const timeStr =
+      typeof syncCheckInTime.format === "function"
+        ? syncCheckInTime.format("HH:mm")
+        : String(syncCheckInTime);
+
+    setWorkingRows((previous) =>
       previous.map((row) => ({
         ...row,
-
-        workingHours: DEFAULT_WORKING_HOURS,
+        checkInTime: timeStr,
+        checkOutTime: calculateCheckOutTimeStr(timeStr, row.workingHours),
       })),
     );
 
-    message.success(`Đã cập nhật tất cả thành ${DEFAULT_WORKING_HOURS} giờ.`);
+    message.success(
+      `Đã đồng bộ giờ vào ${timeStr} cho tất cả ${workingRows.length} nhân viên.`,
+    );
+    setSyncCheckInModalOpen(false);
   };
 
   // =======================================================
@@ -757,19 +886,49 @@ const App = () => {
   // =======================================================
 
   const createWorkingHoursForRows = async (rows, workingDate) => {
-    for (const row of rows) {
-      await createWorkingHours({
+    const records = rows.map((row) => {
+      let formattedCheckIn = null;
+      const inTime = row.checkInTime || DEFAULT_CHECK_IN_TIME;
+      if (inTime) {
+        if (typeof inTime.format === "function") {
+          formattedCheckIn = `${workingDate} ${inTime.format("HH:mm:ss")}`;
+        } else {
+          const timeStr = String(inTime).trim();
+          formattedCheckIn = `${workingDate} ${timeStr.length === 5 ? `${timeStr}:00` : timeStr}`;
+        }
+      }
+
+      let formattedCheckOut = null;
+      const outTime =
+        row.checkOutTime ||
+        calculateCheckOutTimeStr(inTime, row.workingHours);
+      if (outTime) {
+        if (typeof outTime.format === "function") {
+          formattedCheckOut = `${workingDate} ${outTime.format("HH:mm:ss")}`;
+        } else {
+          const timeStr = String(outTime).trim();
+          formattedCheckOut = `${workingDate} ${timeStr.length === 5 ? `${timeStr}:00` : timeStr}`;
+        }
+      }
+
+      return {
         idEmployee: Number(row.idEmployee),
 
         workingDate,
 
         workingHours: Number(row.workingHours),
 
+        checkInTime: formattedCheckIn,
+
+        checkOutTime: formattedCheckOut,
+
         dayType: dayType,
 
         salaryCoefficient: Number(salaryCoefficient),
-      });
-    }
+      };
+    });
+
+    await createWorkingHours(records);
   };
 
   // =======================================================
@@ -1241,6 +1400,40 @@ const App = () => {
   };
 
   // =======================================================
+  // SELECT ALL EMPLOYEES
+  // =======================================================
+
+  const isAllEmployeesSelected = useMemo(() => {
+    if (!filteredEmployees || filteredEmployees.length === 0) return false;
+    const selectedSet = new Set(selectedEmployeeIds.map(Number));
+    return filteredEmployees.every((emp) => selectedSet.has(Number(emp.id)));
+  }, [filteredEmployees, selectedEmployeeIds]);
+
+  const isSomeEmployeesSelected = useMemo(() => {
+    if (!filteredEmployees || filteredEmployees.length === 0) return false;
+    const selectedSet = new Set(selectedEmployeeIds.map(Number));
+    return filteredEmployees.some((emp) => selectedSet.has(Number(emp.id)));
+  }, [filteredEmployees, selectedEmployeeIds]);
+
+  const handleToggleSelectAllEmployees = (e) => {
+    const checked = e.target.checked;
+    if (checked) {
+      const allFilteredIds = filteredEmployees.map((emp) => Number(emp.id));
+      setSelectedEmployeeIds((prev) => {
+        const set = new Set([...prev, ...allFilteredIds]);
+        return Array.from(set);
+      });
+    } else {
+      const filteredIdSet = new Set(
+        filteredEmployees.map((emp) => Number(emp.id)),
+      );
+      setSelectedEmployeeIds((prev) =>
+        prev.filter((id) => !filteredIdSet.has(Number(id))),
+      );
+    }
+  };
+
+  // =======================================================
   // WORKING HOURS COLUMNS
   // =======================================================
 
@@ -1317,6 +1510,74 @@ const App = () => {
           }
         />
       ),
+    },
+
+    {
+      title: "Giờ vào",
+
+      key: "checkInTime",
+
+      width: 120,
+
+      render: (_, record) => (
+        <TimePicker
+          format="HH:mm"
+          placeholder="07:30"
+          allowClear={false}
+          style={{
+            width: "100%",
+          }}
+          value={
+            record.checkInTime
+              ? typeof record.checkInTime.format === "function"
+                ? record.checkInTime
+                : dayjs(`2000-01-01 ${record.checkInTime}`)
+              : dayjs(`2000-01-01 ${DEFAULT_CHECK_IN_TIME}`)
+          }
+          onChange={(time) =>
+            updateWorkingRow(
+              record.idEmployee,
+              "checkInTime",
+              time ? time.format("HH:mm") : DEFAULT_CHECK_IN_TIME,
+            )
+          }
+        />
+      ),
+    },
+
+    {
+      title: "Giờ ra",
+
+      key: "checkOutTime",
+
+      width: 120,
+
+      render: (_, record) => {
+        const outTimeVal = record.checkOutTime
+          ? typeof record.checkOutTime.format === "function"
+            ? record.checkOutTime
+            : dayjs(`2000-01-01 ${record.checkOutTime}`)
+          : null;
+
+        return (
+          <TimePicker
+            format="HH:mm"
+            placeholder="Giờ ra"
+            allowClear
+            style={{
+              width: "100%",
+            }}
+            value={outTimeVal}
+            onChange={(time) =>
+              updateWorkingRow(
+                record.idEmployee,
+                "checkOutTime",
+                time ? time.format("HH:mm") : null,
+              )
+            }
+          />
+        );
+      },
     },
 
     {
@@ -1456,11 +1717,19 @@ const App = () => {
               </Button>
 
               <Button
-                icon={<ReloadOutlined />}
+                icon={<SyncOutlined />}
                 disabled={workingRows.length === 0}
-                onClick={setAllDefaultHours}
+                onClick={openSyncWorkingHoursModal}
               >
-                Tất cả {DEFAULT_WORKING_HOURS} giờ
+                Đồng bộ giờ công
+              </Button>
+
+              <Button
+                icon={<SyncOutlined />}
+                disabled={workingRows.length === 0}
+                onClick={openSyncCheckInModal}
+              >
+                Đồng bộ giờ vào
               </Button>
 
               <Button
@@ -1490,7 +1759,7 @@ const App = () => {
               showTotal: (total) => `Tổng ${total} nhân viên`,
             }}
             scroll={{
-              x: 400,
+              x: 720,
             }}
             locale={{
               emptyText: (
@@ -1617,6 +1886,29 @@ const App = () => {
               Đang chọn: {selectedEmployeeIds.length} nhân viên
             </Tag>
           </Flex>
+
+          <Flex
+            justify="space-between"
+            align="center"
+            wrap="wrap"
+            gap={12}
+            style={{ marginBottom: 12 }}
+          >
+            <Checkbox
+              indeterminate={isSomeEmployeesSelected && !isAllEmployeesSelected}
+              checked={isAllEmployeesSelected}
+              onChange={handleToggleSelectAllEmployees}
+              disabled={filteredEmployees.length === 0}
+            >
+              <Typography.Text strong>Chọn/bỏ chọn tất cả</Typography.Text>
+              {filteredEmployees.length > 0 && (
+                <Typography.Text type="secondary" style={{ marginLeft: 6 }}>
+                  ({filteredEmployees.length} nhân viên)
+                </Typography.Text>
+              )}
+            </Checkbox>
+          </Flex>
+
           {/* ============================================= */}
           {/* EMPLOYEE TABLE */}
           {/* ============================================= */}
@@ -1646,6 +1938,118 @@ const App = () => {
                   : "Không có nhân viên.",
             }}
           />
+        </Modal>
+
+        {/* ============================================= */}
+        {/* SYNC WORKING HOURS MODAL */}
+        {/* ============================================= */}
+
+        <Modal
+          open={syncWorkingHoursModalOpen}
+          title="Đồng bộ giờ công"
+          centered
+          width={400}
+          okText="Áp dụng"
+          cancelText="Hủy"
+          onCancel={() => setSyncWorkingHoursModalOpen(false)}
+          onOk={handleApplySyncWorkingHours}
+        >
+          <Flex vertical gap={12} style={{ padding: "12px 0" }}>
+            <Typography.Text>
+              Chọn hoặc nhập số giờ công để áp dụng cho tất cả{" "}
+              <strong>{workingRows.length}</strong> nhân viên:
+            </Typography.Text>
+
+            <Flex align="center" gap={12}>
+              <Typography.Text strong style={{ width: 80 }}>
+                Giờ công:
+              </Typography.Text>
+              <InputNumber
+                min={MIN_WORKING_HOURS}
+                max={MAX_WORKING_HOURS}
+                step={0.5}
+                precision={2}
+                placeholder="Nhập số giờ"
+                addonAfter="giờ"
+                value={syncWorkingHours}
+                onChange={setSyncWorkingHours}
+                style={{ flex: 1 }}
+              />
+            </Flex>
+
+            <Flex align="center" gap={8} wrap="wrap">
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                Gợi ý:
+              </Typography.Text>
+              {[4, 6, 8, 10, 12].map((h) => (
+                <Tag
+                  key={h}
+                  color={Number(syncWorkingHours) === h ? "blue" : "default"}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => setSyncWorkingHours(h)}
+                >
+                  {h} giờ
+                </Tag>
+              ))}
+            </Flex>
+          </Flex>
+        </Modal>
+
+        {/* ============================================= */}
+        {/* SYNC CHECK-IN MODAL */}
+        {/* ============================================= */}
+
+        <Modal
+          open={syncCheckInModalOpen}
+          title="Đồng bộ giờ vào"
+          centered
+          width={400}
+          okText="Áp dụng"
+          cancelText="Hủy"
+          onCancel={() => setSyncCheckInModalOpen(false)}
+          onOk={handleApplySyncCheckIn}
+        >
+          <Flex vertical gap={12} style={{ padding: "12px 0" }}>
+            <Typography.Text>
+              Chọn giờ vào để áp dụng cho tất cả{" "}
+              <strong>{workingRows.length}</strong> nhân viên:
+            </Typography.Text>
+
+            <Flex align="center" gap={12}>
+              <Typography.Text strong style={{ width: 80 }}>
+                Giờ vào:
+              </Typography.Text>
+              <TimePicker
+                format="HH:mm"
+                placeholder="Chọn giờ vào"
+                value={syncCheckInTime}
+                onChange={setSyncCheckInTime}
+                style={{ flex: 1 }}
+              />
+            </Flex>
+
+            <Flex align="center" gap={8} wrap="wrap">
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                Gợi ý:
+              </Typography.Text>
+              {["07:00", "07:30", "08:00"].map((t) => (
+                <Tag
+                  key={t}
+                  color={
+                    syncCheckInTime &&
+                    typeof syncCheckInTime.format === "function" &&
+                    syncCheckInTime.format("HH:mm") === t
+                      ? "blue"
+                      : "default"
+                  }
+                  style={{ cursor: "pointer" }}
+                  onClick={() => setSyncCheckInTime(dayjs(`2000-01-01 ${t}`))}
+                >
+                  {t}
+                </Tag>
+              ))}
+            </Flex>
+          </Flex>
         </Modal>
       </Spin>
     </div>

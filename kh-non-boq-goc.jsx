@@ -237,6 +237,8 @@ const createEmptyProcessRow = (key) => ({
 
   itemName: "",
 
+  note: "",
+
   unit: "CÔNG",
 
   workingDays: 1,
@@ -870,7 +872,6 @@ const App = () => {
               "workingHours",
 
               "dayType",
-
             ],
 
             filter: JSON.stringify({
@@ -915,7 +916,6 @@ const App = () => {
               workingHours: toNumber(item.workingHours),
 
               dayType: item.dayType || "NORMAL",
-
             },
           );
         }
@@ -1595,6 +1595,8 @@ const App = () => {
 
               itemName: String(row.itemName).trim(),
 
+              note: String(row.note).trim(),
+
               unit: "CÔNG",
 
               quantity: workingDays,
@@ -2044,8 +2046,6 @@ const App = () => {
     //     },
 
     // },
-
-
   ];
 
   // =======================================================
@@ -2297,6 +2297,25 @@ const App = () => {
       },
     },
 
+    {
+      title: "Ghi chú",
+
+      key: "note",
+
+      width: 150,
+
+      render: (_, record) => (
+        <Input
+          placeholder="Nhập ghi chú"
+          allowClear
+          value={record.note || undefined}
+          onChange={(event) =>
+            updateProcessRow(record.key, "note", event.target.value)
+          }
+        />
+      ),
+    },
+
     // ===================================================
     // NHÂN VIÊN
     // ===================================================
@@ -2306,7 +2325,7 @@ const App = () => {
 
       key: "employeeIds",
 
-      width: 500,
+      width: 200,
 
       render: (_, record) => {
         const selectedEmployees = (record.employeeIds || [])
@@ -2480,7 +2499,9 @@ const App = () => {
                 }}
                 format="DD/MM/YYYY"
                 disabledDate={(current) =>
-                  current && current > dayjs().endOf("day")
+                  current &&
+                  (current > dayjs().endOf("day") ||
+                    current < dayjs().add(-2, "day").startOf("day"))
                 }
                 onChange={async (date) => {
                   employeeEligibilityRequestRef.current += 1;

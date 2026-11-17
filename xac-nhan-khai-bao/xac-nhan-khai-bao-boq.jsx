@@ -54,7 +54,7 @@ const STATUS_OPTIONS = [
   },
   {
     value: "LOCKED",
-    label: "Đã khoá",
+    label: "Hệ thống xác nhận",
   },
 ];
 
@@ -70,8 +70,8 @@ const STATUS_MAP = {
   },
 
   LOCKED: {
-    text: "Đã khoá",
-    color: "blue",
+    text: "Hệ thống xác nhận",
+    color: "green",
   },
 
   REPORTED: {
@@ -1109,6 +1109,27 @@ const App = () => {
       width: 130,
 
       render: (value) => formatDate(value),
+    },
+
+    {
+      title: "Ghi chú",
+
+      dataIndex: "note",
+
+      key: "note",
+
+      width: 220,
+
+      render: (value) => (
+        <Typography.Text
+          style={{
+            whiteSpace: "normal",
+            wordBreak: "break-word",
+          }}
+        >
+          {value}
+        </Typography.Text>
+      ),
     },
 
     // ---------------------------------------------------

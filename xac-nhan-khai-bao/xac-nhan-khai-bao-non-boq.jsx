@@ -30,7 +30,6 @@ const { useState, useEffect, useRef } = React;
 // CONFIG
 // =========================================================
 
-
 const COLLECTION_TRIGGER = "PUN_Construction_Declaration_Non_BOQ";
 
 const DECLARATION_WORKER_COLLECTION =
@@ -56,7 +55,7 @@ const STATUS_OPTIONS = [
   },
   {
     value: "LOCKED",
-    label: "Đã khoá",
+    label: "Hệ thống xác nhận",
   },
 ];
 
@@ -72,8 +71,8 @@ const STATUS_MAP = {
   },
 
   LOCKED: {
-    text: "Đã khoá",
-    color: "blue",
+    text: "Hệ thống xác nhận",
+    color: "green",
   },
 
   REPORTED: {
@@ -191,9 +190,10 @@ const App = () => {
   }, []);
 
   const currentRoleName = ctx.auth.roleName;
-  const collection = currentRoleName === "punSM"
-    ? "PUN_Construction_Declaration_Non_BOQ_Confirms"
-    : "PUN_Construction_Declaration_Non_BOQ_Confirms_Not_SM";
+  const collection =
+    currentRoleName === "punSM"
+      ? "PUN_Construction_Declaration_Non_BOQ_Confirms"
+      : "PUN_Construction_Declaration_Non_BOQ_Confirms_Not_SM";
 
   // =======================================================
   // FORM
@@ -1109,6 +1109,27 @@ const App = () => {
       width: 130,
 
       render: (value) => formatDate(value),
+    },
+
+    {
+      title: "Ghi chú",
+
+      dataIndex: "note",
+
+      key: "note",
+
+      width: 220,
+
+      render: (value) => (
+        <Typography.Text
+          style={{
+            whiteSpace: "normal",
+            wordBreak: "break-word",
+          }}
+        >
+          {value}
+        </Typography.Text>
+      ),
     },
 
     // ---------------------------------------------------

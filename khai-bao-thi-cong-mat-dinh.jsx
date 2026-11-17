@@ -340,8 +340,6 @@ const App = () => {
     }
   }, [currentRoleName]);
 
-
-
   // =======================================================
   // LOAD PROJECTS
   // =======================================================
@@ -2851,7 +2849,9 @@ const App = () => {
                   }}
                   format="DD/MM/YYYY"
                   disabledDate={(current) =>
-                    current && current > dayjs().endOf("day")
+                    current &&
+                    (current > dayjs().endOf("day") ||
+                      current < dayjs().add(-2, "day").startOf("day"))
                   }
                   onChange={async (date) => {
                     employeeEligibilityRequestRef.current += 1;
