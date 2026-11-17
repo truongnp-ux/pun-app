@@ -22,6 +22,8 @@ const {
   EyeOutlined,
   CheckSquareOutlined,
   CheckOutlined,
+  CloseSquareOutlined,
+  CloseOutlined,
 } = antdIcons;
 
 const { useState, useEffect, useRef } = React;
@@ -37,6 +39,9 @@ const DECLARATION_WORKER_COLLECTION =
 
 // Workflow xác nhận khai báo Non-BOQ
 const WORKFLOW_KEY = "qivek37anf6";
+
+// Workflow từ chối xác nhận khai báo Non-BOQ
+const REJECT_WORKFLOW_KEY = "cq3qpx1ox9y";
 
 const PAGE_SIZE = 20;
 
@@ -56,6 +61,10 @@ const STATUS_OPTIONS = [
   {
     value: "LOCKED",
     label: "Hệ thống xác nhận",
+  },
+  {
+    value: "NEEDS_REVIEW",
+    label: "Từ chối xác nhận",
   },
 ];
 
@@ -78,6 +87,11 @@ const STATUS_MAP = {
   REPORTED: {
     text: "Đã báo cáo",
     color: "purple",
+  },
+
+  NEEDS_REVIEW: {
+    text: "Từ chối xác nhận",
+    color: "red",
   },
 };
 
@@ -224,10 +238,15 @@ const App = () => {
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
 
   // =======================================================
-  // CONFIRM LOADING
+  // CONFIRM & REJECT LOADING / MODAL STATE
   // =======================================================
 
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [rejectLoading, setRejectLoading] = useState(false);
+  const [rejectModalVisible, setRejectModalVisible] = useState(false);
+  const [rejectTargetIds, setRejectTargetIds] = useState([]);
+  const [rejectTargetRecords, setRejectTargetRecords] = useState([]);
+  const [rejectForm] = Form.useForm();
 
   // =======================================================
   // USER MAP
@@ -700,6 +719,15 @@ const App = () => {
     onChange: (newSelectedRowKeys) => {
       setSelectedRowKeys(newSelectedRowKeys);
     },
+    getCheckboxProps: (record) => {
+      const status = getValue(record, ["status"]);
+      const isConfirmedOrLocked =
+        status === "CONFIRMED" || status === "LOCKED";
+
+      return {
+        disabled: isConfirmedOrLocked,
+      };
+    },
   };
 
   // =======================================================
@@ -921,6 +949,143 @@ const App = () => {
   };
 
   // =======================================================
+  // BUILD REJECT TRIGGER URL
+  // =======================================================
+
+  const buildRejectTriggerUrl = (ids) => {
+    const filterParams = ids
+      .map((id) => `filterByTk[]=${encodeURIComponent(String(id))}`)
+      .join("&");
+
+    return (
+      `${COLLECTION_TRIGGER}:trigger?` +
+      `${filterParams}` +
+      `&triggerWorkflows=` +
+      `${encodeURIComponent(REJECT_WORKFLOW_KEY)}`
+    );
+  };
+
+  // =======================================================
+  // TRIGGER REJECT WORKFLOW
+  // =======================================================
+
+  const triggerRejectWorkflow = async (ids, reason = "") => {
+    if (!REJECT_WORKFLOW_KEY) {
+      message.warning(
+        "Chưa cấu hình REJECT_WORKFLOW_KEY. Vui lòng cấu hình key workflow từ chối.",
+      );
+      return;
+    }
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      message.warning("Không có khai báo nào được chọn.");
+      return;
+    }
+
+    const uniqueIds = [...new Set(ids.map((id) => String(id)))];
+    const url = buildRejectTriggerUrl(uniqueIds);
+
+    console.log("Reject IDs:", uniqueIds);
+    console.log("Reject Workflow URL:", url);
+
+    try {
+      setRejectLoading(true);
+
+      await ctx.request({
+        url,
+        method: "post",
+        data: {
+          rejectNote: reason,
+          reason,
+          rejectReason: reason,
+          ids: uniqueIds,
+        },
+      });
+
+      message.success(
+        uniqueIds.length === 1
+          ? "Từ chối xác nhận khai báo thành công."
+          : `Đã gửi từ chối xác nhận ${uniqueIds.length} khai báo.`,
+      );
+
+      setSelectedRowKeys([]);
+      await loadData(currentPage, activeFilter);
+    } catch (error) {
+      console.error("Reject workflow error:", error);
+      console.error("Reject workflow response:", error?.response?.data);
+
+      const errorMessage =
+        error?.response?.data?.errors?.[0]?.message ||
+        error?.response?.data?.message ||
+        error?.message ||
+        "Từ chối xác nhận khai báo thất bại.";
+
+      message.error(errorMessage);
+    } finally {
+      setRejectLoading(false);
+    }
+  };
+
+  // =======================================================
+  // REJECT MULTIPLE
+  // =======================================================
+
+  const handleRejectSelected = () => {
+    const ids = getConfirmableIds(selectedRowKeys);
+
+    if (ids.length === 0) {
+      message.warning("Vui lòng chọn ít nhất một khai báo đang chờ xác nhận.");
+      return;
+    }
+
+    const selectedRecords = records.filter(
+      (item) =>
+        ids.includes(String(item.id)) || ids.includes(Number(item.id)),
+    );
+
+    setRejectTargetIds(ids);
+    setRejectTargetRecords(selectedRecords);
+    rejectForm.resetFields();
+    setRejectModalVisible(true);
+  };
+
+  // =======================================================
+  // REJECT SINGLE
+  // =======================================================
+
+  const handleRejectSingle = (record) => {
+    const id = record?.id;
+
+    if (id === undefined || id === null || id === "") {
+      message.error("Không xác định được ID khai báo.");
+      return;
+    }
+
+    const status = getValue(record, ["status"]);
+
+    if (status && status !== "PENDING") {
+      message.warning("Khai báo này không còn ở trạng thái Chờ xác nhận.");
+      return;
+    }
+
+    setRejectTargetIds([id]);
+    setRejectTargetRecords([record]);
+    rejectForm.resetFields();
+    setRejectModalVisible(true);
+  };
+
+  // =======================================================
+  // REJECT SUBMIT (FROM MODAL)
+  // =======================================================
+
+  const handleRejectSubmit = async (values) => {
+    const reason = values?.reason?.trim() || "";
+    await triggerRejectWorkflow(rejectTargetIds, reason);
+    setRejectModalVisible(false);
+    rejectForm.resetFields();
+  };
+
+  // =======================================================
   // VIEW RECORD
   // =======================================================
 
@@ -1120,16 +1285,40 @@ const App = () => {
 
       width: 220,
 
-      render: (value) => (
-        <Typography.Text
-          style={{
-            whiteSpace: "normal",
-            wordBreak: "break-word",
-          }}
-        >
-          {value}
-        </Typography.Text>
-      ),
+      render: (value, record) => {
+        const note = value || "";
+        const rejectNote = record?.rejectNote;
+
+        return (
+          <div>
+            {note ? (
+              <Typography.Text
+                style={{
+                  whiteSpace: "normal",
+                  wordBreak: "break-word",
+                }}
+              >
+                {note}
+              </Typography.Text>
+            ) : null}
+            {rejectNote ? (
+              <div style={{ marginTop: note ? 4 : 0 }}>
+                <Typography.Text
+                  type="danger"
+                  style={{
+                    fontSize: 12,
+                    whiteSpace: "normal",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  [Từ chối]: {rejectNote}
+                </Typography.Text>
+              </div>
+            ) : null}
+            {!note && !rejectNote ? "-" : null}
+          </div>
+        );
+      },
     },
 
     // ---------------------------------------------------
@@ -1338,7 +1527,7 @@ const App = () => {
 
       key: "action",
 
-      width: 50,
+      width: 80,
 
       fixed: "right",
 
@@ -1347,40 +1536,34 @@ const App = () => {
       render: (_, record) => {
         const status = getValue(record, ["status"]);
 
-        const canConfirm = !status || status === "PENDING";
+        const canAction = !status || status === "PENDING";
 
         return (
-          <Flex vertical align="center" justify="center">
+          <Flex vertical align="center" justify="center" gap={4}>
             {/* =========================
-                                VIEW
-                            ========================= */}
-
-            {/* <Button
-                                type="text"
-                                icon={
-                                    <EyeOutlined />
-                                }
-                                title="Xem"
-                                onClick={() =>
-                                    handleView(
-                                        record
-                                    )
-                                }
-                            /> */}
-
-            {/* =========================
-                                CONFIRM
-                            ========================= */}
-
+                CONFIRM
+            ========================= */}
             <Button
               type="text"
-              icon={<CheckSquareOutlined />}
-              title={canConfirm ? "Xác nhận" : "Đã xác nhận"}
-              disabled={!canConfirm}
+              icon={<CheckSquareOutlined style={{ fontSize: 20 }} />}
+              title={canAction ? "Xác nhận" : "Đã xác nhận"}
+              disabled={!canAction}
               style={{
-                color: canConfirm ? "#52c41a" : undefined,
+                color: canAction ? "#52c41a" : undefined,
               }}
               onClick={() => handleConfirmSingle(record)}
+            />
+
+            {/* =========================
+                REJECT
+            ========================= */}
+            <Button
+              type="text"
+              danger
+              icon={<CloseSquareOutlined style={{ fontSize: 20 }} />}
+              title={canAction ? "Từ chối xác nhận" : "Đã xử lý"}
+              disabled={!canAction}
+              onClick={() => handleRejectSingle(record)}
             />
           </Flex>
         );
@@ -1550,6 +1733,16 @@ const App = () => {
             >
               Xác nhận khai báo
             </Button>
+
+            <Button
+              danger
+              icon={<CloseSquareOutlined />}
+              disabled={selectedRowKeys.length === 0}
+              loading={rejectLoading}
+              onClick={handleRejectSelected}
+            >
+              Từ chối xác nhận
+            </Button>
           </Flex>
         }
       >
@@ -1607,6 +1800,114 @@ const App = () => {
           }}
         />
       </Card>
+
+      {/* =================================================
+                REJECT MODAL
+            ================================================= */}
+
+      <Modal
+        title="Từ chối xác nhận khai báo"
+        open={rejectModalVisible}
+        onCancel={() => {
+          if (!rejectLoading) {
+            setRejectModalVisible(false);
+            rejectForm.resetFields();
+          }
+        }}
+        onOk={() => rejectForm.submit()}
+        confirmLoading={rejectLoading}
+        okText="Từ chối"
+        cancelText="Hủy"
+        okButtonProps={{
+          danger: true,
+        }}
+        centered
+        destroyOnClose
+      >
+        <Form
+          form={rejectForm}
+          layout="vertical"
+          onFinish={handleRejectSubmit}
+          style={{
+            marginTop: 16,
+          }}
+        >
+          {rejectTargetIds.length === 1 ? (
+            <div
+              style={{
+                marginBottom: 16,
+              }}
+            >
+              <div>
+                <Typography.Text strong>Hạng mục:</Typography.Text>{" "}
+                {getValue(rejectTargetRecords[0], ["itemName"], "Khai báo")}
+              </div>
+              {getValue(
+                rejectTargetRecords[0],
+                ["processTypeName", "processType"],
+              ) ? (
+                <div>
+                  <Typography.Text strong>Công đoạn:</Typography.Text>{" "}
+                  {getValue(
+                    rejectTargetRecords[0],
+                    ["processTypeName", "processType"],
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div
+              style={{
+                marginBottom: 16,
+              }}
+            >
+              <Typography.Text>
+                Bạn đang chọn{" "}
+                <Typography.Text strong>
+                  {rejectTargetIds.length}
+                </Typography.Text>{" "}
+                khai báo để từ chối xác nhận.
+              </Typography.Text>
+              {selectedRowKeys.length > rejectTargetIds.length ? (
+                <div
+                  style={{
+                    marginTop: 4,
+                  }}
+                >
+                  <Typography.Text
+                    type="secondary"
+                    style={{
+                      fontSize: 13,
+                    }}
+                  >
+                    (Có {selectedRowKeys.length - rejectTargetIds.length} khai báo
+                    đã được xử lý hoặc không ở trạng thái Chờ xác nhận sẽ được bỏ
+                    qua)
+                  </Typography.Text>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          <Form.Item
+            label="Lý do từ chối"
+            name="reason"
+            rules={[
+              {
+                required: true,
+                message: "Vui lòng nhập lý do từ chối xác nhận!",
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={4}
+              placeholder="Nhập lý do từ chối..."
+              maxLength={500}
+              showCount
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 };

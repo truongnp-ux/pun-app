@@ -1774,6 +1774,7 @@ const App = () => {
             declarationDate,
 
             note: String(values.note).trim(),
+            status: "PENDING",
           });
 
           // ---------------------------------

@@ -100,8 +100,12 @@ const statusConfig = {
     text: "Đã xác nhận",
   },
   LOCKED: {
+    color: "success",
+    text: "Hệ thống đã xác nhận",
+  },
+  NEEDS_REVIEW: {
     color: "red",
-    text: "Đã khoá",
+    text: "Cần kiểm tra",
   },
 };
 
@@ -2279,7 +2283,7 @@ const App = () => {
         title: "Tỷ trọng",
         dataIndex: "weight",
         key: "weight",
-        width: 100,
+        width: 80,
         render: (value) => (
           <Typography.Text>{formatNumber(value) + "%"}</Typography.Text>
         ),
@@ -2289,7 +2293,7 @@ const App = () => {
         title: "Trạng thái",
         dataIndex: "status",
         key: "status",
-        width: 100,
+        width: 150,
         align: "center",
         render: (status, record) => {
           const config = statusConfig[status] || {

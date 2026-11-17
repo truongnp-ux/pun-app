@@ -79,6 +79,33 @@ const PERCENT_EPSILON = 0.000000001;
 const PAGE_SIZE = 200;
 
 // =========================================================
+// STATUS MAP
+// =========================================================
+
+const PROCESS_STATUS_MAP = {
+  PENDING: {
+    text: "Chờ xác nhận",
+    color: "gold",
+  },
+  CONFIRMED: {
+    text: "Đã xác nhận",
+    color: "green",
+  },
+  LOCKED: {
+    text: "Hệ thống xác nhận",
+    color: "green",
+  },
+  NEEDS_REVIEW: {
+    text: "Cần kiểm tra lại",
+    color: "red",
+  },
+  REPORTED: {
+    text: "Đã báo cáo",
+    color: "purple",
+  },
+};
+
+// =========================================================
 // HELPER
 // =========================================================
 
@@ -783,6 +810,7 @@ const App = () => {
 
             "declarationDate",
             "note",
+            "status",
           ],
 
           appends: ["masterDataApp", "employeeWorkers.employee"],
@@ -1029,6 +1057,15 @@ const App = () => {
           .map((worker) => Number(getRelationId(worker.idEmployee)))
           .filter((id) => !Number.isNaN(id));
 
+        const declarationStatus = existingDeclaration?.status;
+
+        const isConfirmedOrLocked =
+          declarationStatus === "CONFIRMED" || declarationStatus === "LOCKED";
+
+        const isWeightZero = Number(item.weightRatio) === 0;
+
+        const disabled = isWeightZero || isConfirmedOrLocked;
+
         return {
           key: item.id,
 
@@ -1038,7 +1075,13 @@ const App = () => {
 
           weight: item.weightRatio * 100,
 
-          disabled: Number(item.weightRatio) === 0,
+          disabled,
+
+          isWeightZero,
+
+          isConfirmedOrLocked,
+
+          status: declarationStatus || null,
 
           masterData: item,
 
@@ -1118,9 +1161,9 @@ const App = () => {
   const getEmployeeSkillLevelId = (employee) => {
     return Number(
       getRelationId(employee?.idSkillLevel) ||
-        employee?.skillLevel?.id ||
-        employee?.skill_level?.id ||
-        0,
+      employee?.skillLevel?.id ||
+      employee?.skill_level?.id ||
+      0,
     );
   };
 
@@ -1311,7 +1354,13 @@ const App = () => {
     }
 
     if (record.disabled) {
-      message.warning("Không thể cập nhật công đoạn có tỷ trọng bằng 0.");
+      if (record.isConfirmedOrLocked) {
+        message.warning(
+          "Công đoạn đã được xác nhận hoặc khóa, không thể chỉnh sửa.",
+        );
+      } else {
+        message.warning("Không thể cập nhật công đoạn có tỷ trọng bằng 0.");
+      }
 
       return;
     }
@@ -1609,6 +1658,15 @@ const App = () => {
       return;
     }
 
+    const hasEditableRow = processRows.some((row) => !row.disabled);
+    if (!hasEditableRow) {
+      message.warning(
+        "Tất cả công đoạn đều đã ở trạng thái Đã xác nhận/Hệ thống xác nhận hoặc có tỷ trọng 0, không thể chỉnh sửa.",
+      );
+
+      return;
+    }
+
     Modal.confirm({
       title: "Xác nhận cập nhật",
 
@@ -1627,7 +1685,7 @@ const App = () => {
 
           const declarationDate =
             values.declarationDate &&
-            typeof values.declarationDate.format === "function"
+              typeof values.declarationDate.format === "function"
               ? values.declarationDate.format("YYYY-MM-DD")
               : null;
 
@@ -1914,6 +1972,7 @@ const App = () => {
 
                   declarationDate,
                   note: row.note || "",
+                  status: "PENDING",
                 },
               );
             } else {
@@ -1938,6 +1997,7 @@ const App = () => {
 
                 declarationDate,
                 note: row.note || "",
+                status: "PENDING",
               });
 
               childDeclarationId = childDeclaration?.id;
@@ -2021,9 +2081,8 @@ const App = () => {
   const parentItemOptions = parentItems.map((item) => ({
     value: item.id,
 
-    label: `${item.itemName || "-"}${
-      item.boqCode ? ` (BOQ: ${item.boqCode})` : ""
-    }`,
+    label: `${item.itemName || "-"}${item.boqCode ? ` (BOQ: ${item.boqCode})` : ""
+      }`,
   }));
 
   const areaSelectOptions = areaOptions.map((item) => {
@@ -2284,6 +2343,25 @@ const App = () => {
         <Typography.Text>{formatNumber(value) + "%"}</Typography.Text>
       ),
     },
+    {
+      title: "Trạng thái",
+      dataIndex: "status",
+      key: "status",
+      width: 140,
+      align: "center",
+      render: (value, record) => {
+        if (!record.declarationId) {
+          return <Tag color="default">Chưa khai báo</Tag>;
+        }
+
+        const statusInfo = PROCESS_STATUS_MAP[value] || {
+          text: value || "Chờ xác nhận",
+          color: "gold",
+        };
+
+        return <Tag color={statusInfo.color}>{statusInfo.text}</Tag>;
+      },
+    },
 
     {
       title: "Nhân viên thực hiện",
@@ -2338,7 +2416,6 @@ const App = () => {
         );
       },
     },
-
     {
       title: "Ghi chú",
       dataIndex: "note",
@@ -2741,6 +2818,10 @@ const App = () => {
               htmlType="submit"
               icon={<SaveOutlined />}
               loading={loading}
+              disabled={
+                processRows.length > 0 &&
+                processRows.every((row) => row.disabled)
+              }
             >
               Lưu
             </Button>
