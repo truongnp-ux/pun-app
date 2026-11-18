@@ -17,6 +17,7 @@ const {
   Checkbox,
   Tooltip,
   TimePicker,
+  Card,
 } = antd;
 
 const {
@@ -26,6 +27,7 @@ const {
   DeleteOutlined,
   ReloadOutlined,
   SyncOutlined,
+  InfoCircleOutlined,
 } = antdIcons;
 
 const { useState, useEffect, useMemo } = React;
@@ -45,6 +47,8 @@ const EMPLOYEE_COLLECTION = "PUN_Employees";
 const WORKING_HOURS_COLLECTION = "PUN_Working_Hours";
 
 const SYSTEM_CONFIG_COLLECTION = "PUN_System_Configurations";
+
+const PARADISE_CHECK_IN_COLLECTION = "checkINParadise";
 
 // =========================================================
 // CONSTANT
@@ -88,6 +92,10 @@ const getRelationId = (value) => {
   }
 
   return value;
+};
+
+const round = (value) => {
+  return Math.round(value);
 };
 
 const toNumber = (value, defaultValue = 0) => {
@@ -155,6 +163,7 @@ const App = () => {
   // =======================================================
 
   const [workingRows, setWorkingRows] = useState([]);
+  const [existingWorkingHours, setExistingWorkingHours] = useState([]);
 
   // =======================================================
   // EMPLOYEE MODAL
@@ -184,6 +193,10 @@ const App = () => {
   const [syncCheckInTime, setSyncCheckInTime] = useState(() =>
     dayjs("2000-01-01 07:30"),
   );
+
+  const [isSyncingCheckInFromParadise, setIsSyncingCheckInFromParadise] = useState(false);
+
+  const workingDate = Form.useWatch("workingDate", form);
 
   // =======================================================
   // SYSTEM CONFIGURATION
@@ -359,10 +372,13 @@ const App = () => {
   // HANDLE WORKING DATE CHANGE (AUTO WEEKEND CHECK)
   // =======================================================
 
-  const handleWorkingDateChange = (date) => {
+  const handleWorkingDateChange = async (date) => {
+    setIsSyncingCheckInFromParadise(false);
+    setWorkingRows([]);
     if (!date) {
       setDayType(DAY_TYPE.NORMAL);
-
+      setExistingWorkingHours([]);
+      setEmployees([]);
       return;
     }
 
@@ -383,6 +399,10 @@ const App = () => {
     } else {
       setDayType(DAY_TYPE.NORMAL);
     }
+
+    // Load existing working hours & load employees filtered by notIn
+    const existing = await loadExistingWorkingHours(date);
+    await loadEmployees("", date, existing);
   };
 
   // =======================================================
@@ -410,12 +430,78 @@ const App = () => {
   }, []);
 
   // =======================================================
+  // LOAD EXISTING WORKING HOURS
+  // =======================================================
+
+  const loadExistingWorkingHours = async (targetDate) => {
+    if (!targetDate) {
+      setExistingWorkingHours([]);
+      return [];
+    }
+
+    const dateStr =
+      typeof targetDate.format === "function"
+        ? targetDate.format("YYYY-MM-DD")
+        : dayjs(targetDate).format("YYYY-MM-DD");
+
+    try {
+      const response = await ctx.request({
+        url: `${WORKING_HOURS_COLLECTION}:list`,
+        method: "get",
+        params: {
+          page: 1,
+          pageSize: 10000,
+          fields: [
+            "id",
+            "idEmployee",
+            "workingDate",
+            "workingHours",
+            "checkInTime",
+            "checkOutTime",
+            "dayType",
+            "salaryCoefficient",
+            "isSyncByParadise",
+          ],
+          filter: JSON.stringify({
+            workingDate: {
+              $eq: dateStr,
+            },
+          }),
+        },
+      });
+
+      const data = response?.data?.data || [];
+      setExistingWorkingHours(data);
+      return data;
+    } catch (error) {
+      console.error("Load existing working hours error:", error);
+      setExistingWorkingHours([]);
+      return [];
+    }
+  };
+
+  // =======================================================
   // LOAD EMPLOYEES
   // =======================================================
 
-  const loadEmployees = async (keyword = "") => {
+  const loadEmployees = async (keyword = "", targetDate, existingHoursData) => {
     try {
       setEmployeeLoading(true);
+
+      const effectiveDate =
+        targetDate || form.getFieldValue("workingDate") || dayjs();
+      let existingHours = existingHoursData;
+      if (!existingHours && effectiveDate) {
+        existingHours = await loadExistingWorkingHours(effectiveDate);
+      }
+
+      const existingEmployeeIds = [
+        ...new Set(
+          (existingHours || [])
+            .map((record) => Number(getRelationId(record.idEmployee)))
+            .filter((id) => !Number.isNaN(id) && id > 0),
+        ),
+      ];
 
       const baseConditions = [
         {
@@ -423,19 +509,25 @@ const App = () => {
             $empty: true,
           },
         },
-
         {
           status: {
             $eq: "ACTIVE",
           },
         },
-
         {
           idPosition: {
             $notIn: [1, 2, 7, 8, 9, 12],
           },
         },
       ];
+
+      if (existingEmployeeIds.length > 0) {
+        baseConditions.push({
+          id: {
+            $notIn: existingEmployeeIds,
+          },
+        });
+      }
 
       // ===================================================
       // SEARCH CODE / NAME
@@ -449,7 +541,6 @@ const App = () => {
                 $includes: keyword.trim(),
               },
             },
-
             {
               name: {
                 $includes: keyword.trim(),
@@ -469,43 +560,31 @@ const App = () => {
 
       const response = await ctx.request({
         url: `${EMPLOYEE_COLLECTION}:list`,
-
         method: "get",
-
         params: {
           page: 1,
-
           pageSize: 100000,
-
           sort: ["code", "name"],
-
           fields: ["id", "code", "name", "idPosition", "status", "deletedAt"],
-
           appends: ["Position", "skillLevel"],
-
           filter: JSON.stringify(filter),
         },
       });
 
       const data = response?.data?.data || [];
+      const existingSet = new Set(existingEmployeeIds);
+      const filteredData = data.filter(
+        (emp) => !existingSet.has(Number(emp.id)),
+      );
 
-      setEmployees(data);
+      setEmployees(filteredData);
     } catch (error) {
       console.error("Load employees error:", error);
-
       message.error("Không thể tải danh sách nhân viên.");
     } finally {
       setEmployeeLoading(false);
     }
   };
-
-  // =======================================================
-  // INITIAL EMPLOYEE LOAD
-  // =======================================================
-
-  useEffect(() => {
-    loadEmployees();
-  }, []);
 
   // =======================================================
   // FILTER EMPLOYEES
@@ -522,8 +601,16 @@ const App = () => {
       workingRows.map((row) => Number(row.idEmployee)),
     );
 
+    const existingIdSet = new Set(
+      existingWorkingHours.map((record) =>
+        Number(getRelationId(record.idEmployee)),
+      ),
+    );
+
     const availableEmployees = employees.filter(
-      (employee) => !selectedIds.has(Number(employee.id)),
+      (employee) =>
+        !selectedIds.has(Number(employee.id)) &&
+        !existingIdSet.has(Number(employee.id)),
     );
 
     return availableEmployees.filter((employee) => {
@@ -532,7 +619,7 @@ const App = () => {
 
       const positionId = Number(
         getRelationId(employee?.idPosition) ??
-          getRelationId(employee?.Position),
+        getRelationId(employee?.Position),
       );
 
       const skillId = Number(getRelationId(employee?.skillLevel));
@@ -605,6 +692,12 @@ const App = () => {
     );
   };
 
+  const getEmployeeByCode = (employeeCode) => {
+    return employees.find(
+      (employee) => String(employee.code) === String(employeeCode),
+    );
+  };
+
   // =======================================================
   // SELECTED EMPLOYEE IDS
   // =======================================================
@@ -655,8 +748,12 @@ const App = () => {
           DEFAULT_CHECK_IN_TIME,
           DEFAULT_WORKING_HOURS,
         ),
+        addedAt: dayjs().format("YYYY-MM-DD HH:mm:ss"),
       })),
     ];
+    newRows.sort((a, b) => {
+      return dayjs(b.addedAt).diff(dayjs(a.addedAt));
+    });
 
     setWorkingRows(newRows);
 
@@ -711,6 +808,7 @@ const App = () => {
   const resetSelectedEmployees = () => {
     setWorkingRows([]);
     setSelectedEmployeeIds([]);
+    setIsSyncingCheckInFromParadise(false);
   };
 
   // =======================================================
@@ -816,72 +914,6 @@ const App = () => {
   };
 
   // =======================================================
-  // CHECK EXISTING WORKING HOURS
-  // =======================================================
-
-  const checkExistingWorkingHours = async (employeeIds, workingDate) => {
-    if (
-      !Array.isArray(employeeIds) ||
-      employeeIds.length === 0 ||
-      !workingDate
-    ) {
-      return [];
-    }
-
-    const normalizedEmployeeIds = employeeIds.map((id) => Number(id));
-
-    try {
-      const response = await ctx.request({
-        url: `${WORKING_HOURS_COLLECTION}:list`,
-
-        method: "get",
-
-        params: {
-          page: 1,
-
-          pageSize: 10000,
-
-          fields: [
-            "id",
-
-            "idEmployee",
-
-            "workingDate",
-
-            "workingHours",
-
-            "dayType",
-
-            "salaryCoefficient",
-          ],
-
-          filter: JSON.stringify({
-            $and: [
-              {
-                idEmployee: {
-                  $in: normalizedEmployeeIds,
-                },
-              },
-
-              {
-                workingDate: {
-                  $eq: workingDate,
-                },
-              },
-            ],
-          }),
-        },
-      });
-
-      return response?.data?.data || [];
-    } catch (error) {
-      console.error("Check existing working hours error:", error);
-
-      throw new Error("Không thể kiểm tra dữ liệu điểm danh hiện có.");
-    }
-  };
-
-  // =======================================================
   // CREATE WORKING HOURS FOR ROWS
   // =======================================================
 
@@ -900,8 +932,7 @@ const App = () => {
 
       let formattedCheckOut = null;
       const outTime =
-        row.checkOutTime ||
-        calculateCheckOutTimeStr(inTime, row.workingHours);
+        row.checkOutTime;
       if (outTime) {
         if (typeof outTime.format === "function") {
           formattedCheckOut = `${workingDate} ${outTime.format("HH:mm:ss")}`;
@@ -916,7 +947,7 @@ const App = () => {
 
         workingDate,
 
-        workingHours: Number(row.workingHours),
+        workingHours: round(Number(row.workingHours)),
 
         checkInTime: formattedCheckIn,
 
@@ -925,6 +956,8 @@ const App = () => {
         dayType: dayType,
 
         salaryCoefficient: Number(salaryCoefficient),
+
+        isSyncByParadise: Boolean(row.isSyncByParadise),
       };
     });
 
@@ -1153,136 +1186,6 @@ const App = () => {
     const displayDate = values.workingDate.format("DD/MM/YYYY");
 
     try {
-      setLoading(true);
-
-      // ===================================================
-      // GET ALL EMPLOYEE IDS
-      // ===================================================
-
-      const employeeIds = workingRows.map((row) => Number(row.idEmployee));
-
-      // ===================================================
-      // CHECK EXISTING WORKING HOURS
-      // ===================================================
-
-      const existingRecords = await checkExistingWorkingHours(
-        employeeIds,
-
-        workingDate,
-      );
-
-      // ===================================================
-      // GET EXISTING EMPLOYEE IDS
-      // ===================================================
-
-      const existingEmployeeIds = [
-        ...new Set(
-          existingRecords
-
-            .map((record) => Number(getRelationId(record.idEmployee)))
-
-            .filter((id) => !Number.isNaN(id)),
-        ),
-      ];
-
-      // ===================================================
-      // GET ROWS TO CREATE
-      // ===================================================
-
-      const rowsToCreate = workingRows.filter(
-        (row) => !existingEmployeeIds.includes(Number(row.idEmployee)),
-      );
-
-      // ===================================================
-      // GET DUPLICATE EMPLOYEES
-      // ===================================================
-
-      const duplicateEmployees = workingRows
-
-        .filter((row) => existingEmployeeIds.includes(Number(row.idEmployee)))
-
-        .map((row) => getEmployeeById(row.idEmployee))
-
-        .filter(Boolean);
-
-      // ===================================================
-      // ALL EMPLOYEES ALREADY HAVE WORKING HOURS
-      // ===================================================
-
-      if (rowsToCreate.length === 0) {
-        message.warning(
-          `Các nhân viên được chọn đã điểm danh ngày ${displayDate}.`,
-        );
-
-        return;
-      }
-
-      // ===================================================
-      // FOUND DUPLICATE EMPLOYEES
-      // ===================================================
-
-      if (duplicateEmployees.length > 0) {
-        var employeeNames = duplicateEmployees
-
-          .slice(0, MAX_DISPLAY_EMPLOYEES)
-
-          .map(
-            (employee) => employee.name || employee.code || `ID ${employee.id}`,
-          )
-
-          .join(", ");
-
-        if (duplicateEmployees.length > MAX_DISPLAY_EMPLOYEES) {
-          employeeNames += ` và ${duplicateEmployees.length - MAX_DISPLAY_EMPLOYEES} nhân viên khác`;
-        }
-
-        Modal.confirm({
-          title: "Nhân viên đã điểm danh",
-
-          content: (
-            <div>
-              <Typography.Paragraph>
-                Nhân viên{" "}
-                <Typography.Text strong>{employeeNames}</Typography.Text> đã
-                điểm danh ngày{" "}
-                <Typography.Text strong>{displayDate}</Typography.Text>.
-              </Typography.Paragraph>
-
-              <Typography.Paragraph
-                type="secondary"
-                style={{
-                  marginBottom: 0,
-                }}
-              >
-                Hệ thống sẽ bỏ qua các nhân viên này. Bạn có muốn tiếp tục?
-              </Typography.Paragraph>
-            </div>
-          ),
-
-          okText: "Tiếp tục",
-
-          cancelText: "Hủy",
-
-          centered: true,
-
-          onOk: async () => {
-            await submitWorkingHours(
-              rowsToCreate,
-
-              workingDate,
-
-              displayDate,
-            );
-          },
-        });
-
-        return;
-      }
-
-      // ===================================================
-      // NO DUPLICATE
-      // ===================================================
-
       Modal.confirm({
         title: "Xác nhận lưu điểm danh",
 
@@ -1290,7 +1193,7 @@ const App = () => {
           <div>
             <Typography.Paragraph>
               Bạn đang tạo điểm danh cho{" "}
-              <Typography.Text strong>{rowsToCreate.length}</Typography.Text>{" "}
+              <Typography.Text strong>{workingRows.length}</Typography.Text>{" "}
               nhân viên ngày{" "}
               <Typography.Text strong>{displayDate}</Typography.Text>.
             </Typography.Paragraph>
@@ -1320,7 +1223,7 @@ const App = () => {
 
         onOk: async () => {
           await submitWorkingHours(
-            rowsToCreate,
+            workingRows,
 
             workingDate,
 
@@ -1331,7 +1234,7 @@ const App = () => {
     } catch (error) {
       console.error("Submit working hours error:", error);
 
-      message.error(error?.message || "Không thể kiểm tra dữ liệu điểm danh.");
+      message.error(error?.message || "Lưu điểm danh thất bại.");
     } finally {
       setLoading(false);
     }
@@ -1392,6 +1295,8 @@ const App = () => {
   const employeeRowSelection = {
     selectedRowKeys: selectedEmployeeIds,
 
+    preserveSelectedRowKeys: true,
+
     onChange: (keys) => {
       const normalizedKeys = keys.map((key) => Number(key));
 
@@ -1433,50 +1338,152 @@ const App = () => {
     }
   };
 
+  const syncCheckInFromParadise = async () => {
+    if (!workingDate) {
+      message.error("Vui lòng chọn ngày công.");
+      return;
+    }
+
+    const formattedWorkingDate =
+      typeof workingDate.format === "function"
+        ? workingDate.format("YYYY-MM-DD")
+        : dayjs(workingDate).format("YYYY-MM-DD");
+
+    try {
+      setLoading(true);
+      setIsSyncingCheckInFromParadise(true);
+
+      const employeeCodes = employees.map((employee) => employee.code);
+
+      const response = await ctx.request({
+        url: `${PARADISE_CHECK_IN_COLLECTION}:list`,
+
+        method: "get",
+
+        params: {
+          page: 1,
+          pageSize: 10000,
+          fields: ["id", "AttDate", "AttStart", "AttEnd", "EmployeeID", "WorkingTime"],
+          filter: JSON.stringify({
+            $and: [
+              {
+                AttDate: {
+                  $dateOn: formattedWorkingDate,
+                },
+              },
+              {
+                AttStart: {
+                  $notEmpty: true,
+                },
+              },
+              {
+                EmployeeID: {
+                  $in: employeeCodes,
+                },
+              },
+            ],
+          }),
+        },
+      });
+
+      const data = response?.data?.data || [];
+
+      
+const dataGroupUnique = Object.values(
+  data.reduce((acc, item) => {
+    const key = `${item.EmployeeID}-${item.AttDate}`;
+
+    if (!acc[key]) {
+      acc[key] = {
+        ...item,
+        WorkingTime: Number(item.WorkingTime) || 0,
+      };
+    } else {
+      const current = acc[key];
+
+      // Lấy giờ vào sớm nhất
+      if (
+        item.AttStart &&
+        (!current.AttStart || item.AttStart < current.AttStart)
+      ) {
+        current.AttStart = item.AttStart;
+      }
+
+      // Lấy giờ ra muộn nhất
+      if (
+        item.AttEnd &&
+        (!current.AttEnd || item.AttEnd > current.AttEnd)
+      ) {
+        current.AttEnd = item.AttEnd;
+      } else if (item.AttStart && item.AttStart > current.AttEnd) {
+        current.AttEnd = item.AttStart;
+      }
+
+      // Cộng tổng thời gian làm việc
+      current.WorkingTime += Number(item.WorkingTime) || 0;
+    }
+
+    return acc;
+  }, {})
+);
+
+console.log('dataGroupUnique', dataGroupUnique);
+
+
+      const formatTime = (timeVal, fmt = "HH:mm") => {
+        if (!timeVal) return "";
+        const d = dayjs(timeVal);
+        return typeof d.tz === "function"
+          ? d.tz("Asia/Ho_Chi_Minh").format(fmt)
+          : d.format(fmt);
+      };
+
+      const workingRows = dataGroupUnique
+        .map((item) => {
+          const employee = getEmployeeByCode(item.EmployeeID);
+          if (!employee) {
+            return null;
+          }
+          return {
+            key: employee.id,
+            idEmployee: employee.id,
+            checkInTime: formatTime(item.AttStart, "HH:mm"),
+            checkOutTime: item.AttEnd ? formatTime(item.AttEnd, "HH:mm") : null,
+            workingHours: item.WorkingTime ? round(item.WorkingTime) : DEFAULT_WORKING_HOURS,
+            isSyncByParadise: true,
+            addedAt: formatTime(item.AttStart, "YYYY-MM-DD HH:mm:ss"),
+          };
+        })
+        .filter(Boolean);
+
+      setWorkingRows(workingRows);
+      message.success(`Đã đồng bộ ${workingRows.length} nhân viên từ Paradise.`);
+    } catch (error) {
+      console.error("Sync check in from Paradise error:", error);
+      message.error(error?.message || "Không thể đồng bộ chấm công từ Paradise.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // =======================================================
   // WORKING HOURS COLUMNS
   // =======================================================
 
   const workingColumns = [
     {
-      title: "STT",
-
-      key: "index",
-
-      width: 50,
-
-      align: "center",
-
-      render: (_, __, index) => index + 1,
-    },
-
-    {
-      title: "Mã nhân viên",
-
-      key: "code",
-
-      width: 120,
-
-      render: (_, record) => {
-        const employee = getEmployeeById(record.idEmployee);
-
-        return <Typography.Text>{employee?.code || "-"}</Typography.Text>;
-      },
-    },
-
-    {
       title: "Nhân viên",
+
+      key: "name",
 
       width: 180,
 
-      key: "employee",
-
       render: (_, record) => {
         const employee = getEmployeeById(record.idEmployee);
-
-        return (
-          <Typography.Text strong>{employee?.name || "-"}</Typography.Text>
-        );
+        return <Flex vertical gap={2} align="start">
+          <Typography.Text strong>{employee?.name || "-"} {record.isSyncByParadise ? <Tag color="blue" style={{ fontWeight: 400 }}>Đồng bộ từ Paradise</Tag> : null}</Typography.Text>
+          <Typography.Text type="secondary">CODE:{employee?.code || "-"}</Typography.Text>
+        </Flex>;
       },
     },
 
@@ -1487,29 +1494,34 @@ const App = () => {
 
       width: 100,
 
-      render: (_, record) => (
-        <InputNumber
-          min={MIN_WORKING_HOURS}
-          max={MAX_WORKING_HOURS}
-          step={0.5}
-          precision={2}
-          style={{
-            width: "100%",
-          }}
-          value={record.workingHours}
-          placeholder="Nhập số giờ"
-          addonAfter="giờ"
-          onChange={(value) =>
-            updateWorkingRow(
-              record.idEmployee,
+      render: (_, record) => {
+        if (record.isSyncByParadise) {
+          return <Typography.Text >{record.workingHours} giờ <Tooltip title="Hệ thống sẽ tự động đồng bộ khi có dữ liệu từ Paradise"><InfoCircleOutlined style={{ color: "#1890ff" }} /></Tooltip></Typography.Text>;
+        }
+        return (
+          <InputNumber
+            min={MIN_WORKING_HOURS}
+            max={MAX_WORKING_HOURS}
+            step={0.5}
+            precision={2}
+            style={{
+              width: "100%",
+            }}
+            value={record.workingHours}
+            placeholder="Nhập số giờ"
+            addonAfter="giờ"
+            onChange={(value) =>
+              updateWorkingRow(
+                record.idEmployee,
 
-              "workingHours",
+                "workingHours",
 
-              value,
-            )
-          }
-        />
-      ),
+                value,
+              )
+            }
+          />
+        )
+      },
     },
 
     {
@@ -1519,30 +1531,35 @@ const App = () => {
 
       width: 120,
 
-      render: (_, record) => (
-        <TimePicker
-          format="HH:mm"
-          placeholder="07:30"
-          allowClear={false}
-          style={{
-            width: "100%",
-          }}
-          value={
-            record.checkInTime
-              ? typeof record.checkInTime.format === "function"
-                ? record.checkInTime
-                : dayjs(`2000-01-01 ${record.checkInTime}`)
-              : dayjs(`2000-01-01 ${DEFAULT_CHECK_IN_TIME}`)
-          }
-          onChange={(time) =>
-            updateWorkingRow(
-              record.idEmployee,
-              "checkInTime",
-              time ? time.format("HH:mm") : DEFAULT_CHECK_IN_TIME,
-            )
-          }
-        />
-      ),
+      render: (_, record) => {
+        if (record.isSyncByParadise) {
+          return <Typography.Text >{record.checkInTime}</Typography.Text>;
+        }
+        return (
+          <TimePicker
+            format="HH:mm"
+            placeholder="07:30"
+            allowClear={false}
+            style={{
+              width: "100%",
+            }}
+            value={
+              record.checkInTime
+                ? typeof record.checkInTime.format === "function"
+                  ? record.checkInTime
+                  : dayjs(`2000-01-01 ${record.checkInTime}`)
+                : dayjs(`2000-01-01 ${DEFAULT_CHECK_IN_TIME}`)
+            }
+            onChange={(time) =>
+              updateWorkingRow(
+                record.idEmployee,
+                "checkInTime",
+                time ? time.format("HH:mm") : DEFAULT_CHECK_IN_TIME,
+              )
+            }
+          />
+        )
+      },
     },
 
     {
@@ -1553,6 +1570,12 @@ const App = () => {
       width: 120,
 
       render: (_, record) => {
+        if (record.isSyncByParadise) {
+          if (!record.checkOutTime) {
+            return <Typography.Text>Chưa có <Tooltip title="Hệ thống sẽ tự động đồng bộ khi có dữ liệu từ Paradise"><InfoCircleOutlined style={{ color: "#1890ff" }} /></Tooltip></Typography.Text>;
+          }
+          return <Typography.Text >{record.checkOutTime}</Typography.Text>;
+        }
         const outTimeVal = record.checkOutTime
           ? typeof record.checkOutTime.format === "function"
             ? record.checkOutTime
@@ -1595,6 +1618,7 @@ const App = () => {
         <Tooltip title="Xóa nhân viên">
           <Button
             danger
+            disabled={record.isSyncByParadise}
             type="text"
             icon={<DeleteOutlined />}
             onClick={() => removeEmployee(record.idEmployee)}
@@ -1677,46 +1701,31 @@ const App = () => {
             </Flex>
           </Flex>
 
-          {/* ============================================= */}
-          {/* EMPLOYEE HEADER */}
-          {/* ============================================= */}
+          <Card title="Danh sách nhân viên"
+            extra={
+              <Flex gap={8} wrap="wrap">
+                <Button
+                  disabled={workingRows.length === 0}
+                  onClick={resetSelectedEmployees}
+                >
+                  Đặt lại
+                </Button>
 
-          <Flex
-            justify="space-between"
-            align="center"
-            wrap="wrap"
-            gap={12}
-            style={{
-              marginTop: 8,
+                <Button
+                  htmlType="button"
+                  icon={<SyncOutlined />}
+                  variant="outlined"
+                  color="primary"
+                  onClick={(e) => {
+                    e?.preventDefault?.();
+                    e?.stopPropagation?.();
+                    syncCheckInFromParadise();
+                  }}
+                >
+                  Đồng bộ chấm công từ Paradise
+                </Button>
 
-              marginBottom: 12,
-            }}
-          >
-            <Flex vertical gap={2}>
-              <Typography.Title
-                level={5}
-                style={{
-                  margin: 0,
-                }}
-              >
-                Danh sách nhân viên
-              </Typography.Title>
-
-              <Typography.Text type="secondary">
-                Mặc định số giờ công của nhân viên mới là{" "}
-                {DEFAULT_WORKING_HOURS} giờ.
-              </Typography.Text>
-            </Flex>
-
-            <Flex gap={8} wrap="wrap">
-              <Button
-                disabled={workingRows.length === 0}
-                onClick={resetSelectedEmployees}
-              >
-                Đặt lại
-              </Button>
-
-              <Button
+                {/* <Button
                 icon={<SyncOutlined />}
                 disabled={workingRows.length === 0}
                 onClick={openSyncWorkingHoursModal}
@@ -1730,62 +1739,66 @@ const App = () => {
                 onClick={openSyncCheckInModal}
               >
                 Đồng bộ giờ vào
-              </Button>
+              </Button> */}
 
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={openEmployeeModal}
-              >
-                Thêm nhân viên
-              </Button>
-            </Flex>
-          </Flex>
-
-          {/* ============================================= */}
-          {/* WORKING HOURS TABLE */}
-          {/* ============================================= */}
-
-          <Table
-            rowKey="key"
-            bordered
-            size="middle"
-            columns={workingColumns}
-            dataSource={workingRows}
-            pagination={{
-              defaultPageSize: 10,
-              showSizeChanger: true,
-              pageSizeOptions: ["10", "20", "50", "100"],
-              showTotal: (total) => `Tổng ${total} nhân viên`,
-            }}
-            scroll={{
-              x: 720,
-            }}
-            locale={{
-              emptyText: (
-                <Flex
-                  vertical
-                  align="center"
-                  gap={12}
-                  style={{
-                    padding: 24,
-                  }}
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  disabled={!isSyncingCheckInFromParadise}
+                  onClick={openEmployeeModal}
                 >
-                  <Typography.Text type="secondary">
-                    Chưa có nhân viên nào được chọn.
-                  </Typography.Text>
+                  Thêm nhân viên
+                </Button>
+              </Flex>
+            }
+          >
 
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={openEmployeeModal}
+            {/* ============================================= */}
+            {/* WORKING HOURS TABLE */}
+            {/* ============================================= */}
+
+            <Table
+              rowKey="key"
+              bordered
+              size="middle"
+              columns={workingColumns}
+              dataSource={workingRows}
+              pagination={{
+                defaultPageSize: 10,
+                showSizeChanger: true,
+                pageSizeOptions: ["10", "20", "50", "100"],
+                showTotal: (total) => `Tổng ${total} nhân viên`,
+              }}
+              scroll={{
+                x: 720,
+              }}
+              locale={{
+                emptyText: (
+                  <Flex
+                    vertical
+                    align="center"
+                    gap={12}
+                    style={{
+                      padding: 24,
+                    }}
                   >
-                    Thêm nhân viên
-                  </Button>
-                </Flex>
-              ),
-            }}
-          />
+                    <Typography.Text type="secondary">
+                      Chưa có nhân viên nào được chọn.
+                    </Typography.Text>
+
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      disabled={!isSyncingCheckInFromParadise}
+                      onClick={openEmployeeModal}
+                    >
+                      Thêm nhân viên
+                    </Button>
+                  </Flex>
+                ),
+              }}
+            />
+          </Card>
 
           {/* ============================================= */}
           {/* SAVE */}
@@ -2037,8 +2050,8 @@ const App = () => {
                   key={t}
                   color={
                     syncCheckInTime &&
-                    typeof syncCheckInTime.format === "function" &&
-                    syncCheckInTime.format("HH:mm") === t
+                      typeof syncCheckInTime.format === "function" &&
+                      syncCheckInTime.format("HH:mm") === t
                       ? "blue"
                       : "default"
                   }

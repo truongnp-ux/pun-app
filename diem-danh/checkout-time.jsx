@@ -15,9 +15,10 @@ const {
   Select,
   TimePicker,
   Tooltip,
+  Alert,
 } = antd;
 
-const { SaveOutlined, UserOutlined, ReloadOutlined, SyncOutlined } = antdIcons;
+const { SaveOutlined, UserOutlined, ReloadOutlined, SyncOutlined, InfoCircleOutlined } = antdIcons;
 
 const { useState, useEffect, useMemo } = React;
 
@@ -33,6 +34,7 @@ const dayjs = ctxDayjs || window.dayjs;
 
 const EMPLOYEE_COLLECTION = "PUN_Employees";
 const WORKING_HOURS_COLLECTION = "PUN_Working_Hours";
+const PARADISE_CHECK_IN_COLLECTION = "checkINParadise";
 
 // Biến cấu hình chung
 const DEFAULT_CHECKIN_TIME = "07:30";
@@ -50,6 +52,29 @@ const getRelationId = (value) => {
     return value.id;
   }
   return value;
+};
+
+const formatTime = (timeVal, fmt = "HH:mm") => {
+  if (!timeVal) return "";
+  const d = dayjs(timeVal);
+  if (!d.isValid()) return "";
+  return typeof d.tz === "function"
+    ? d.tz("Asia/Ho_Chi_Minh").format(fmt)
+    : d.format(fmt);
+};
+
+const parseParadiseTime = (val, dateStr) => {
+  if (!val) return null;
+  if (typeof val === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(val.trim())) {
+    return dayjs(`${dateStr} ${val.trim()}`);
+  }
+  const d = dayjs(val);
+  if (!d.isValid()) return null;
+  const timeStr =
+    typeof d.tz === "function"
+      ? d.tz("Asia/Ho_Chi_Minh").format("HH:mm:ss")
+      : d.format("HH:mm:ss");
+  return dayjs(`${dateStr} ${timeStr}`);
 };
 
 // =========================================================
@@ -72,6 +97,7 @@ const App = () => {
   // Sync Checkout Modal
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [syncTime, setSyncTime] = useState(null);
+  const [syncingParadise, setSyncingParadise] = useState(false);
 
   // =======================================================
   // LOAD EMPLOYEES
@@ -153,6 +179,7 @@ const App = () => {
             "workingHours",
             "checkInTime",
             "checkOutTime",
+            "isSyncByParadise",
             "dayType",
             "salaryCoefficient",
             "createdAt",
@@ -169,15 +196,25 @@ const App = () => {
       const data = response?.data?.data || [];
       const rows = data.map((item) => {
         const defaultTime = dayjs(`${dateStr} ${DEFAULT_CHECKIN_TIME}:00`);
+        const initialCheckIn = item.checkInTime ? dayjs(item.checkInTime) : defaultTime;
+        const initialCheckOut = item.checkOutTime ? dayjs(item.checkOutTime) : null;
+        const initialWorkingHours = item.workingHours;
+        const isSync = Boolean(item.isSyncByParadise);
 
         return {
           id: item.id,
           key: item.id,
           idEmployee: Number(getRelationId(item.idEmployee)),
           workingDate: item.workingDate,
-          workingHours: item.workingHours,
-          checkInTime: item.checkInTime ? dayjs(item.checkInTime) : defaultTime,
-          checkOutTime: item.checkOutTime ? dayjs(item.checkOutTime) : null,
+          workingHours: initialWorkingHours,
+          checkInTime: initialCheckIn,
+          checkOutTime: initialCheckOut,
+          isSyncByParadise: isSync,
+          // Original values to compare
+          originalWorkingHours: initialWorkingHours,
+          originalCheckInTime: initialCheckIn,
+          originalCheckOutTime: initialCheckOut,
+          originalIsSyncByParadise: isSync,
           dayType: item.dayType,
           salaryCoefficient: item.salaryCoefficient,
           createdAt: item.createdAt,
@@ -205,12 +242,21 @@ const App = () => {
   }, []);
 
   // =======================================================
-  // GET EMPLOYEE BY ID
+  // GET EMPLOYEE BY ID / CODE
   // =======================================================
 
   const getEmployeeById = (employeeId) => {
     return employees.find(
       (employee) => Number(employee.id) === Number(employeeId),
+    );
+  };
+
+  const getEmployeeByCode = (code) => {
+    if (!code) return null;
+    return employees.find(
+      (employee) =>
+        String(employee.code).trim().toLowerCase() ===
+        String(code).trim().toLowerCase(),
     );
   };
 
@@ -291,6 +337,26 @@ const App = () => {
     employeePositionFilter,
     employeeSkillFilter,
   ]);
+
+  // =======================================================
+  // CHANGED ROWS COUNT
+  // =======================================================
+
+  const changedRowsCount = useMemo(() => {
+    return workingRows.filter((row) => {
+      const hoursChanged =
+        row.originalWorkingHours !== undefined &&
+        row.originalWorkingHours !== null &&
+        Number(row.workingHours) !== Number(row.originalWorkingHours);
+      const inChanged =
+        formatTime(row.checkInTime) !== formatTime(row.originalCheckInTime);
+      const outChanged =
+        formatTime(row.checkOutTime) !== formatTime(row.originalCheckOutTime);
+      const syncChanged =
+        Boolean(row.isSyncByParadise) !== Boolean(row.originalIsSyncByParadise);
+      return hoursChanged || inChanged || outChanged || syncChanged;
+    }).length;
+  }, [workingRows]);
 
   // =======================================================
   // SYNC SUGGESTIONS (CALCULATED FROM 07:30)
@@ -408,6 +474,146 @@ const App = () => {
   };
 
   // =======================================================
+  // SYNC FROM PARADISE
+  // =======================================================
+
+  const handleSyncFromParadise = async () => {
+    const workingDateVal = form.getFieldValue("workingDate");
+    if (!workingDateVal) {
+      message.warning("Vui lòng chọn ngày công.");
+      return;
+    }
+
+    const workingDateStr =
+      typeof workingDateVal.format === "function"
+        ? workingDateVal.format("YYYY-MM-DD")
+        : dayjs(workingDateVal).format("YYYY-MM-DD");
+
+    try {
+      setSyncingParadise(true);
+
+      const response = await ctx.request({
+        url: `${PARADISE_CHECK_IN_COLLECTION}:list`,
+        method: "get",
+        params: {
+          page: 1,
+          pageSize: 10000,
+          fields: [
+            "id",
+            "AttDate",
+            "AttStart",
+            "AttEnd",
+            "EmployeeID",
+            "WorkingTime",
+          ],
+          filter: JSON.stringify({
+            $and: [
+              {
+                AttDate: {
+                  $dateOn: workingDateStr,
+                },
+              },
+              {
+                AttStart: {
+                  $notEmpty: true,
+                },
+              },
+            ],
+          }),
+        },
+      });
+
+      const paradiseData = response?.data?.data || [];
+      if (paradiseData.length === 0) {
+        message.info(
+          `Không tìm thấy dữ liệu điểm danh trên Paradise trong ngày ${dayjs(workingDateVal).format("DD/MM/YYYY")}.`,
+        );
+        return;
+      }
+
+      // Map paradise data by EmployeeID (prefer item with AttEnd if multiple exist)
+      const paradiseMap = new Map();
+      paradiseData.forEach((item) => {
+        if (item.EmployeeID) {
+          const key = String(item.EmployeeID).trim().toLowerCase();
+          const existing = paradiseMap.get(key);
+          if (!existing || (!existing.AttEnd && item.AttEnd)) {
+            paradiseMap.set(key, item);
+          }
+        }
+      });
+
+      let updatedCount = 0;
+      setWorkingRows((previous) =>
+        previous.map((row) => {
+          const employee = getEmployeeById(row.idEmployee);
+          const empCode = employee?.code
+            ? String(employee.code).trim().toLowerCase()
+            : null;
+          if (!empCode || !paradiseMap.has(empCode)) {
+            return row;
+          }
+
+          const pItem = paradiseMap.get(empCode);
+          let newWorkingHours = row.workingHours;
+          let newCheckInTime = row.checkInTime;
+          let newCheckOutTime = row.checkOutTime;
+
+          if (
+            pItem.WorkingTime !== undefined &&
+            pItem.WorkingTime !== null &&
+            pItem.WorkingTime !== ""
+          ) {
+            const parsedHours = Number(pItem.WorkingTime);
+            newWorkingHours = !Number.isNaN(parsedHours)
+              ? parsedHours
+              : pItem.WorkingTime;
+          }
+
+          if (pItem.AttStart) {
+            const inTime = parseParadiseTime(pItem.AttStart, workingDateStr);
+            if (inTime && inTime.isValid()) {
+              newCheckInTime = inTime;
+            }
+          }
+
+          if (pItem.AttEnd) {
+            const outTime = parseParadiseTime(pItem.AttEnd, workingDateStr);
+            if (outTime && outTime.isValid()) {
+              newCheckOutTime = outTime;
+            }
+          }
+
+          updatedCount++;
+
+          return {
+            ...row,
+            workingHours: newWorkingHours,
+            checkInTime: newCheckInTime,
+            checkOutTime: newCheckOutTime,
+            isSyncByParadise: true,
+          };
+        }),
+      );
+
+      if (updatedCount > 0) {
+        message.success(
+          `Đã đồng bộ dữ liệu từ Paradise cho ${updatedCount} nhân viên. Nhấn "Lưu thay đổi" để lưu.`,
+        );
+      } else {
+        message.warning(
+          "Không có nhân viên nào trong danh sách khớp với dữ liệu Paradise.",
+        );
+      }
+    } catch (error) {
+      console.error("Sync checkout from Paradise error:", error);
+      message.error(error?.message || "Đồng bộ từ Paradise thất bại.");
+    } finally {
+      setSyncingParadise(false);
+    }
+  };
+
+  // =======================================================
   // SYNC CHECKOUT BY CHECKIN (+ 1 HOUR LUNCH BREAK)
   // =======================================================
 
@@ -425,9 +631,15 @@ const App = () => {
 
     const filteredIds = new Set(filteredWorkingRows.map((r) => r.id));
 
+    let updatedCount = 0;
     setWorkingRows((previous) =>
       previous.map((row) => {
         if (!filteredIds.has(row.id)) {
+          return row;
+        }
+
+        // Chỉ áp dụng cho các dòng có isSyncByParadise khác true
+        if (row.isSyncByParadise) {
           return row;
         }
 
@@ -444,6 +656,8 @@ const App = () => {
         // Tính giờ ra: Giờ vào + Giờ công + thời gian nghỉ trưa (LUNCH_BREAK_HOURS)
         const outTime = inTime.add(hours + LUNCH_BREAK_HOURS, "hour");
 
+        updatedCount++;
+
         return {
           ...row,
           checkInTime: inTime,
@@ -452,9 +666,15 @@ const App = () => {
       }),
     );
 
-    message.success(
-      `Đã tính toán giờ ra theo giờ vào (+ ${LUNCH_BREAK_HOURS}h nghỉ trưa) cho ${filteredWorkingRows.length} nhân viên.`,
-    );
+    if (updatedCount > 0) {
+      message.success(
+        `Đã tính toán giờ ra theo giờ vào (+ ${LUNCH_BREAK_HOURS}h nghỉ trưa) cho ${updatedCount} nhân viên (bỏ qua các nhân viên đã đồng bộ từ Paradise).`,
+      );
+    } else {
+      message.info(
+        "Không có nhân viên nào được cập nhật (các nhân viên đều đã đồng bộ từ Paradise).",
+      );
+    }
   };
 
   // =======================================================
@@ -508,22 +728,27 @@ const App = () => {
             url: `${WORKING_HOURS_COLLECTION}:update?filterByTk=${row.id}`,
             method: "post",
             data: {
+              workingHours:
+                row.workingHours !== undefined && row.workingHours !== null
+                  ? Number(row.workingHours)
+                  : undefined,
               checkInTime: formattedCheckIn,
               checkOutTime: formattedCheckOut,
+              isSyncByParadise: Boolean(row.isSyncByParadise),
             },
           });
         }),
       );
 
       message.success(
-        `Đã cập nhật giờ vào & giờ ra cho ${rowsToUpdate.length} nhân viên (theo danh sách lọc).`,
+        `Đã cập nhật dữ liệu cho ${rowsToUpdate.length} nhân viên (theo danh sách lọc).`,
       );
 
       // Reload fresh data
       await loadWorkingHoursByDate(workingDateVal);
     } catch (error) {
       console.error("Save checkout time error:", error);
-      message.error(error?.message || "Cập nhật giờ ra thất bại.");
+      message.error(error?.message || "Cập nhật dữ liệu thất bại.");
     } finally {
       setLoading(false);
     }
@@ -544,12 +769,19 @@ const App = () => {
     {
       title: "Nhân viên",
       key: "employee",
-      width: 150,
+      width: 200,
       render: (_, record) => {
         const employee = getEmployeeById(record.idEmployee);
         return (
-          <Flex vertical>
-            <Typography.Text strong>{employee?.name || "-"}</Typography.Text>
+          <Flex vertical gap={2} align="start">
+            <Typography.Text strong>
+              {employee?.name || "-"}{" "}
+              {record.isSyncByParadise ? (
+                <Tag color="blue" style={{ fontWeight: 400 }}>
+                  Đồng bộ từ Paradise
+                </Tag>
+              ) : null}
+            </Typography.Text>
             <Typography.Text type="secondary">
               CODE: {employee?.code || "-"}
             </Typography.Text>
@@ -578,49 +810,105 @@ const App = () => {
     {
       title: "Giờ công",
       key: "workingHours",
-      width: 80,
-      render: (_, record) => (
-        <Tag color="blue">
-          {record.workingHours ? `${record.workingHours} giờ` : "-"}
-        </Tag>
-      ),
+      width: 100,
+      render: (_, record) => {
+        const currentHours = record.workingHours;
+        const origHours = record.originalWorkingHours;
+        const isChanged =
+          origHours !== undefined &&
+          origHours !== null &&
+          Number(currentHours) !== Number(origHours);
+
+        if (isChanged) {
+          return (
+            <Flex vertical gap={2} align="start">
+              <Tag color="green" style={{ margin: 0, fontWeight: 600 }}>
+                {currentHours ? `${currentHours} giờ` : "-"}
+              </Tag>
+              <Typography.Text type="secondary" delete style={{ fontSize: 11 }}>
+                Gốc: {origHours ? `${origHours} giờ` : "-"}
+              </Typography.Text>
+            </Flex>
+          );
+        }
+
+        return (
+          <Tag color="blue" style={{ margin: 0 }}>
+            {currentHours ? `${currentHours} giờ` : "-"}
+          </Tag>
+        );
+      },
     },
     {
       title: "Giờ vào",
       key: "checkInTime",
-      width: 80,
+      width: 100,
       render: (_, record) => {
-        let displayStr = "-";
-        if (record.checkInTime) {
-          displayStr =
-            typeof record.checkInTime.format === "function"
-              ? record.checkInTime.format("HH:mm")
-              : dayjs(record.checkInTime).format("HH:mm");
+        const currentStr = formatTime(record.checkInTime);
+        const origStr = formatTime(record.originalCheckInTime);
+        const isChanged = Boolean(origStr) && currentStr !== origStr;
+
+        if (isChanged) {
+          return (
+            <Flex vertical gap={2} align="start">
+              <Typography.Text strong style={{ color: "#389e0d" }}>
+                {currentStr || "-"}
+              </Typography.Text>
+              <Typography.Text type="secondary" delete style={{ fontSize: 11 }}>
+                Gốc: {origStr}
+              </Typography.Text>
+            </Flex>
+          );
         }
-        return <Typography.Text strong>{displayStr}</Typography.Text>;
+
+        return <Typography.Text strong>{currentStr || "-"}</Typography.Text>;
       },
     },
     {
       title: "Giờ ra",
       key: "checkOutTime",
-      width: 80,
-      render: (_, record) => (
-        <TimePicker
-          format="HH:mm"
-          placeholder="Chọn giờ ra"
-          allowClear
-          value={
-            record.checkOutTime
-              ? typeof record.checkOutTime.format === "function"
-                ? record.checkOutTime
-                : dayjs(record.checkOutTime)
-              : null
-          }
-          onChange={(time) => {
-            updateWorkingRow(record.id, "checkOutTime", time);
-          }}
-        />
-      ),
+      width: 140,
+      render: (_, record) => {
+        const currentStr = formatTime(record.checkOutTime);
+        const origStr = formatTime(record.originalCheckOutTime);
+        const isChanged = origStr !== currentStr;
+
+        return (
+          <Flex vertical gap={2} align="start">
+            <TimePicker
+              format="HH:mm"
+              placeholder="Chọn giờ ra"
+              allowClear
+              value={
+                record.checkOutTime
+                  ? typeof record.checkOutTime.format === "function"
+                    ? record.checkOutTime
+                    : dayjs(record.checkOutTime)
+                  : null
+              }
+              onChange={(time) => {
+                updateWorkingRow(record.id, "checkOutTime", time);
+              }}
+              style={
+                isChanged
+                  ? { borderColor: "#52c41a" }
+                  : undefined
+              }
+            />
+            {isChanged && (
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {origStr ? (
+                  <>
+                    Gốc: <span style={{ textDecoration: "line-through" }}>{origStr}</span>
+                  </>
+                ) : (
+                  "Gốc: Chưa có"
+                )}
+              </Typography.Text>
+            )}
+          </Flex>
+        );
+      },
     },
   ];
 
@@ -728,14 +1016,28 @@ const App = () => {
 
             <Flex gap={8} wrap="wrap" align="center">
               <Button
-                type="primary"
+              variant="outlined"
+                htmlType="button"
+                color="primary"
+                icon={<SyncOutlined />}
+                loading={syncingParadise}
+                onClick={handleSyncFromParadise}
+                disabled={filteredWorkingRows.length === 0}
+              >
+                Đồng bộ giờ ra từ Paradise
+              </Button>
+              <Button
+                variant="outlined"
+                color="primary"
+                htmlType="button"
                 icon={<SyncOutlined />}
                 onClick={handleSyncCheckOutByCheckIn}
                 disabled={filteredWorkingRows.length === 0}
               >
                 Đồng bộ giờ ra theo giờ vào
               </Button>
-              <Button
+              {/* <Button
+                htmlType="button"
                 onClick={() => {
                   setSyncTime(null);
                   setCheckoutModalOpen(true);
@@ -743,9 +1045,18 @@ const App = () => {
                 disabled={filteredWorkingRows.length === 0}
               >
                 Đồng bộ cùng giờ ra
-              </Button>
+              </Button> */}
             </Flex>
           </Flex>
+
+          {changedRowsCount > 0 && (
+            <Alert
+              message={`Có ${changedRowsCount} nhân viên có dữ liệu thay đổi chưa được lưu. Vui lòng kiểm tra và nhấn "Lưu thay đổi" bên dưới.`}
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+            />
+          )}
 
           {/* ============================================= */}
           {/* WORKING HOURS TABLE */}
@@ -763,7 +1074,7 @@ const App = () => {
               showTotal: (total) => `Tổng ${total} nhân viên`,
             }}
             scroll={{
-              x: 600,
+              x: 800,
             }}
             locale={{
               emptyText: (
@@ -789,7 +1100,7 @@ const App = () => {
               loading={loading}
               disabled={filteredWorkingRows.length === 0}
             >
-              Lưu thay đổi
+              Lưu thay đổi {changedRowsCount > 0 ? `(${changedRowsCount})` : ""}
             </Button>
           </Flex>
         </Form>
@@ -813,9 +1124,15 @@ const App = () => {
               return;
             }
             const filteredIds = new Set(filteredWorkingRows.map((r) => r.id));
+            let updatedCount = 0;
             setWorkingRows((previous) =>
               previous.map((row) => {
                 if (filteredIds.has(row.id)) {
+                  // Chỉ áp dụng cho các dòng có isSyncByParadise khác true
+                  if (row.isSyncByParadise) {
+                    return row;
+                  }
+                  updatedCount++;
                   return {
                     ...row,
                     checkOutTime: syncTime,
@@ -824,9 +1141,15 @@ const App = () => {
                 return row;
               }),
             );
-            message.success(
-              `Đã đồng bộ giờ ra (${syncTime.format("HH:mm")}) cho ${filteredWorkingRows.length} nhân viên (theo bộ lọc).`,
-            );
+            if (updatedCount > 0) {
+              message.success(
+                `Đã đồng bộ giờ ra (${syncTime.format("HH:mm")}) cho ${updatedCount} nhân viên (theo bộ lọc, bỏ qua nhân viên đã đồng bộ từ Paradise).`,
+              );
+            } else {
+              message.info(
+                "Không có nhân viên nào được cập nhật (các nhân viên đều đã đồng bộ từ Paradise).",
+              );
+            }
             setCheckoutModalOpen(false);
             setSyncTime(null);
           }}
@@ -847,7 +1170,7 @@ const App = () => {
                 Áp dụng cho:
               </Typography.Text>
               <Tag color="blue">
-                {filteredWorkingRows.length} nhân viên (theo bộ lọc)
+                {filteredWorkingRows.filter((r) => !r.isSyncByParadise).length} nhân viên (bỏ qua nhân viên đã đồng bộ từ Paradise)
               </Tag>
             </Flex>
             <Flex align="center" gap={12}>
