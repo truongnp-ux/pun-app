@@ -1,4 +1,4 @@
-const { React, antd } = ctx.libs;
+const { React, antd, antdIcons } = ctx.libs;
 
 const {
     Table,
@@ -10,1918 +10,1388 @@ const {
     Flex,
     Modal,
     Select,
+    Card,
 } = antd;
 
-const {
-    useState,
-    useEffect,
-} = React;
+const { SearchOutlined } = antdIcons;
 
+const { useState, useEffect, useRef } = React;
 
 // =========================================================
 // CONFIG
 // =========================================================
 
+const SEARCH_DEBOUNCE = 1000;
 
-const SEARCH_DEBOUNCE =
-    1000;
+const COLLECTION = "TD_ReportBOQ";
 
-const COLLECTION =
-    'TD_ReportBOQ';
+const PROJECT_COLLECTION = "MD_Project";
 
-const PROJECT_COLLECTION =
-    'MD_Project';
+const PRODUCT_GROUP_COLLECTION = "PUN_Product_Groups";
 
-const MASTER_DATA_COLLECTION =
-    'PUN_Master_Data_App';
+const PUN_REPORT_BOQ_IMPORTED_COLLECTION = "PUN_Report_BOQ_Imported";
 
-const PAGE_SIZE =
-    10;
+const PAGE_SIZE = 50;
 
-const workflowKey =
-    'ut15ygpv8cw';
+const workflowKey = "41x3xknk3wk";
 
-
-// Hiển thị cảnh báo khi chọn trên số lượng này
-const WARNING_SELECTION_COUNT =
-    10;
-
+// Số lượng bắt đầu hiển thị cảnh báo
+const WARNING_SELECTION_COUNT = 10;
 
 // sourceType trong PUN_Master_Data_App
-const SOURCE_TYPE =
-    'TD_ReportBOQ';
-
+const SOURCE_TYPE = "TD_ReportBOQ";
 
 // =========================================================
-// APP
+// BUILD BASE FILTER
+//
+// Các điều kiện này LUÔN LUÔN phải có.
+// Không phụ thuộc:
+// - Theo dự án
+// - Input tìm kiếm
 // =========================================================
-
-const App = () => {
-
-    // =======================================================
-    // FORM
-    // =======================================================
-
-    const [form] =
-        Form.useForm();
-
-
-    // =======================================================
-    // STATE
-    // =======================================================
-
-    const [
-        currentPage,
-        setCurrentPage,
-    ] =
-        useState(1);
-
-
-    const [
-        total,
-        setTotal,
-    ] =
-        useState(0);
-
-
-    const [
-        records,
-        setRecords,
-    ] =
-        useState([]);
-
-
-    // Lưu toàn bộ ID đã chọn ở tất cả các trang
-    const [
-        selectedRowKeys,
-        setSelectedRowKeys,
-    ] =
-        useState([]);
-
-
-    const [
-        loading,
-        setLoading,
-    ] =
-        useState(false);
-
-
-    const [
-        activeFilter,
-        setActiveFilter,
-    ] =
-        useState({});
-
-
-    const [
-        projectOptions,
-        setProjectOptions,
-    ] =
-        useState([]);
-
-
-    const [
-        projectLoading,
-        setProjectLoading,
-    ] =
-        useState(false);
-
-
-    // =======================================================
-    // LOAD PROJECTS
-    //
-    // Collection:
-    // MD_Project
-    //
-    // Project_definition = Mã dự án
-    // Name        = Tên dự án
-    //
-    // Giá trị Select:
-    // Project_definition
-    //
-    // Dùng để filter:
-    // TD_ReportBOQ.ID_Project_Definition
-    // =======================================================
-
-    const loadProjects = async (
-        keyword = ''
-    ) => {
-
-        try {
-
-            setProjectLoading(
-                true
-            );
-
-            setProjectOptions([]);
-
-
-
-            const params = {
-
-                page:
-                    1,
-
-                pageSize:
-                    100,
-                sort: [
-                    '-id',
-                ],
-                fields: [
-
-                    'id',
-
-                    'Project_definition',
-
-                    'Name',
-
-                ],
-
-            };
-
-
-            // ---------------------------------------------------
-            // SEARCH PROJECT
-            // ---------------------------------------------------
-
-            if (
-                keyword &&
-                keyword.trim() !== ''
-            ) {
-
-                params.filter =
-                    JSON.stringify({
-
-                        $or: [
-
-                            {
-
-                                Project_definition: {
-
-                                    $includes:
-                                        keyword.trim(),
-
-                                },
-
-                            },
-
-                            {
-
-                                Name: {
-
-                                    $includes:
-                                        keyword.trim(),
-
-                                },
-
-                            },
-
-                        ],
-
-                    });
-
-            }
-
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${PROJECT_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params,
-
-                });
-
-
-            const data =
-                response?.data?.data ||
-                [];
-
-
-            const options =
-                data.map(
-                    project => ({
-
-                        value:
-                            project.Project_definition,
-
-                        label:
-                            `${project.Project_definition} - ${project.Name}`,
-
-                    })
-                );
-
-
-            setProjectOptions(
-                options
-            );
-
-        } catch (error) {
-
-            console.error(
-                'Load MD_Project error:',
-                error
-            );
-
-
-            message.error(
-                'Không thể tải danh sách dự án.'
-            );
-
-        } finally {
-
-            setProjectLoading(
-                false
-            );
-
-        }
-
-    };
-
-
-    // =======================================================
-    // LOAD IMPORTED SOURCE IDS
-    //
-    // PUN_Master_Data_App
-    //
-    // Filter:
-    // sourceType = "TD_ReportBOQ"
-    //
-    // Lấy:
-    // sourceId[]
-    // =======================================================
-
-    const loadImportedSourceIds = async () => {
-
-        try {
-
-            const response =
-                await ctx.request({
-
-                    url:
-                        `${MASTER_DATA_COLLECTION}:list`,
-
-                    method:
-                        'get',
-
-                    params: {
-
-                        page:
-                            1,
-
-                        pageSize:
-                            10000,
-
-                        fields: [
-
-                            'sourceId',
-
-                        ],
-
-                        filter:
-                            JSON.stringify({
-
-                                sourceType: {
-
-                                    $eq:
-                                        SOURCE_TYPE,
-
-                                },
-
-                            }),
-
-                    },
-
-                });
-
-
-            const data =
-                response?.data?.data ||
-                [];
-
-
-            const sourceIds =
-                data
-
-                    .map(
-                        item =>
-                            item.sourceId
-                    )
-
-                    .filter(
-                        id =>
-                            id !== null &&
-                            id !== undefined &&
-                            String(id).trim() !== ''
-                    )
-
-                    .map(
-                        id =>
-                            Number(id)
-                    )
-
-                    .filter(
-                        id =>
-                            !Number.isNaN(id)
-                    );
-
-
-            console.log(
-                'Imported TD_ReportBOQ sourceIds:',
-                sourceIds
-            );
-
-
-            return sourceIds;
-
-        } catch (error) {
-
-            console.error(
-                'Load imported source IDs error:',
-                error
-            );
-
-
-            return [];
-
-        }
-
-    };
-
-
-    // =======================================================
-    // BUILD FILTER
-    //
-    // Bao gồm:
-    //
-    // 1. Filter cố định
-    // 2. Filter tìm kiếm từ Form
-    // =======================================================
-
-    const buildFilter = (
-        values = {}
-    ) => {
-
-        const conditions = [
+const buildBaseFilter = () => {
+    return {
+        $and: [
             {
                 lineType: {
-                    $includes: 'NZ',
+                    $includes: "NZ",
                 },
             },
             {
                 $or: [
                     {
                         categorize: {
-                            $eq: 'TPFO',
+                            $eq: "TPFO",
                         },
                     },
                     {
                         categorize: {
-                            $eq: 'MNVT',
+                            $eq: "MNVT",
                         },
                     },
                     {
                         $and: [
                             {
                                 categorize: {
-                                    $eq: 'NMSX',
+                                    $eq: "NMSX",
                                 },
                             },
                             {
                                 message: {
                                     $empty: true,
                                 },
-                            }
-                        ]
-                    }
-                ]
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    };
+};
+
+// =========================================================
+// APP
+// =========================================================
+
+const App = () => {
+    const projectSearchTimeoutRef = useRef(null);
+    const projectRequestRef = useRef(0);
+
+    const tableSearchTimeoutRef = useRef(null);
+
+    // =======================================================
+    // FORM
+    // =======================================================
+
+    const [form] = Form.useForm();
+
+    // =======================================================
+    // STATE
+    // =======================================================
+
+    const [currentPage, setCurrentPage] = useState(1);
+
+    const [total, setTotal] = useState(0);
+
+    const [records, setRecords] = useState([]);
+
+    // -------------------------------------------------------
+    // Selected rows
+    // -------------------------------------------------------
+
+    const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+
+    // -------------------------------------------------------
+    // Product Group Map
+    //
+    // {
+    //     123: 1,
+    //     456: 2
+    // }
+    //
+    // key   = TD_ReportBOQ.id
+    // value = PUN_Product_Groups.id
+    // -------------------------------------------------------
+
+    const [productGroupMap, setProductGroupMap] = useState({});
+
+    const [productGroupOptions, setProductGroupOptions] = useState([]);
+
+    const [productGroupLoading, setProductGroupLoading] = useState(false);
+
+    // -------------------------------------------------------
+    // Loading
+    // -------------------------------------------------------
+
+    const [loading, setLoading] = useState(false);
+
+    // -------------------------------------------------------
+    // Active filter
+    // -------------------------------------------------------
+
+    const [baseFilter, setBaseFilter] = useState({});
+    const [activeFilter, setActiveFilter] = useState({});
+
+    const [searchValues, setSearchValues] = useState({
+        ID_Project_Definition: [],
+        search: "",
+    });
+
+    // -------------------------------------------------------
+    // Project
+    // -------------------------------------------------------
+
+    const [projectOptions, setProjectOptions] = useState([]);
+
+    const [projectLoading, setProjectLoading] = useState(false);
+
+    // =======================================================
+    // LOAD PROJECTS
+    // =======================================================
+
+    const loadProjects = async (keyword = "") => {
+        const requestId = ++projectRequestRef.current;
+        try {
+            setProjectLoading(true);
+
+            const params = {
+                page: 1,
+
+                pageSize: 100,
+
+                sort: ["-id"],
+
+                fields: ["id", "Project_definition", "Name"],
+            };
+
+            // -------------------------------------------------
+            // SEARCH PROJECT
+            // -------------------------------------------------
+
+            if (keyword && keyword.trim() !== "") {
+                params.filter = JSON.stringify({
+                    $or: [
+                        {
+                            Project_definition: {
+                                $includes: keyword.trim(),
+                            },
+                        },
+
+                        {
+                            Name: {
+                                $includes: keyword.trim(),
+                            },
+                        },
+                    ],
+                });
             }
-        ];
 
+            const response = await ctx.request({
+                url: `${PROJECT_COLLECTION}:list`,
 
-        // =====================================================
-        // THEO DỰ ÁN
-        //
-        // Filter:
-        // TD_ReportBOQ.ID_Project_Definition
-        // =====================================================
+                method: "get",
 
-        if (
-            Array.isArray(
-                values.ID_Project_Definition
-            ) &&
-            values.ID_Project_Definition.length > 0
-        ) {
-
-            conditions.push({
-
-                ID_Project_Definition: {
-
-                    $in:
-                        values.ID_Project_Definition,
-
-                },
-
+                params,
             });
 
+            const data = response?.data?.data || [];
+
+            if (requestId !== projectRequestRef.current) return;
+
+            // Mỗi mã dự án chỉ có một option; giữ bản ghi có ID lớn nhất.
+            const optionsByCode = new Map();
+            for (const project of data) {
+                if (!project?.Project_definition) continue;
+                const code = String(project.Project_definition);
+                if (!optionsByCode.has(code)) {
+                    optionsByCode.set(code, {
+                        value: code,
+                        label: `${code}${project.Name ? ` - ${project.Name}` : ""}`,
+                    });
+                }
+            }
+
+            setProjectOptions([...optionsByCode.values()]);
+        } catch (error) {
+            if (requestId !== projectRequestRef.current) return;
+            console.error("Load MD_Project error:", error);
+
+            message.error("Không thể tải danh sách dự án.");
+        } finally {
+            if (requestId === projectRequestRef.current) setProjectLoading(false);
         }
-
-
-        // =====================================================
-        // MÃ BOQ
-        // =====================================================
-
-        if (
-            values.serviceNumber &&
-            values.serviceNumber.trim() !== ''
-        ) {
-
-            conditions.push({
-
-                serviceNumber: {
-
-                    $includes:
-                        values.serviceNumber.trim(),
-
-                },
-
-            });
-
-        }
-
-
-        // =====================================================
-        // LINE BOQ
-        // =====================================================
-
-        if (
-            values.lineNumber &&
-            values.lineNumber.trim() !== ''
-        ) {
-
-            conditions.push({
-
-                lineNumber: {
-
-                    $eq:
-                        values.lineNumber.trim(),
-
-                },
-
-            });
-
-        }
-
-
-        // =====================================================
-        // TÊN HẠNG MỤC
-        //
-        // Filter:
-        // TD_ReportBOQ.serviceDescription
-        // =====================================================
-        if (
-            values.serviceDescription &&
-            values.serviceDescription.trim() !== ''
-        ) {
-
-            conditions.push({
-
-                serviceDescription: {
-
-                    $includes:
-                        values.serviceDescription.trim(),
-
-                },
-
-            });
-
-        }
-
-        // =====================================================
-        // SUBGROUP
-        // =====================================================
-
-        if (
-            values.subGroup &&
-            values.subGroup.trim() !== ''
-        ) {
-
-            conditions.push({
-
-                subGroup: {
-
-                    $eq:
-                        values.subGroup.trim(),
-
-                },
-
-            });
-
-        }
-
-
-        if (
-            values.classifyBoq &&
-            values.classifyBoq.trim() !== ''
-        ) {
-
-            conditions.push({
-
-                categorize: {
-
-                    $eq:
-                        values.classifyBoq.trim(),
-
-                },
-
-            });
-
-        }
-
-
-        // =====================================================
-        // RETURN FILTER
-        // =====================================================
-
-        return {
-
-            $and:
-                conditions,
-
-        };
-
     };
 
+    // =======================================================
+    // LOAD PRODUCT GROUPS
+    //
+    // Collection:
+    // PUN_Product_Groups
+    //
+    // Fields:
+    // id
+    // name
+    // =======================================================
+
+    const loadProductGroups = async () => {
+        try {
+            setProductGroupLoading(true);
+
+            const response = await ctx.request({
+                url: `${PRODUCT_GROUP_COLLECTION}:list`,
+
+                method: "get",
+
+                params: {
+                    page: 1,
+
+                    pageSize: 10000,
+
+                    sort: ["name"],
+
+                    fields: ["id", "name"],
+                },
+            });
+
+            const data = response?.data?.data || [];
+
+            const options = data
+
+                .filter(
+                    (item) => item?.id !== null && item?.id !== undefined && item?.name,
+                )
+
+                .map((item) => ({
+                    value: item.id,
+
+                    label: item.name,
+                }));
+
+            setProductGroupOptions(options);
+
+            console.log("Product Groups:", options);
+        } catch (error) {
+            console.error("Load PUN_Product_Groups error:", error);
+
+            message.error("Không thể tải danh sách nhóm sản phẩm.");
+        } finally {
+            setProductGroupLoading(false);
+        }
+    };
+
+    // =======================================================
+    // LOAD IMPORTED SOURCE IDS
+    // =======================================================
+
+    const loadImportedSourceIds = async () => {
+        try {
+            const response = await ctx.request({
+                url: `${PUN_REPORT_BOQ_IMPORTED_COLLECTION}:list`,
+
+                method: "get",
+
+                params: {
+                    page: 1,
+
+                    pageSize: 1,
+
+                    fields: ["sourceIds"],
+                },
+            });
+
+            const data = response?.data?.data || [];
+
+            const sourceIds = data.length > 0 ? data[0].sourceIds : [];
+
+            console.log("Imported TD_ReportBOQ sourceIds:", sourceIds);
+
+            return sourceIds;
+        } catch (error) {
+            console.error("Load imported source IDs error:", error);
+
+            return [];
+        }
+    };
+
+    // =========================================================
+    // BUILD SEARCH FILTER
+    //
+    // Gồm 2 điều kiện động:
+    // 1. Theo dự án
+    // 2. Input tìm kiếm
+    //
+    // Hai điều kiện này luôn được kết hợp với BASE FILTER.
+    // =========================================================
+    const buildSearchFilter = (projectIds = [], search = "") => {
+        const conditions = [];
+
+        // =======================================================
+        // THEO DỰ ÁN
+        // =======================================================
+        if (Array.isArray(projectIds) && projectIds.length > 0) {
+            conditions.push({
+                ID_Project_Definition: {
+                    $in: projectIds,
+                },
+            });
+        }
+
+        // =======================================================
+        // INPUT TÌM KIẾM
+        // =======================================================
+        const keyword = (search || "").trim();
+
+        if (keyword !== "") {
+            conditions.push({
+                $or: [
+                    {
+                        serviceNumber: {
+                            $includes: keyword,
+                        },
+                    },
+                    {
+                        lineNumber: {
+                            $includes: keyword,
+                        },
+                    },
+                    {
+                        serviceDescription: {
+                            $includes: keyword,
+                        },
+                    },
+                    {
+                        subGroup: {
+                            $includes: keyword,
+                        },
+                    },
+                    {
+                        ID_Project_Definition: {
+                            $includes: keyword,
+                        },
+                    },
+                    {
+                        projectDescription: {
+                            $includes: keyword,
+                        },
+                    },
+                    {
+                        categorize: {
+                            $includes: keyword,
+                        },
+                    },
+                ],
+            });
+        }
+
+        return conditions;
+    };
+
+    // =========================================================
+    // BUILD COMBINED FILTER
+    //
+    // BASE FILTER luôn luôn được giữ.
+    // Search filter được thêm vào sau.
+    // =========================================================
+    const buildCombinedFilter = (projectIds = [], search = "") => {
+        const baseFilter = buildBaseFilter();
+
+        const searchConditions = buildSearchFilter(projectIds, search);
+
+        return {
+            $and: [...baseFilter.$and, ...searchConditions],
+        };
+    };
 
     // =======================================================
     // BUILD FINAL FILTER
-    //
-    // Kết hợp:
-    //
-    // 1. Filter cố định + tìm kiếm
-    //
-    // 2. Loại bỏ TD_ReportBOQ đã tồn tại
-    //    trong PUN_Master_Data_App
-    //
-    // TD_ReportBOQ.id NOT IN sourceId[]
     // =======================================================
 
-    const buildFinalFilter = (
-        searchFilter,
-        importedSourceIds
-    ) => {
-
-        const conditions =
-            [];
-
+    const buildFinalFilter = (searchFilter, importedSourceIds) => {
+        const conditions = [];
 
         // ---------------------------------------------------
-        // FILTER CỐ ĐỊNH + SEARCH
+        // SEARCH FILTER
         // ---------------------------------------------------
 
-        if (
-            searchFilter &&
-            Object.keys(
-                searchFilter
-            ).length > 0
-        ) {
-
-            conditions.push(
-                searchFilter
-            );
-
+        if (searchFilter && Object.keys(searchFilter).length > 0) {
+            conditions.push(searchFilter);
         }
 
-
         // ---------------------------------------------------
-        // EXCLUDE IMPORTED TD_ReportBOQ
+        // EXCLUDE IMPORTED
         // ---------------------------------------------------
 
-        if (
-            Array.isArray(
-                importedSourceIds
-            ) &&
-            importedSourceIds.length > 0
-        ) {
-
+        if (Array.isArray(importedSourceIds) && importedSourceIds.length > 0) {
             conditions.push({
-
                 id: {
-
-                    $notIn:
-                        importedSourceIds,
-
+                    $notIn: importedSourceIds,
                 },
-
             });
-
         }
-
 
         // ---------------------------------------------------
         // RETURN
         // ---------------------------------------------------
 
-        if (
-            conditions.length === 0
-        ) {
-
+        if (conditions.length === 0) {
             return {};
-
         }
 
-
-        if (
-            conditions.length === 1
-        ) {
-
+        if (conditions.length === 1) {
             return conditions[0];
-
         }
-
 
         return {
-
-            $and:
-                conditions,
-
+            $and: conditions,
         };
-
     };
-
 
     // =======================================================
     // LOAD DATA
-    //
-    // Flow:
-    //
-    // PUN_Master_Data_App
-    //       ↓
-    // sourceType = TD_ReportBOQ
-    //       ↓
-    // lấy sourceId[]
-    //       ↓
-    // TD_ReportBOQ
-    //       ↓
-    // id NOT IN sourceId[]
     // =======================================================
 
-    const loadData = async (
-        page = 1,
-        filter = activeFilter
-    ) => {
-
+    const loadData = async (page = 1, filter = activeFilter) => {
         try {
+            setLoading(true);
 
-            setLoading(
-                true
-            );
+            // -------------------------------------------------
+            // IMPORTED IDS
+            // -------------------------------------------------
 
+            const importedSourceIds = await loadImportedSourceIds();
 
-            // ---------------------------------------------------
-            // LẤY DANH SÁCH TD_ReportBOQ ĐÃ IMPORT
-            // ---------------------------------------------------
+            // -------------------------------------------------
+            // FINAL FILTER
+            // -------------------------------------------------
 
-            const importedSourceIds =
-                await loadImportedSourceIds();
+            const finalFilter = buildFinalFilter(filter, importedSourceIds);
 
+            console.log("Search Filter:", filter);
 
-            // ---------------------------------------------------
-            // BUILD FINAL FILTER
-            // ---------------------------------------------------
+            console.log("Imported Source IDs:", importedSourceIds);
 
-            const finalFilter =
-                buildFinalFilter(
-                    filter,
-                    importedSourceIds
-                );
+            console.log("Final TD_ReportBOQ Filter:", finalFilter);
 
-
-            console.log(
-                'Search Filter:',
-                filter
-            );
-
-
-            console.log(
-                'Imported Source IDs:',
-                importedSourceIds
-            );
-
-
-            console.log(
-                'Final TD_ReportBOQ Filter:',
-                finalFilter
-            );
-
-
-            // ---------------------------------------------------
-            // REQUEST PARAMS
-            // ---------------------------------------------------
+            // -------------------------------------------------
+            // PARAMS
+            // -------------------------------------------------
 
             const params = {
-
                 page,
 
-                pageSize:
-                    PAGE_SIZE,
+                pageSize: PAGE_SIZE,
 
                 fields: [
+                    "id",
 
-                    'id',
+                    "ID_Project_Definition",
 
-                    'ID_Project_Definition',
+                    "projectDescription",
 
-                    'projectDescription',
+                    "categorize",
 
-                    'categorize',
+                    "serviceNumber",
 
-                    'serviceNumber',
+                    "lineNumber",
 
-                    'lineNumber',
+                    "lineType",
 
-                    'lineType',
+                    "subGroup",
 
-                    'subGroup',
+                    "serviceDescription",
 
-                    'serviceDescription',
+                    "baseUnitOfMeasure",
 
-                    'baseUnitOfMeasure',
+                    "quantity",
 
-                    'quantity',
+                    "costTenderPrice",
 
+                    "currency",
                 ],
-
             };
 
+            // -------------------------------------------------
+            // FILTER
+            // -------------------------------------------------
 
-            // ---------------------------------------------------
-            // ADD FILTER
-            // ---------------------------------------------------
-
-            if (
-                Object.keys(
-                    finalFilter
-                ).length > 0
-            ) {
-
-                params.filter =
-                    JSON.stringify(
-                        finalFilter
-                    );
-
+            if (Object.keys(finalFilter).length > 0) {
+                params.filter = JSON.stringify(finalFilter);
             }
 
-
-            console.log(
-                'TD_ReportBOQ params:',
-                params
-            );
-
-
-            // ---------------------------------------------------
+            // -------------------------------------------------
             // REQUEST
-            // ---------------------------------------------------
+            // -------------------------------------------------
 
-            const response =
-                await ctx.request({
+            const response = await ctx.request({
+                url: `${COLLECTION}:list`,
 
-                    url:
-                        `${COLLECTION}:list`,
+                method: "get",
 
-                    method:
-                        'get',
+                params,
+            });
 
-                    params,
-
-                });
-
-
-            console.log(
-                'TD_ReportBOQ response:',
-                response
-            );
-
-
-            // ---------------------------------------------------
-            // DATA
-            // ---------------------------------------------------
-
-            const data =
-                response?.data?.data ||
-                [];
-
+            const data = response?.data?.data || [];
 
             const count =
-                response?.data?.meta?.count ||
-                response?.data?.meta?.total ||
-                0;
+                response?.data?.meta?.count || response?.data?.meta?.total || 0;
 
+            setRecords(data);
 
-            setRecords(
-                data
-            );
+            setTotal(count);
 
-
-            setTotal(
-                count
-            );
-
-
-            setCurrentPage(
-                page
-            );
-
+            setCurrentPage(page);
         } catch (error) {
+            console.error("Load TD_ReportBOQ error:", error);
 
-            console.error(
-                'Load TD_ReportBOQ error:',
-                error
-            );
-
-
-            message.error(
-                'Không thể tải dữ liệu.'
-            );
-
+            message.error("Không thể tải dữ liệu.");
         } finally {
-
-            setLoading(
-                false
-            );
-
+            setLoading(false);
         }
-
     };
-
 
     // =======================================================
     // INITIAL LOAD
     // =======================================================
-
     useEffect(() => {
+        const defaultFilter = buildBaseFilter();
 
-        const defaultFilter =
-            buildFilter(
-                {}
-            );
+        setBaseFilter(defaultFilter);
 
+        setActiveFilter(defaultFilter);
 
-        // Load dữ liệu với filter cố định
-        loadData(
-            1,
-            defaultFilter
-        );
+        loadData(1, defaultFilter);
 
-
-        // Load danh sách dự án
         loadProjects();
+        loadProductGroups();
 
+        return () => {
+            projectRequestRef.current += 1;
+            if (projectSearchTimeoutRef.current) {
+                clearTimeout(projectSearchTimeoutRef.current);
+            }
+
+            if (tableSearchTimeoutRef.current) {
+                clearTimeout(tableSearchTimeoutRef.current);
+            }
+        };
     }, []);
-
 
     // =======================================================
     // SEARCH
     // =======================================================
+    // =======================================================
+    // SEARCH FORM
+    // =======================================================
+    const handleSearch = (values) => {
+        const projectIds = Array.isArray(values.ID_Project_Definition)
+            ? values.ID_Project_Definition
+            : [];
 
-    const handleSearch = (
-        values
-    ) => {
+        const search = searchValues.search || "";
 
-        const newFilter =
-            buildFilter(
-                values
-            );
+        // Đồng bộ state
+        setSearchValues({
+            ID_Project_Definition: projectIds,
+            search,
+        });
 
+        // BASE + PROJECT + SEARCH
+        const newFilter = buildCombinedFilter(projectIds, search);
 
-        console.log(
-            'NocoBase Filter:',
-            newFilter
-        );
+        console.log("=================================");
+        console.log("FORM SEARCH");
+        console.log("Project IDs:", projectIds);
+        console.log("Table Search:", search);
+        console.log("Combined Filter:", newFilter);
+        console.log("=================================");
 
+        setActiveFilter(newFilter);
 
-        setActiveFilter(
-            newFilter
-        );
+        setSelectedRowKeys([]);
 
+        setProductGroupMap({});
 
-        // Thay đổi điều kiện tìm kiếm
-        // -> bỏ selection cũ
-
-        setSelectedRowKeys(
-            []
-        );
-
-
-        // Load lại từ page 1
-
-        loadData(
-            1,
-            newFilter
-        );
-
+        loadData(1, newFilter);
     };
-
 
     // =======================================================
     // RESET FILTER
     // =======================================================
-
+    // =======================================================
+    // RESET FILTER
+    // =======================================================
     const handleReset = () => {
-
-        // Reset Form
         form.resetFields();
 
+        const defaultFilter = buildBaseFilter();
 
-        // Filter mặc định
+        setSearchValues({
+            ID_Project_Definition: [],
+            search: "",
+        });
 
-        const defaultFilter =
-            buildFilter(
-                {}
-            );
+        setBaseFilter(defaultFilter);
 
+        setActiveFilter(defaultFilter);
 
-        setActiveFilter(
-            defaultFilter
-        );
+        setSelectedRowKeys([]);
+        setProductGroupMap({});
 
-
-        // Bỏ chọn
-
-        setSelectedRowKeys(
-            []
-        );
-
-
-        // Load lại từ page 1
-
-        loadData(
-            1,
-            defaultFilter
-        );
-
+        loadData(1, defaultFilter);
     };
 
+    // =======================================================
+    // SEARCH TEXT
+    // =======================================================
+
+    const handleTableSearch = (value) => {
+        const search = (value || "").trim();
+
+        // Lấy project hiện tại trực tiếp từ Form
+        // để luôn lấy giá trị mới nhất.
+        const projectIds = form.getFieldValue("ID_Project_Definition") || [];
+
+        // Đồng bộ state search
+        setSearchValues({
+            ID_Project_Definition: Array.isArray(projectIds) ? projectIds : [],
+            search,
+        });
+
+        // BASE + PROJECT + SEARCH
+        const finalFilter = buildCombinedFilter(
+            Array.isArray(projectIds) ? projectIds : [],
+            search,
+        );
+
+        console.log("=================================");
+        console.log("TABLE SEARCH");
+        console.log("Project IDs:", projectIds);
+        console.log("Search:", search);
+        console.log("Combined Filter:", finalFilter);
+        console.log("=================================");
+
+        setActiveFilter(finalFilter);
+
+        setSelectedRowKeys([]);
+
+        setProductGroupMap({});
+
+        loadData(1, finalFilter);
+    };
 
     // =======================================================
-    // TABLE COLUMNS
+    // PRODUCT GROUP CHANGE
     // =======================================================
 
-    const columns = [
+    const handleProductGroupChange = (recordId, productGroupId) => {
+        setProductGroupMap((prev) => ({
+            ...prev,
 
-        {
-
-            title:
-                'Mã dự án',
-
-            dataIndex:
-                'ID_Project_Definition',
-
-            key:
-                'ID_Project_Definition',
-
-        },
-
-
-        {
-
-            title:
-                'Tên dự án',
-
-            dataIndex:
-                'projectDescription',
-
-            key:
-                'projectDescription',
-
-        },
-
-        {
-
-            title:
-                'Tên hạng mục',
-
-            dataIndex:
-                'serviceDescription',
-
-            key:
-                'serviceDescription',
-
-        },
-
-
-        {
-
-            title:
-                'Phân loại BOQ',
-
-            dataIndex:
-                'categorize',
-
-            key:
-                'categorize',
-
-        },
-
-
-        {
-
-            title:
-                'Mã BOQ',
-
-            dataIndex:
-                'serviceNumber',
-
-            key:
-                'serviceNumber',
-
-        },
-
-
-        {
-
-            title:
-                'Line BOQ',
-
-            dataIndex:
-                'lineNumber',
-
-            key:
-                'lineNumber',
-
-        },
-
-
-
-        {
-
-            title:
-                'Khu vực',
-
-            dataIndex:
-                'subGroup',
-
-            key:
-                'subGroup',
-
-        },
-
-
-        {
-
-            title:
-                'Line Type',
-
-            dataIndex:
-                'lineType',
-
-            key:
-                'lineType',
-
-        },
-
-
-        {
-
-            title:
-                'Đơn vị',
-
-            dataIndex:
-                'baseUnitOfMeasure',
-
-            key:
-                'baseUnitOfMeasure',
-
-        },
-
-
-        {
-
-            title:
-                'Số lượng',
-
-            dataIndex:
-                'quantity',
-
-            key:
-                'quantity',
-
-        },
-
-    ];
-
+            [recordId]: productGroupId,
+        }));
+    };
 
     // =======================================================
     // ROW SELECTION
     // =======================================================
 
     const rowSelection = {
-
         selectedRowKeys,
 
+        preserveSelectedRowKeys: true,
 
-        preserveSelectedRowKeys:
-            true,
+        onChange: (newSelectedRowKeys) => {
+            setSelectedRowKeys(newSelectedRowKeys);
 
+            // -------------------------------------------------
+            // XÓA PRODUCT GROUP CỦA ROW ĐÃ BỎ CHỌN
+            // -------------------------------------------------
 
-        onChange: (
-            newSelectedRowKeys
-        ) => {
+            setProductGroupMap((prev) => {
+                const next = {
+                    ...prev,
+                };
 
-            console.log(
-                'Selected keys:',
-                newSelectedRowKeys
-            );
+                Object.keys(next).forEach((id) => {
+                    if (
+                        !newSelectedRowKeys.map((key) => String(key)).includes(String(id))
+                    ) {
+                        delete next[id];
+                    }
+                });
 
-
-            setSelectedRowKeys(
-                newSelectedRowKeys
-            );
-
+                return next;
+            });
         },
-
     };
 
+    // =======================================================
+    // TABLE COLUMNS
+    // =======================================================
+
+    const columns = [
+        // ---------------------------------------------------
+        // PROJECT
+        // ---------------------------------------------------
+
+        {
+            title: "Tên dự án",
+
+            dataIndex: "projectDescription",
+
+            key: "projectDescription",
+
+            width: 180,
+
+            render: (text, record) => (
+                <Typography.Text>
+                    {text}
+
+                    {" - "}
+
+                    {record.ID_Project_Definition}
+                </Typography.Text>
+            ),
+        },
+
+        // ---------------------------------------------------
+        // HẠNG MỤC
+        // ---------------------------------------------------
+
+        {
+            title: "Tên hạng mục",
+
+            dataIndex: "serviceDescription",
+
+            key: "serviceDescription",
+
+            width: 260,
+
+            fixed: "left",
+        },
+
+        // ---------------------------------------------------
+        // PHÂN LOẠI
+        // ---------------------------------------------------
+
+        {
+            title: "Phân loại BOQ",
+
+            dataIndex: "categorize",
+
+            key: "categorize",
+
+            width: 120,
+        },
+
+        // ---------------------------------------------------
+        // MÃ BOQ
+        // ---------------------------------------------------
+
+        {
+            title: "Mã BOQ",
+
+            dataIndex: "serviceNumber",
+
+            key: "serviceNumber",
+
+            width: 150,
+        },
+
+        // ---------------------------------------------------
+        // LINE BOQ
+        // ---------------------------------------------------
+
+        // {
+
+        //     title:
+        //         'Line BOQ',
+
+        //     dataIndex:
+        //         'lineNumber',
+
+        //     key:
+        //         'lineNumber',
+
+        //     width:
+        //         110,
+
+        // },
+
+        // ---------------------------------------------------
+        // KHU VỰC
+        // ---------------------------------------------------
+
+        {
+            title: "Khu vực",
+
+            dataIndex: "subGroup",
+
+            key: "subGroup",
+
+            width: 150,
+        },
+
+        // ---------------------------------------------------
+        // LINE TYPE
+        // ---------------------------------------------------
+
+        {
+            title: "Line Type",
+
+            dataIndex: "lineType",
+
+            key: "lineType",
+
+            width: 100,
+        },
+
+        // ---------------------------------------------------
+        // ĐƠN VỊ
+        // ---------------------------------------------------
+
+        // {
+
+        //     title:
+        //         'Đơn vị',
+
+        //     dataIndex:
+        //         'baseUnitOfMeasure',
+
+        //     key:
+        //         'baseUnitOfMeasure',
+
+        //     width:
+        //         100,
+
+        // },
+
+        // ---------------------------------------------------
+        // SỐ LƯỢNG
+        // ---------------------------------------------------
+
+        {
+            title: "Số lượng",
+
+            dataIndex: "quantity",
+
+            key: "quantity",
+
+            width: 120,
+            render: (_, record) => (
+                <Typography.Text>
+                    {record.quantity} {record.baseUnitOfMeasure}
+                </Typography.Text>
+            ),
+        },
+
+        {
+            title: "Giá Cost",
+            dataIndex: "costTenderPrice",
+            key: "costTenderPrice",
+            width: 120,
+            render: (_, record) => (
+                <Typography.Text>
+                    {record.costTenderPrice} {record.currency}
+                </Typography.Text>
+            ),
+        },
+
+        // ---------------------------------------------------
+        // NHÓM SẢN PHẨM
+        // ---------------------------------------------------
+
+        {
+            title: (
+                <span>
+                    Nhóm sản phẩm{" "}
+                    <span
+                        style={{
+                            color: "#ff4d4f",
+                        }}
+                    >
+                        *
+                    </span>
+                </span>
+            ),
+
+            key: "productGroupId",
+
+            width: 220,
+
+            fixed: "right",
+
+            render: (_, record) => {
+                const isSelected = selectedRowKeys.some(
+                    (id) => String(id) === String(record.id),
+                );
+
+                return (
+                    <Select
+                        style={{
+                            width: "100%",
+                        }}
+                        placeholder={isSelected ? "Chọn nhóm sản phẩm" : "Không bắt buộc"}
+                        value={productGroupMap[record.id] ?? undefined}
+                        options={productGroupOptions}
+                        loading={productGroupLoading}
+                        showSearch
+                        optionFilterProp="label"
+                        allowClear
+                        disabled={!isSelected}
+                        onChange={(value) => handleProductGroupChange(record.id, value)}
+                    />
+                );
+            },
+        },
+    ];
 
     // =======================================================
     // SUBMIT IMPORT
     // =======================================================
 
     const submitImport = async () => {
+        const selectedCount = selectedRowKeys.length;
 
-        const selectedCount =
-            selectedRowKeys.length;
+        // -------------------------------------------------
+        // CHECK PRODUCT GROUP
+        // -------------------------------------------------
 
+        const missingProductGroupIds = selectedRowKeys.filter(
+            (id) =>
+                productGroupMap[id] === undefined ||
+                productGroupMap[id] === null ||
+                productGroupMap[id] === "",
+        );
 
-        // -----------------------------------------------------
+        if (missingProductGroupIds.length > 0) {
+            message.warning(
+                "Vui lòng chọn Nhóm sản phẩm cho tất cả các hạng mục đã chọn.",
+            );
+
+            return;
+        }
+
+        // -------------------------------------------------
         // BUILD filterByTk[]
-        // -----------------------------------------------------
+        // -------------------------------------------------
 
-        const filterParams =
-            selectedRowKeys
+        const filterParams = selectedRowKeys
 
-                .map(
-                    id =>
-                        `filterByTk[]=${encodeURIComponent(
-                            String(id)
-                        )}`
-                )
+            .map((id) => `filterByTk[]=${encodeURIComponent(String(id))}`)
 
-                .join('&');
+            .join("&");
 
-
-        // -----------------------------------------------------
+        // -------------------------------------------------
         // REQUEST URL
-        // -----------------------------------------------------
+        // -------------------------------------------------
 
         const url =
             `${COLLECTION}:trigger?` +
             `${filterParams}` +
             `&triggerWorkflows=` +
-            `${encodeURIComponent(
-                workflowKey
-            )}`;
+            `${encodeURIComponent(workflowKey)}`;
 
+        // -------------------------------------------------
+        // PRODUCT GROUP DATA
+        //
+        // {
+        //     "123": 1,
+        //     "456": 2
+        // }
+        // -------------------------------------------------
 
-        console.log(
-            'Selected TD_ReportBOQ IDs:',
-            selectedRowKeys
-        );
+        const productGroups = {};
 
+        selectedRowKeys.forEach((id) => {
+            productGroups[String(id)] = productGroupMap[id];
+        });
 
-        console.log(
-            'Import URL:',
-            url
-        );
+        console.log("Selected TD_ReportBOQ IDs:", selectedRowKeys);
 
+        console.log("Product Group Map:", productGroups);
+
+        console.log("Import URL:", url);
 
         try {
+            setLoading(true);
 
-            setLoading(
-                true
-            );
-
+            // -------------------------------------------------
+            // SUBMIT
+            // -------------------------------------------------
 
             await ctx.request({
-
                 url,
 
-                method:
-                    'post',
+                method: "post",
 
+                data: {
+                    productGroups,
+                },
             });
 
+            // -------------------------------------------------
+            // SUCCESS
+            // -------------------------------------------------
 
-            message.success(
-                `Import ${selectedCount} hạng mục thành công.`
-            );
+            message.success(`Import ${selectedCount} hạng mục thành công.`);
 
+            // -------------------------------------------------
+            // CLEAR
+            // -------------------------------------------------
 
-            // ---------------------------------------------------
-            // CLEAR SELECTION
-            // ---------------------------------------------------
+            setSelectedRowKeys([]);
 
-            setSelectedRowKeys(
-                []
-            );
+            setProductGroupMap({});
 
-
-            // ---------------------------------------------------
-            // CLOSE POPUP
-            // ---------------------------------------------------
+            // -------------------------------------------------
+            // CLOSE
+            // -------------------------------------------------
 
             ctx.view.close();
-
         } catch (error) {
+            console.error("Import error:", error);
 
-            console.error(
-                'Import error:',
-                error
-            );
+            console.error("Import error response:", error?.response?.data);
 
-
-            message.error(
-                'Import dữ liệu thất bại. Vui lòng thử lại.'
-            );
-
+            message.error("Import dữ liệu thất bại. Vui lòng thử lại.");
         } finally {
-
-            setLoading(
-                false
-            );
-
+            setLoading(false);
         }
-
     };
-
 
     // =======================================================
     // HANDLE IMPORT
     // =======================================================
 
     const handleImport = () => {
+        const selectedCount = selectedRowKeys.length;
 
-        const selectedCount =
-            selectedRowKeys.length;
-
-
-        // -----------------------------------------------------
+        // -------------------------------------------------
         // KHÔNG CHỌN
-        // -----------------------------------------------------
+        // -------------------------------------------------
 
-        if (
-            selectedCount === 0
-        ) {
+        if (selectedCount === 0) {
+            message.warning("Vui lòng chọn ít nhất một dòng dữ liệu.");
 
+            return;
+        }
+
+        // -------------------------------------------------
+        // CHECK PRODUCT GROUP
+        // -------------------------------------------------
+
+        const missingProductGroupIds = selectedRowKeys.filter(
+            (id) =>
+                productGroupMap[id] === undefined ||
+                productGroupMap[id] === null ||
+                productGroupMap[id] === "",
+        );
+
+        if (missingProductGroupIds.length > 0) {
             message.warning(
-                'Vui lòng chọn ít nhất một dòng dữ liệu.'
+                "Vui lòng chọn Nhóm sản phẩm cho tất cả các hạng mục đã chọn.",
             );
 
             return;
-
         }
 
+        // -------------------------------------------------
+        // > 10
+        // -------------------------------------------------
 
-        // -----------------------------------------------------
-        // CHỌN TRÊN 10 HẠNG MỤC
-        // -----------------------------------------------------
-
-        if (
-            selectedCount >
-            WARNING_SELECTION_COUNT
-        ) {
-
+        if (selectedCount > WARNING_SELECTION_COUNT) {
             Modal.confirm({
-
-                title:
-                    'Cảnh báo',
+                title: "Cảnh báo",
 
                 content:
                     `Bạn đã chọn ${selectedCount} hạng mục. ` +
                     `Quá trình lưu dữ liệu sẽ tốn một khoảng thời gian. ` +
                     `Bạn có muốn tiếp tục?`,
 
-                okText:
-                    'Tiếp tục',
+                okText: "Tiếp tục",
 
-                cancelText:
-                    'Huỷ',
+                cancelText: "Huỷ",
 
-                centered:
-                    true,
+                centered: true,
 
-                onOk:
-                    async () => {
-
-                        await submitImport();
-
-                    },
-
+                onOk: async () => {
+                    await submitImport();
+                },
             });
 
             return;
-
         }
 
-
-        // -----------------------------------------------------
-        // XÁC NHẬN IMPORT <= 10
-        // -----------------------------------------------------
+        // -------------------------------------------------
+        // <= 10
+        // -------------------------------------------------
 
         Modal.confirm({
-
-            title:
-                'Xác nhận Import',
+            title: "Xác nhận Import",
 
             content:
                 `Bạn đã chọn ${selectedCount} hạng mục. ` +
                 `Hệ thống sẽ tự động tạo các hạng mục con theo các công đoạn thi công.`,
 
-            okText:
-                'Xác nhận',
+            okText: "Xác nhận",
 
-            cancelText:
-                'Huỷ',
+            cancelText: "Hủy",
 
-            centered:
-                true,
+            centered: true,
 
-            onOk:
-                async () => {
-
-                    await submitImport();
-
-                },
-
+            onOk: async () => {
+                await submitImport();
+            },
         });
-
     };
-
 
     // =======================================================
     // RENDER
     // =======================================================
 
     return (
-
         <div
             style={{
-                width:
-                    '100%',
+                width: "100%",
             }}
         >
-
-
             {/* ===================================================
-          SELECTION ACTION
-      =================================================== */}
+                TABLE CARD
+            =================================================== */}
 
-            <Flex
-
-                justify="end"
-
-                align="center"
-
-                gap={12}
-
-                wrap="wrap"
-
-                style={{
-                    marginBottom:
-                        16,
-                }}
-
-            >
-
-                <Typography.Title
-                    level={4}
-                    style={{
-                        marginBottom: 0
-                    }}
-                >
-
-                    Đã chọn: {
-                        selectedRowKeys.length
-                    }
-
-                </Typography.Title>
-
-
-                <Button
-
-                    danger
-
-                    disabled={
-                        selectedRowKeys.length === 0
-                    }
-
-                    onClick={() => {
-
-                        setSelectedRowKeys(
-                            []
-                        );
-
-                    }}
-
-                >
-
-                    Bỏ chọn
-
-                </Button>
-
-            </Flex>
-
-
-            {/* ===================================================
-          FILTER
-      =================================================== */}
-
-            <div
-
-                style={{
-
-                    padding:
-                        16,
-
-                    marginBottom:
-                        16,
-
-                    border:
-                        '1px solid #f0f0f0',
-
-                    borderRadius:
-                        6,
-
-                    background:
-                        '#fafafa',
-
-                    width:
-                        '100%',
-
-                    boxSizing:
-                        'border-box',
-
-                }}
-
-            >
-
-                <Form
-
-                    form={
-                        form
-                    }
-
-                    layout="vertical"
-
-                    onFinish={
-                        handleSearch
-                    }
-
-                >
-
-
-                    {/* ===============================================
-              FILTER FIELDS
-          =============================================== */}
-
-                    <div
-
-                        style={{
-
-                            display:
-                                'grid',
-
-                            gridTemplateColumns:
-                                'repeat(auto-fit, minmax(220px, 1fr))',
-
-                            gap:
-                                '0 12px',
-
-                            width:
-                                '100%',
-
-                        }}
-
-                    >
-
-
-                        {/* =============================================
-                THEO DỰ ÁN
-            ============================================== */}
-
-                        <Form.Item
-
-                            label="Theo dự án"
-
-                            name="ID_Project_Definition"
-
+            <Card
+                title="Danh sách BOQ"
+                extra={
+                    <Flex justify="end" align="center" gap={12} wrap="wrap">
+                        <Typography.Title
+                            level={5}
                             style={{
-                                marginBottom:
-                                    12,
+                                marginBottom: 0,
                             }}
-
                         >
+                            Đã chọn: {selectedRowKeys.length}
+                        </Typography.Title>
 
+                        <Button
+                            danger
+                            disabled={selectedRowKeys.length === 0}
+                            onClick={() => {
+                                setSelectedRowKeys([]);
+
+                                setProductGroupMap({});
+                            }}
+                        >
+                            Bỏ chọn
+                        </Button>
+                    </Flex>
+                }
+            >
+                {/* =================================================
+                    SEARCH
+                ================================================= */}
+
+                <Flex
+                    justify="start"
+                    align="end"
+                    gap={12}
+                    wrap="wrap"
+                    style={{
+                        marginBottom: 16,
+                    }}
+                >
+                    <Form form={form} layout="vertical" onFinish={handleSearch}>
+                        <Form.Item
+                            label="Theo dự án"
+                            name="ID_Project_Definition"
+                            style={{
+                                marginBottom: 0,
+                                width: 300,
+                            }}
+                        >
                             <Select
-
                                 mode="multiple"
-
                                 allowClear
-
                                 showSearch
-
-                                filterOption={
-                                    false
-                                }
-
-                                loading={
-                                    projectLoading
-                                }
-
+                                filterOption={false}
+                                loading={projectLoading}
                                 placeholder="Chọn dự án"
+                                popupMatchSelectWidth={400}
+                                options={projectOptions}
+                                onSearch={(keyword) => {
+                                    projectRequestRef.current += 1;
+                                    setProjectLoading(false);
+                                    if (projectSearchTimeoutRef.current) {
+                                        clearTimeout(projectSearchTimeoutRef.current);
+                                    }
 
-                                options={
-                                    projectOptions
-                                }
+                                    projectSearchTimeoutRef.current = setTimeout(() => {
+                                        const search = (keyword || "").trim();
 
-                                onSearch={
-                                    s => setTimeout(() => loadProjects(s), SEARCH_DEBOUNCE)
-                                }
-
-                                // Khi xóa 1 option đã chọn
+                                        if (search.length >= 3 || search.length === 0) {
+                                            loadProjects(search);
+                                        }
+                                    }, SEARCH_DEBOUNCE);
+                                }}
                                 onDeselect={() => {
-                                    loadProjects('');
-                                }}
+                                    if (projectSearchTimeoutRef.current) {
+                                        clearTimeout(projectSearchTimeoutRef.current);
+                                    }
 
-                                // Khi xóa tất cả bằng nút clear
+                                    loadProjects("");
+                                }}
                                 onClear={() => {
-                                    loadProjects('');
-                                }}
+                                    if (projectSearchTimeoutRef.current) {
+                                        clearTimeout(projectSearchTimeoutRef.current);
+                                    }
 
-                                // Khi đóng dropdown
+                                    loadProjects("");
+                                }}
                                 onDropdownVisibleChange={(open) => {
                                     if (!open) {
-                                        loadProjects('');
+                                        if (projectSearchTimeoutRef.current) {
+                                            clearTimeout(projectSearchTimeoutRef.current);
+                                        }
+
+                                        loadProjects("");
                                     }
                                 }}
-
-                            />
-
-                        </Form.Item>
-
-
-                        <Form.Item
-                            label="Tên hạng mục"
-                            name="serviceDescription"
-                            style={{
-                                marginBottom:
-                                    12,
-                            }}
-                        >
-                            <Input
-                                placeholder="Nhập tên hạng mục"
-                                allowClear
+                                onChange={() => {
+                                    form.submit();
+                                }}
                             />
                         </Form.Item>
-
-                        <Form.Item
-                            label="Khu vực"
-                            name="subGroup"
-                            style={{
-                                marginBottom:
-                                    12,
-                            }}
-                        >
-                            <Input
-                                placeholder="Nhập khu vực"
-                                allowClear
-                            />
-                        </Form.Item>
-
-                        <Form.Item
-                            label="Phân loại BOQ"
-                            name="classifyBoq"
-                            style={{
-                                marginBottom:
-                                    12,
-                            }}
-                        >
-                            <Select
-                                options={[
-                                    {
-                                        label: "TPFO",
-                                        value: "TPFO",
-                                    },
-                                    {
-                                        label: "MNVT",
-                                        value: "MNVT",
-                                    },
-                                    {
-                                        label: "NMSX",
-                                        value: "NMSX",
-                                    },
-                                ]}
-                                allowClear
-                                placeholder="Chọn phân loại BOQ"
-                            />
-                        </Form.Item>
-
-                        {/* =============================================
-                MÃ BOQ
-            ============================================== */}
-
-                        <Form.Item
-
-                            label="Mã BOQ"
-
-                            name="serviceNumber"
-
-                            style={{
-                                marginBottom:
-                                    12,
-                            }}
-
-                        >
-
-                            <Input
-
-                                placeholder="Nhập mã BOQ"
-
-                                allowClear
-
-                            />
-
-                        </Form.Item>
-
-                        <Form.Item
-
-                            label="Line BOQ"
-
-                            name="lineNumber"
-
-                            style={{
-                                marginBottom:
-                                    12,
-                            }}
-
-                        >
-
-                            <Input
-
-                                placeholder="Nhập line BOQ"
-
-                                allowClear
-
-                            />
-
-                        </Form.Item>
-
-
-                    </div>
-
-
-                    {/* ===============================================
-              FILTER BUTTONS
-          =============================================== */}
-
-                    <Flex
-
-                        justify="end"
-
-                        align="center"
-
-                        gap={8}
-
-                        wrap="wrap"
-
+                    </Form>
+                    <Input
+                        value={searchValues.search}
+                        placeholder="Tìm kiếm"
+                        allowClear
+                        prefix={<SearchOutlined />}
                         style={{
-                            marginTop:
-                                4,
+                            width: 300,
                         }}
+                        onChange={(event) => {
+                            const value = event.target.value;
 
-                    >
+                            // Cập nhật UI ngay lập tức
+                            setSearchValues((prev) => ({
+                                ...prev,
+                                search: value,
+                            }));
 
-                        <Button
-
-                            onClick={
-                                handleReset
+                            // Xóa debounce cũ
+                            if (tableSearchTimeoutRef.current) {
+                                clearTimeout(tableSearchTimeoutRef.current);
                             }
 
-                        >
+                            // Debounce search
+                            tableSearchTimeoutRef.current = setTimeout(() => {
+                                const search = (value || "").trim();
 
-                            Đặt lại
+                                if (search.length >= 3 || search.length === 0) {
+                                    handleTableSearch(value);
+                                }
+                            }, SEARCH_DEBOUNCE);
+                        }}
+                        onClear={() => {
+                            if (tableSearchTimeoutRef.current) {
+                                clearTimeout(tableSearchTimeoutRef.current);
+                            }
 
-                        </Button>
+                            handleTableSearch("");
+                        }}
+                    />
+                </Flex>
 
+                {/* =================================================
+                    TABLE
+                ================================================= */}
 
-                        <Button
+                <Table
+                    rowKey="id"
+                    rowSelection={rowSelection}
+                    columns={columns}
+                    dataSource={records}
+                    loading={loading}
+                    bordered
+                    size="middle"
+                    scroll={{
+                        x: "max-content",
+                        y: 500,
+                    }}
+                    pagination={{
+                        current: currentPage,
 
-                            type="primary"
+                        pageSize: PAGE_SIZE,
 
-                            htmlType="submit"
+                        total: total,
 
-                        >
+                        showSizeChanger: false,
 
-                            Tìm kiếm
+                        showTotal: (total, range) => `${range[0]}-${range[1]} / ${total}`,
 
-                        </Button>
-
-                    </Flex>
-
-                </Form>
-
-            </div>
-
-
-            {/* ===================================================
-          TABLE
-      =================================================== */}
-
-            <Table
-
-                rowKey="id"
-
-                rowSelection={
-                    rowSelection
-                }
-
-                columns={
-                    columns
-                }
-
-                dataSource={
-                    records
-                }
-
-                loading={
-                    loading
-                }
-
-                bordered
-
-                size="middle"
-
-                scroll={{
-                    x:
-                        'max-content',
-                }}
-
-                pagination={{
-
-                    current:
-                        currentPage,
-
-                    pageSize:
-                        PAGE_SIZE,
-
-                    total:
-                        total,
-
-                    showSizeChanger:
-                        false,
-
-                    showTotal: (
-                        total,
-                        range
-                    ) =>
-                        `${range[0]}-${range[1]} / ${total}`,
-
-                    onChange: (
-                        page
-                    ) => {
-
-                        loadData(
-                            page,
-                            activeFilter
-                        );
-
-                    },
-
-                }}
-
-            />
-
+                        onChange: (page) => {
+                            loadData(page, activeFilter);
+                        },
+                    }}
+                />
+            </Card>
 
             {/* ===================================================
-          BOTTOM ACTION
-      =================================================== */}
+                BOTTOM ACTION
+            =================================================== */}
 
             <Flex
-
                 justify="space-between"
-
                 align="center"
-
                 gap={12}
-
                 wrap="wrap"
-
                 style={{
-                    marginTop:
-                        16,
+                    marginTop: 16,
 
-                    paddingBottom:
-                        8,
+                    paddingBottom: 8,
                 }}
-
             >
-
-                <Typography.Text
-                    type="secondary"
-                >
-
-                    Tổng số hạng mục đã chọn: {
-                        selectedRowKeys.length
-                    }
-
+                <Typography.Text type="secondary">
+                    Tổng số hạng mục đã chọn: {selectedRowKeys.length}
                 </Typography.Text>
 
-
                 <Button
-
                     type="primary"
-
-                    disabled={
-                        selectedRowKeys.length === 0
-                    }
-
-                    loading={
-                        loading
-                    }
-
-                    onClick={
-                        handleImport
-                    }
-
+                    disabled={selectedRowKeys.length === 0}
+                    loading={loading}
+                    onClick={handleImport}
                 >
-
                     Import
-
-                    {
-                        selectedRowKeys.length > 0
-                            ? ` (${selectedRowKeys.length})`
-                            : ''
-                    }
-
+                    {selectedRowKeys.length > 0 ? ` (${selectedRowKeys.length})` : ""}
                 </Button>
-
             </Flex>
-
         </div>
-
     );
-
 };
-
 
 // =========================================================
 // RENDER
 // =========================================================
 
-ctx.render(
-    <App />
-);
+ctx.render(<App />);
