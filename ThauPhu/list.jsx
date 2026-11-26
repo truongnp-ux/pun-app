@@ -47,6 +47,7 @@ const {
 const { useState, useEffect, useCallback, useMemo, useRef } = React;
 
 const UID = ctx.model?.uid;
+const WORKFLOW_KEY = "2td011p4o14";
 
 // =========================================================
 // EVENT BUS CHO FILTER & STATE MANAGEMENT
@@ -97,16 +98,58 @@ const SUB_COLLECTION_PATH = `${MAIN_COLLECTION}.${SUB_RELATION}`;
 
 const PRIMARY_KEY = ctx.collection?.primaryKey || 'id';
 const DEFAULT_PAGE_SIZE = 10;
-const PAGE_SIZE_OPTIONS = ['5', '10', '20', '50', '100'];
+const PAGE_SIZE_OPTIONS = ['10', '20', '50', '100'];
 
 // =========================================================
 // HELPER FUNCTIONS (FORMATTERS & SAFE UTILITIES)
 // =========================================================
-const formatCurrency = (value, currency = 'VND') => {
+const formatCurrency = (value, currency = "VND") => {
   if (value === null || value === undefined || value === '' || isNaN(Number(value))) {
     return '0 ' + currency;
   }
-  return Number(value).toLocaleString('vi-VN') + ' ' + currency;
+
+  const result = Number(value).toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  return result + ' ' + currency;
+};
+
+// 1. Mảng chứa danh sách các mã màu đẹp (Tone màu hiện đại, dịu mắt)
+const COLOR_PALETTE = [
+  '#1890ff', // Blue (Màu mặc định của Ant Design)
+  '#2f54eb', // Gecko Blue
+  '#722ed1', // Purple
+  '#13c2c2', // Cyan
+  '#52c41a', // Green
+  '#eb2f96', // Magenta
+  '#fa8c16', // Sunset Orange
+  '#faad14', // Warning Gold
+  '#fa541c', // Volcano Red
+  '#096dd9', // Deep Blue
+  '#08979c', // Deep Teal
+  '#3f51b5', // Indigo
+  '#e91e63', // Rose Pink
+  '#009688', // Teal
+  '#673ab7'  // Deep Violet
+];
+
+// 2. Hàm ngẫu nhiên lấy ra 1 mã màu từ mảng
+const getRandomColor = () => {
+  const randomIndex = Math.floor(Math.random() * COLOR_PALETTE.length);
+  return COLOR_PALETTE[randomIndex];
+};
+
+// 3. Hàm ngẫu nhiên lấy mã màu cố định dựa trên chuỗi chữ (Ví dụ: Theo tên Tác giả)
+// Điểm cộng: Cùng một cái tên sẽ LUÔN ra cùng một màu sắc, giúp giao diện đồng bộ hơn
+const getColorByString = (str) => {
+  if (!str) return COLOR_PALETTE[0];
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = str.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % COLOR_PALETTE.length;
+  return COLOR_PALETTE[index];
 };
 
 const formatNumber = (value) => {
@@ -257,7 +300,7 @@ function AttachmentPreview({ attachments = [] }) {
 
       {/* 2. KHU VỰC TÀI LIỆU KHÁC */}
       {nonImages.length > 0 && (
-        <Space direction="vertical" wrap size={4} style={{ width: '100%' }}>
+        <Space wrap size={4}>
           {nonImages.map((file) => {
             const isFilePdf = isPdf(file);
             const fileDownloadUrl = getDisplayUrl(file, false);
@@ -458,12 +501,12 @@ const Component = () => {
   };
 
   // 2. Xem chi tiết
-  const handleView = async (record, isSubRow = false) => {
+  const handleView = async (record) => {
     try {
       if (typeof ctx.openView !== 'function') return;
 
       const recordId = record?.[PRIMARY_KEY] ?? record?.id;
-      const targetCollection = isSubRow ? SUB_COLLECTION_PATH : MAIN_COLLECTION;
+      const targetCollection = MAIN_COLLECTION;
 
       await ctx.openView(`${UID}-detail`, {
         mode: 'drawer',
@@ -474,6 +517,32 @@ const Component = () => {
           record: record,
         },
         collectionName: targetCollection,
+        filterByTk: recordId,
+        dataSourceKey: "main",
+      });
+    } catch (error) {
+      console.error('Lỗi khi mở xem chi tiết:', error);
+      message.error('Không thể mở cửa sổ xem chi tiết.');
+    }
+  };
+
+  const handleSubView = async (record) => {
+    try {
+      if (typeof ctx.openView !== 'function') return;
+
+      const recordId = record?.[PRIMARY_KEY] ?? record?.id;
+      const targetCollection = CONSTRUCTION_DECLARATION_COLLECTION;
+
+      await ctx.openView(`${UID}-sub-details`, {
+        mode: 'drawer',
+        size: 'large',
+        title: ctx.t ? ctx.t('Chi tiết khai báo') : 'Chi tiết khai báo',
+        params: {
+          filterByTk: recordId,
+          record: record,
+        },
+        collectionName: targetCollection,
+        filterByTk: recordId,
         dataSourceKey: "main",
       });
     } catch (error) {
@@ -504,14 +573,14 @@ const Component = () => {
   };
 
   // 3. Chỉnh sửa
-  const handleEdit = async (record, isSubRow = false) => {
+  const handleSubEdit = async (record) => {
     try {
       if (typeof ctx.openView !== 'function') return;
 
       const recordId = record?.[PRIMARY_KEY] ?? record?.id;
-      const targetCollection = isSubRow ? SUB_COLLECTION_PATH : MAIN_COLLECTION;
+      const targetCollection = CONSTRUCTION_DECLARATION_COLLECTION;
 
-      await ctx.openView(`${UID}-edit`, {
+      await ctx.openView(`${UID}-sub-edit`, {
         mode: 'dialog',
         size: 'large',
         title: ctx.t ? ctx.t('Chỉnh sửa khai báo') : 'Chỉnh sửa khai báo',
@@ -520,7 +589,9 @@ const Component = () => {
           record: record,
         },
         collectionName: targetCollection,
+        filterByTk: recordId,
         dataSourceKey: "main",
+        navigation: false,
       });
 
       await fetchData(currentPageRef.current, pageSizeRef.current, activeFilterRef.current);
@@ -538,6 +609,15 @@ const Component = () => {
     }
 
     try {
+      const url =
+        `${CONSTRUCTION_DECLARATION_COLLECTION}:trigger?` +
+        `filterByTk=${recordId}` +
+        `&triggerWorkflows=` +
+        `${encodeURIComponent(WORKFLOW_KEY)}`;
+      await ctx.request({
+        url,
+        method: "post",
+      });
       await ctx.request({
         url: `${CONSTRUCTION_DECLARATION_COLLECTION}:destroy?filterByTk=${recordId}`,
         method: 'post',
@@ -562,7 +642,7 @@ const Component = () => {
       render: (val, r) => {
         return (
           <Flex vertical gap={4}>
-            <Typography.Text>{r?.vendor?.Vendor_Name}</Typography.Text>
+            <Typography.Text strong>{r?.vendor?.Vendor_Name}</Typography.Text>
             <Typography.Text type="secondary">{`CODE: ${r?.vendor?.ID_Vendor}`}</Typography.Text>
           </Flex>
         )
@@ -577,7 +657,7 @@ const Component = () => {
         return (
           <Flex gap={4} align="start">
             <EnvironmentOutlined style={{ color: '#006affff' }} />
-            <Typography.Text>{r?.area?.fullName}</Typography.Text>
+            <Typography.Text strong>{r?.area?.fullName}</Typography.Text>
           </Flex>
         )
       },
@@ -604,12 +684,14 @@ const Component = () => {
       render: (v, r) => {
         const orderId = r.orderId;
         const ordeType = r.orderType;
-        const installedQty = r.declarationItem.constructionDeclarations?.filter(d => orderId == d.orderId && d.orderType == ordeType).reduce((sum, d) => sum + Number(d.quantity || 0), 0);
-        const remainingQty = r.orderQuantity - installedQty;
+        const installedQtyCal = r.declarationItem.constructionDeclarations?.filter(d => orderId == d.orderId && d.orderType == ordeType).reduce((sum, d) => sum + Number(d.quantity || 0), 0);
+        const installedQty = r.installedQuantity || installedQtyCal;
+        const remainingQtyCal = r.orderQuantity - installedQty;
+        const remainingQty = r.remainingQuantity || remainingQtyCal;
         return (
           <Flex vertical gap={4}>
             <Typography.Text strong>{`SL tổng: ${v} ${r.orderUnit}`}</Typography.Text>
-            <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã đặt: ${`${formatNumber(installedQty)} ${r.orderUnit}`}`}</Typography.Text>
+            <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã lắp: ${`${formatNumber(installedQty)} ${r.orderUnit}`}`}</Typography.Text>
             <Typography.Text style={{ color: '#0047e0ff' }}>{`SL còn lại: ${`${formatNumber(remainingQty)} ${r.orderUnit}`}`}</Typography.Text>
           </Flex>
         )
@@ -642,23 +724,23 @@ const Component = () => {
       dataIndex: 'declarationDate',
       key: 'declarationDate',
       width: 120,
-      align: 'center',
       render: (date) => formatDate(date, 'DD/MM/YYYY'),
     },
     {
       title: 'Người khai báo',
       dataIndex: 'createdBy',
       key: 'createdBy',
-      width: 130,
+      width: 150,
       render: (creator) => {
         const nickname = creator?.nickname;
         if (!nickname) {
           return null;
         }
+        const creatorColor = getColorByString(nickname);
 
         return (
           <Flex gap={4} justify="start" align="center">
-            <Avatar>{<UserOutlined />}</Avatar>
+            <Avatar style={{ backgroundColor: creatorColor }}>{<UserOutlined />}</Avatar>
             <Typography.Text style={{ flex: 1 }}>{nickname}</Typography.Text>
           </Flex>
         );
@@ -702,7 +784,7 @@ const Component = () => {
               type="text"
               size="small"
               icon={<EyeOutlined />}
-              onClick={() => handleView(record, true)}
+              onClick={() => handleSubView(record)}
               style={{ color: '#1677ff' }}
             />
           </Tooltip>
@@ -711,8 +793,8 @@ const Component = () => {
               type="text"
               size="small"
               icon={<EditOutlined />}
-              onClick={() => handleEdit(record, true)}
-              style={{ color: '#faad14' }}
+              onClick={() => handleSubEdit(record)}
+              style={{ color: '#1677ff' }}
             />
           </Tooltip>
           <Tooltip title="Xóa">
@@ -730,13 +812,13 @@ const Component = () => {
         </Flex>
       ),
     },
-  ], [handleView, handleEdit, handleDeleteSubRow]);
+  ], [handleSubView, handleSubEdit, handleDeleteSubRow]);
 
   const expandedRowRender = (mainRow) => {
     // Đảm bảo dataSource của sub-table luôn là một Mảng
     let subDataSource = Array.isArray(mainRow?.[SUB_RELATION]) ? mainRow[SUB_RELATION] : [];
 
-    // ---- Frontend sub-item filtering (theo vendorId / areaId từ bus subFilter) ----
+    // ---- Frontend sub-item filtering (theo vendorId / areaId / dateRange từ bus subFilter) ----
     if (subFilter?.vendorId) {
       subDataSource = subDataSource.filter(
         (r) => r.vendorId === subFilter.vendorId || r.vendor?.id === subFilter.vendorId
@@ -746,6 +828,17 @@ const Component = () => {
       subDataSource = subDataSource.filter(
         (r) => r.areaId === subFilter.areaId || r.area?.id === subFilter.areaId
       );
+    }
+    if (subFilter?.dateStart || subFilter?.dateEnd) {
+      const start = subFilter.dateStart ? new Date(subFilter.dateStart + 'T00:00:00') : null;
+      const end = subFilter.dateEnd ? new Date(subFilter.dateEnd + 'T23:59:59') : null;
+      subDataSource = subDataSource.filter((r) => {
+        if (!r.declarationDate) return false;
+        const d = new Date(r.declarationDate);
+        if (start && d < start) return false;
+        if (end && d > end) return false;
+        return true;
+      });
     }
 
     const subDataSourceSorted = [...subDataSource].sort((a, b) => {
@@ -765,7 +858,10 @@ const Component = () => {
         <Table
           columns={subColumns}
           dataSource={subDataSourceSorted}
-          pagination={false}
+          pagination={{
+            showSizeChanger: true,
+            showTotal: (totalRecords) => `Tổng cộng: ${totalRecords} khai báo`,
+          }}
           size="small"
           bordered
           rowKey={(r) => r?.[PRIMARY_KEY] ?? r?.id ?? Math.random()}
@@ -784,12 +880,54 @@ const Component = () => {
       title: 'Hạng mục',
       dataIndex: 'serviceDescription',
       key: 'serviceDescription',
+      width: 150,
+      fixed: 'left',
       render: (v, r) => {
         return (
           <Flex vertical gap={4}>
             <Typography.Text strong>{r?.reportBoq?.serviceDescription}</Typography.Text>
-            <Typography.Text >Mã BOQ: {r?.reportBoq?.serviceNumber}</Typography.Text>
+            <Typography.Text type="secondary">Mã BOQ: {r?.reportBoq?.serviceNumber}</Typography.Text>
           </Flex>
+        )
+      },
+    },
+    {
+      title: 'Dự án',
+      dataIndex: 'project',
+      key: 'project',
+      width: 150,
+      render: (v, r) => {
+        return (
+          <Flex vertical gap={4}>
+            <Typography.Text strong>{r?.reportBoq?.projectDescription}</Typography.Text>
+            <Typography.Text type="secondary">CODE: {r?.reportBoq?.ID_Project_Definition}</Typography.Text>
+          </Flex>
+        )
+      },
+    },
+    {
+      title: 'Trị giá BOQ',
+      dataIndex: 'totalBoqValue',
+      key: 'totalBoqValue',
+      width: 130,
+      align: 'right',
+      render: (v, r) => {
+        const totalBoqValue = Number(r?.reportBoq?.quantity || 0) * r?.reportBoq?.costTenderPrice
+        return (
+          <Typography.Text>{formatCurrency(totalBoqValue, r.currencyBoq)}</Typography.Text>
+        )
+      },
+    },
+    {
+      title: 'Trị giá lắp đặt',
+      dataIndex: 'totalInstalledValue',
+      key: 'totalInstalledValue',
+      width: 130,
+      align: 'right',
+      render: (v, r) => {
+        const totalInstalledValue = r.constructionDeclarations.reduce((sum, d) => sum + Number(d.amount || 0), 0)
+        return (
+          <Typography.Text>{formatCurrency(totalInstalledValue, r.currencyBoq)}</Typography.Text>
         )
       },
     },
@@ -797,7 +935,7 @@ const Component = () => {
       title: 'Phân loại',
       dataIndex: 'categorize',
       key: 'categorize',
-      width: 140,
+      width: 80,
       align: 'center',
       render: (v, r) => (
         r?.reportBoq?.categorize ? <Tag color={getCategoryColor(r?.reportBoq?.categorize)}>{r?.reportBoq?.categorize}</Tag> : null
@@ -808,14 +946,34 @@ const Component = () => {
       dataIndex: 'quantity',
       key: 'quantity',
       align: 'right',
-      width: 140,
+      width: 100,
       render: (v, r) => `${formatNumber(r?.reportBoq?.quantity)} ${r?.reportBoq?.baseUnitOfMeasure}`,
+    },
+    {
+      title: 'Trị giá BOQ',
+      dataIndex: 'totalBoqValue',
+      key: 'totalBoqValue',
+      width: 130,
+      align: 'right',
+      render: (v, r) => {
+        const currency = r.reportBoq.currency;
+        const unit = r.reportBoq.baseUnitOfMeasure;
+        const quantity = r.reportBoq.quantity;
+        const price = r.reportBoq.costTenderPrice;
+        const totalBoqValue = quantity * price;
+        return (
+          <Flex vertical>
+            <Typography.Text>{formatCurrency(totalBoqValue, currency)}</Typography.Text>
+            <Typography.Text type="secondary">{formatCurrency(price, currency)}/{unit}</Typography.Text>
+          </Flex>
+        )
+      },
     },
     {
       title: 'Số lần khai báo',
       key: 'reportBoq.declarationsCount',
       align: 'center',
-      width: 130,
+      width: 120,
       render: (_, r) => {
         const count = Array.isArray(r?.[SUB_RELATION]) ? r[SUB_RELATION].length : 0;
         return (
@@ -840,7 +998,7 @@ const Component = () => {
               type="text"
               size="small"
               icon={<EyeOutlined />}
-              onClick={() => handleView(record, false)}
+              onClick={() => handleView(record)}
               style={{ color: '#1677ff' }}
             />
           </Tooltip>
@@ -878,7 +1036,7 @@ const Component = () => {
         <Flex justify="space-between" align="center" style={{ marginBottom: 16 }} wrap="wrap" gap={12}>
           <Flex align="center" gap={8}>
             <Typography.Title level={4} style={{ margin: 0 }}>
-              Danh sách Khai báo Thầu phụ
+              Danh sách Khai báo sản lượng - Thầu phụ
             </Typography.Title>
           </Flex>
 
@@ -907,6 +1065,7 @@ const Component = () => {
           expandable={{
             expandedRowRender,
             defaultExpandAllRows: false,
+            fixed: 'left',
           }}
           pagination={{
             current: currentPage,
@@ -922,7 +1081,7 @@ const Component = () => {
             },
           }}
           bordered
-          scroll={{ x: 1000 }}
+          scroll={{ x: 600, y: 700 }}
           locale={{
             emptyText: (
               <Empty

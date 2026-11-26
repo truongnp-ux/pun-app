@@ -86,7 +86,12 @@ const formatCurrency = (value, currency = "VND") => {
   if (value === null || value === undefined || value === '' || isNaN(Number(value))) {
     return '0 ' + currency;
   }
-  return Number(value).toLocaleString('vi-VN') + ' ' + currency;
+
+  const result = Number(value).toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  return result + ' ' + currency;
 };
 
 const formatNumber = (value) => {
@@ -448,6 +453,7 @@ const CreateDeclarationComponent = () => {
           'quantity',
           'baseUnitOfMeasure',
           'costTenderPrice',
+          'currency'
         ],
         filter: JSON.stringify({ $and: conditions }),
       };
@@ -463,9 +469,8 @@ const CreateDeclarationComponent = () => {
       const list = response?.data?.data || [];
       const meta = response?.data?.meta || {};
       const totalCount = Number(meta.count ?? list.length);
-
       const listReportBoq = list?.map(r => {
-        const hasPun = punReportBoqImported?.includes(r.id);
+        const hasPun = punReportBoqImported?.includes(String(r.id));
         return {
           ...r,
           hasPun
@@ -550,7 +555,7 @@ const CreateDeclarationComponent = () => {
 
   // Truy vấn dữ liệu chi tiết PO khi tích chọn BOQ
   const fetchPoDetailsForBoq = async (boqRecord) => {
-    const { categorize, serviceNumber, serviceDescription, costTenderPrice, quantity, baseUnitOfMeasure, id: reportBoqId } = boqRecord;
+    const { categorize, serviceNumber, serviceDescription, costTenderPrice, quantity, currency: currencyBoq, baseUnitOfMeasure, id: reportBoqId } = boqRecord;
     let rawList = [];
 
     try {
@@ -655,6 +660,7 @@ const CreateDeclarationComponent = () => {
             serviceNumber,
             categorize,
             boqTotalQuantity: Number(quantity || 0),
+            totalBoqValue: Number(quantity || 0) * price,
             baseUnitOfMeasure,
             price,
             po,
@@ -664,6 +670,7 @@ const CreateDeclarationComponent = () => {
             vendorName: displayVendorName,
             orderQuantity: orderQty,
             orderUnit: rawItem.orderUnit,
+            currencyBoq,
             currency,
             totalPoValue,
             installedQuantity: installedQty,
@@ -1099,7 +1106,7 @@ const CreateDeclarationComponent = () => {
       },
     },
     {
-      title: 'Khu vực lắp',
+      title: <span><span style={{ color: '#f00000ff' }}>{'* '}</span>Khu vực lắp</span>,
       key: 'areaId',
       width: 180,
       render: (_, record) => {
@@ -1127,6 +1134,21 @@ const CreateDeclarationComponent = () => {
       width: 110,
       align: 'right',
       render: (v, r) => `${formatNumber(v)} ${r.baseUnitOfMeasure || ''}`,
+    },
+    {
+      title: 'Trị giá BOQ',
+      dataIndex: 'totalBoqValue',
+      key: 'totalBoqValue',
+      width: 130,
+      align: 'right',
+      render: (v, r) => {
+        return (
+          <Flex vertical>
+            <Typography.Text>{formatCurrency(v, r.currencyBoq)}</Typography.Text>
+            <Typography.Text type="secondary">{formatCurrency(r.price, r.currencyBoq)}/{r.baseUnitOfMeasure}</Typography.Text>
+          </Flex>
+        )
+      },
     },
     {
       title: 'SL Đặt hàng PO',
@@ -1174,7 +1196,7 @@ const CreateDeclarationComponent = () => {
       ),
     },
     {
-      title: 'SL lắp đặt',
+      title: <span><span style={{ color: '#f00000ff' }}>{'* '}</span>SL lắp đặt</span>,
       key: 'declaredQuantity',
       width: 120,
       render: (_, record) => (

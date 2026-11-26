@@ -73,6 +73,8 @@ const INITIAL_FILTER_STATE = {
   dateRange: null,  // [startDate, endDate] — Ngày khai báo
   vendorId: null,   // Nhà cung cấp (sub-item, lọc theo id)
   areaId: null,     // Khu vực (sub-item, lọc theo id)
+  po: '',           // Số PO (sub-item)
+  poLine: '',       // Line PO (sub-item)
 };
 
 // =========================================================
@@ -114,6 +116,8 @@ const buildNocoBaseFilter = (filters) => {
       $or: [
         { 'reportBoq.serviceNumber': { $includes: kw } },
         { 'reportBoq.serviceDescription': { $includes: kw } },
+        { 'reportBoq.ID_Project_Definition': { $includes: kw } },
+        { 'reportBoq.projectDescription': { $includes: kw } },
       ],
     });
   }
@@ -141,7 +145,21 @@ const buildNocoBaseFilter = (filters) => {
     });
   }
 
-  // 6. Khoảng ngày khai báo — trên field declarationDate của sub-collection
+  // 6. Lọc theo số PO — field po trên sub-collection
+  if (filters.po && filters.po.trim()) {
+    conditions.push({
+      [`${SUB_RELATION}.po`]: { $includes: filters.po.trim() },
+    });
+  }
+
+  // 7. Lọc theo Line PO — field poLine trên sub-collection
+  if (filters.poLine && filters.poLine.trim()) {
+    conditions.push({
+      [`${SUB_RELATION}.poLine`]: { $includes: filters.poLine.trim() },
+    });
+  }
+
+  // 8. Khoảng ngày khai báo — trên field declarationDate của sub-collection
   if (filters.dateRange && filters.dateRange[0] && filters.dateRange[1]) {
     const startDate = filters.dateRange[0].format('YYYY-MM-DD 00:00:00');
     const endDate = filters.dateRange[1].format('YYYY-MM-DD 23:59:59');
@@ -275,6 +293,12 @@ const FilterComponent = () => {
         subFilter: {
           vendorId: newFilters.vendorId || null,
           areaId: newFilters.areaId || null,
+          dateStart: (newFilters.dateRange && newFilters.dateRange[0])
+            ? newFilters.dateRange[0].format('YYYY-MM-DD')
+            : null,
+          dateEnd: (newFilters.dateRange && newFilters.dateRange[1])
+            ? newFilters.dateRange[1].format('YYYY-MM-DD')
+            : null,
         },
       });
       return true;
@@ -317,6 +341,8 @@ const FilterComponent = () => {
     if (filters.dateRange) count++;
     if (filters.vendorId) count++;
     if (filters.areaId) count++;
+    if (filters.po) count++;
+    if (filters.poLine) count++;
     return count;
   }, [filters]);
 
@@ -329,10 +355,10 @@ const FilterComponent = () => {
         {/* Tìm kiếm từ khóa */}
         <Col xs={24} sm={12} md={8} lg={6}>
           <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
-            Từ khóa (Mã BOQ / Hạng mục):
+            Tìm kiếm:
           </div>
           <Input
-            placeholder="Nhập mã BOQ hoặc hạng mục..."
+            placeholder="Nhập Mã BOQ/Hạng mục/Tên dự án/Mã dự án"
             allowClear
             prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
             value={filters.keyword}
@@ -409,7 +435,7 @@ const FilterComponent = () => {
           <Divider style={{ margin: '14px 0' }} dashed />
           <Row gutter={[16, 12]} align="middle">
             {/* Nhà cung cấp */}
-            <Col xs={24} sm={12} md={12}>
+            <Col xs={24} sm={12} md={6}>
               <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
                 Nhà cung cấp:
               </div>
@@ -443,7 +469,7 @@ const FilterComponent = () => {
             </Col>
 
             {/* Khu vực lắp đặt */}
-            <Col xs={24} sm={12} md={12}>
+            <Col xs={24} sm={12} md={6}>
               <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
                 Khu vực lắp đặt:
               </div>
@@ -475,6 +501,34 @@ const FilterComponent = () => {
                 onChange={(val) => handleChange('areaId', val ?? null)}
               />
             </Col>
+
+            {/* Số PO */}
+            <Col xs={24} sm={12} md={6}>
+              <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
+                Số PO:
+              </div>
+              <Input
+                placeholder="Nhập số PO..."
+                allowClear
+                value={filters.po}
+                onChange={(e) => handleChange('po', e.target.value)}
+                onPressEnter={handleSearch}
+              />
+            </Col>
+
+            {/* Line PO */}
+            <Col xs={24} sm={12} md={6}>
+              <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
+                Line PO:
+              </div>
+              <Input
+                placeholder="Nhập line PO..."
+                allowClear
+                value={filters.poLine}
+                onChange={(e) => handleChange('poLine', e.target.value)}
+                onPressEnter={handleSearch}
+              />
+            </Col>
           </Row>
         </>
       )}
@@ -504,6 +558,16 @@ const FilterComponent = () => {
           {filters.areaId && (
             <Tag closable onClose={() => handleRemoveFilterKey('areaId', null)} color="orange">
               Khu vực: {areaOptions.find((o) => o.value === filters.areaId)?.label || filters.areaId}
+            </Tag>
+          )}
+          {filters.po && (
+            <Tag closable onClose={() => handleRemoveFilterKey('po', '')} color="purple">
+              PO: &quot;{filters.po}&quot;
+            </Tag>
+          )}
+          {filters.poLine && (
+            <Tag closable onClose={() => handleRemoveFilterKey('poLine', '')} color="volcano">
+              Line PO: &quot;{filters.poLine}&quot;
             </Tag>
           )}
           {filters.dateRange && (
