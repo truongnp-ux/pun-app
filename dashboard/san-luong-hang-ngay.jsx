@@ -316,8 +316,10 @@ const App = () => {
               sort: ["declarationDate", "-id"],
               fields: [
                 "id",
+                "parentId",
                 "declarationDate",
                 "productionAmount",
+                "productionAmountCompleted",
                 "createdAt",
               ],
               appends: [
@@ -524,7 +526,7 @@ const App = () => {
     let nonBoqInstSum = 0;
 
     (boqDeclarations || []).forEach((item) => {
-      boqValSum += Number(item.productionAmount || 0);
+      boqValSum += item.parentId !== null ? Number(item.productionAmountCompleted || 0) : 0;
       boqInstSum += getWorkerMoney(item);
     });
 
@@ -594,7 +596,7 @@ const App = () => {
 
       (boqDeclarations || []).forEach((item) => {
         if (getDeclDateStr(item.declarationDate) === dStr) {
-          dailyBoqVal += Number(item.productionAmount || 0);
+          dailyBoqVal += item.parentId !== null ? Number(item.productionAmountCompleted || 0) : 0;
           dailyBoqInst += getWorkerMoney(item);
         }
       });
@@ -1227,8 +1229,8 @@ function ProjectPivotTable({
 
     const targetProjects = selectedProjectId
       ? projectData.filter(
-          (p) => normalizeId(p.id) === normalizeId(selectedProjectId),
-        )
+        (p) => normalizeId(p.id) === normalizeId(selectedProjectId),
+      )
       : projectData;
 
     const result = [];
@@ -1244,7 +1246,7 @@ function ProjectPivotTable({
         const itemPId = normalizeId(item.masterDataApp?.idProject);
         if (itemPId === pId) {
           hasData = true;
-          boqValue += Number(item.productionAmount || 0);
+          boqValue += item.parentId !== null ? Number(item.productionAmountCompleted || 0) : 0;
           boqInstallation += getWorkerMoney(item);
         }
       });
@@ -1526,7 +1528,7 @@ function ProjectAreaDetailModal({
       if (!boqGroupMap.has(groupKey)) {
         const mainQty = item.boqAreaMapping?.quantity;
         const mainUnit = parentMasterData?.unit;
-        const boqAmount = item?.productionAmount || 0;
+        const boqAmount = item?.productionAmountCompleted || 0;
 
         boqGroupMap.set(groupKey, {
           groupKey,
@@ -1538,7 +1540,7 @@ function ProjectAreaDetailModal({
           declarations: [],
         });
       } else {
-        boqGroupMap.get(groupKey).boqAmount += item?.productionAmount || 0;
+        boqGroupMap.get(groupKey).boqAmount += item?.productionAmountCompleted || 0;
       }
 
       const group = boqGroupMap.get(groupKey);

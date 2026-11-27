@@ -93,20 +93,20 @@ const escapeHtml = (value) =>
     /[&<>"']/g,
     (char) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        char
+      char
       ],
   );
 const workerMoney = (item) => {
   const workers = item.employeeWorkers || [];
   return workers.length
     ? workers.reduce(
-        (sum, worker) =>
-          sum +
-          number(
-            worker.actualTotalAmount || worker.totalAmount || worker.amount,
-          ),
-        0,
-      )
+      (sum, worker) =>
+        sum +
+        number(
+          worker.actualTotalAmount || worker.totalAmount || worker.amount,
+        ),
+      0,
+    )
     : number(item.actualTotalAmount || item.totalAmount);
 };
 
@@ -240,7 +240,7 @@ function buildAreaData(boq, nonBoq, remaining) {
       if (item.parentId == null) area.declaredIds.add(String(mappingId));
     }
     const value = workerMoney(item);
-    area.boqValue += number(item.productionAmount);
+    area.boqValue += item.parentId !== null ? number(item.productionAmountCompleted) : 0;
     area.declared += value;
     area.boqCost += value;
     const parent =
@@ -265,7 +265,7 @@ function buildAreaData(boq, nonBoq, remaining) {
       area.items.push(group);
     }
     const group = boqGroups.get(groupKey);
-    group.value += number(item.productionAmount);
+    group.value += item.parentId !== null ? number(item.productionAmountCompleted) : 0;
     group.cost += value;
     if (item.employeeWorkers?.length > 0) {
       group.children.push({
@@ -511,13 +511,13 @@ function App() {
             filter: JSON.stringify(
               projectSearch.trim()
                 ? {
-                    $or: [
-                      {
-                        Project_definition: { $includes: projectSearch.trim() },
-                      },
-                      { Name: { $includes: projectSearch.trim() } },
-                    ],
-                  }
+                  $or: [
+                    {
+                      Project_definition: { $includes: projectSearch.trim() },
+                    },
+                    { Name: { $includes: projectSearch.trim() } },
+                  ],
+                }
                 : {},
             ),
           },
@@ -566,7 +566,7 @@ function App() {
       loadAll(
         "PUN_Construction_Declaration",
         {
-          fields: ["id", "productionAmount", "idBoqAreaMapping", "parentId"],
+          fields: ["id", "parentId", "productionAmount", "productionAmountCompleted", "idBoqAreaMapping", "parentId"],
           appends: [
             "employeeWorkers",
             "masterDataApp",
@@ -1067,8 +1067,8 @@ function App() {
                         {value == null
                           ? "—"
                           : number(value).toLocaleString("vi-VN", {
-                              maximumFractionDigits: 6,
-                            })}
+                            maximumFractionDigits: 6,
+                          })}
                         {row.unit ? ` ${row.unit}` : ""}
                       </span>
                     ),
@@ -1080,7 +1080,7 @@ function App() {
                     render: (_, row) =>
                       money(
                         row.boqValue ??
-                          number(row.remainingQuantity) * number(row.costPrice),
+                        number(row.remainingQuantity) * number(row.costPrice),
                       ),
                   },
                 ]}

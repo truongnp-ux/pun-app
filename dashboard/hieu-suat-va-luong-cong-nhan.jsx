@@ -205,9 +205,9 @@ const calculateWorkerSalaries = (
   const getDailyRate = (empObj, w) => {
     const skillId = normalizeId(
       w.idSkillLevel ||
-        w.skillLevel?.id ||
-        empObj.idSkillLevel ||
-        empObj.skillLevel?.id,
+      w.skillLevel?.id ||
+      empObj.idSkillLevel ||
+      empObj.skillLevel?.id,
     );
     if (skillId && salaryRatesBySkillId.has(String(skillId))) {
       return salaryRatesBySkillId.get(String(skillId));
@@ -220,10 +220,10 @@ const calculateWorkerSalaries = (
     }
     return Number(
       w.standardSalary ||
-        empObj.standardSalary ||
-        empObj.standard_salary ||
-        empObj.luongChuan ||
-        0,
+      empObj.standardSalary ||
+      empObj.standard_salary ||
+      empObj.luongChuan ||
+      0,
     );
   };
 
@@ -497,7 +497,7 @@ const App = () => {
               method: "get",
               params: {
                 sort: ["id"],
-                fields: ["id", "declarationDate", "productionAmount", "status"],
+                fields: ["id", "parentId", "declarationDate", "productionAmount", "productionAmountCompleted", "status"],
                 appends: [
                   "employeeWorkers",
                   "employeeWorkers.employee",
@@ -628,8 +628,8 @@ const App = () => {
         );
 
         // Cùng cách tính với thẻ Tổng Trị giá BOQ - Cost, theo tháng khai báo.
-        const monthOutputSum = boqByMonth[m].reduce(
-          (sum, item) => sum + Number(item.productionAmount || 0),
+        const monthOutputSum = boqByMonth[m]?.filter((item) => item.parentId === null).reduce(
+          (sum, item) => sum + Number(item.productionAmountCompleted || 0),
           0,
         );
         let monthSalarySum = 0;
@@ -743,8 +743,10 @@ const App = () => {
               sort: ["declarationDate", "-id"],
               fields: [
                 "id",
+                "parentId",
                 "declarationDate",
                 "productionAmount",
+                "productionAmountCompleted",
                 "status",
                 "createdAt",
               ],
@@ -1056,8 +1058,8 @@ const App = () => {
   // Total BOQ Value from PUN_Construction_Declaration
   const totalBoqValue = useMemo(() => {
     let sum = 0;
-    (boqDeclarations || []).forEach((item) => {
-      sum += Number(item.productionAmount || 0);
+    (boqDeclarations || []).filter((item) => item.parentId === null).forEach((item) => {
+      sum += Number(item.productionAmountCompleted || 0);
     });
     return sum;
   }, [boqDeclarations]);
