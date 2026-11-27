@@ -1086,32 +1086,6 @@ const Component = () => {
       },
     },
     {
-      title: 'Trị giá BOQ',
-      dataIndex: 'totalBoqValue',
-      key: 'totalBoqValue',
-      width: 130,
-      align: 'right',
-      render: (v, r) => {
-        const totalBoqValue = Number(r?.reportBoq?.quantity || 0) * r?.reportBoq?.costTenderPrice
-        return (
-          <Typography.Text>{formatCurrency(totalBoqValue, r.currencyBoq)}</Typography.Text>
-        )
-      },
-    },
-    {
-      title: 'Trị giá lắp đặt',
-      dataIndex: 'totalInstalledValue',
-      key: 'totalInstalledValue',
-      width: 130,
-      align: 'right',
-      render: (v, r) => {
-        const totalInstalledValue = r.constructionDeclarations.reduce((sum, d) => sum + Number(d.amount || 0), 0)
-        return (
-          <Typography.Text>{formatCurrency(totalInstalledValue, r.currencyBoq)}</Typography.Text>
-        )
-      },
-    },
-    {
       title: 'Phân loại',
       dataIndex: 'categorize',
       key: 'categorize',
@@ -1146,6 +1120,19 @@ const Component = () => {
             <Typography.Text>{formatCurrency(totalBoqValue, currency)}</Typography.Text>
             <Typography.Text type="secondary">{formatCurrency(price, currency)}/{unit}</Typography.Text>
           </Flex>
+        )
+      },
+    },
+    {
+      title: 'Trị giá lắp đặt',
+      dataIndex: 'totalInstalledValue',
+      key: 'totalInstalledValue',
+      width: 130,
+      align: 'right',
+      render: (v, r) => {
+        const totalInstalledValue = r.constructionDeclarations.reduce((sum, d) => sum + Number(d.amount || 0), 0)
+        return (
+          <Typography.Text>{formatCurrency(totalInstalledValue, r.currencyBoq)}</Typography.Text>
         )
       },
     },
@@ -1250,6 +1237,8 @@ const Component = () => {
               icon={<CloudDownloadOutlined />}
               onClick={handleExportExcel}
               loading={exportLoading}
+              color="green"
+              variant="solid"
             >
               Xuất Excel
             </Button>
