@@ -399,11 +399,15 @@ function AttachmentPreview({ attachments = [] }) {
               <Tooltip key={file.id} title={`${file.filename} (${formatFileSize(file.size)})`}>
                 <Button
                   onClick={() => isFilePdf ? handlePreviewPdf(file) : window.open(getDisplayUrl(file, false), '_blank')}
-                  style={{ width: 28, height: 28, padding: 0, border: isFilePdf ? '1px solid #d9d9d9' : '1px solid #d9d9d9', backgroundColor: isFilePdf ? '#ff4d4f' : '#d9d9d9' }}
+                  style={{ width: 28, height: 28, overflow: 'hidden', padding: 0, border: isFilePdf ? '1px solid #d9d9d9' : '1px solid #d9d9d9', backgroundColor: isFilePdf ? '#ff4d4f' : '#d9d9d9' }}
                 >
-                  <span style={{ fontSize: 10, fontWeight: 500, borderRadius: 4, color: isFilePdf ? '#FFFFFF' : '#1e1e1eff' }}>
+                  {isFilePdf ? (
+                    <Image width={28}
+                      height={28} src="/file-placeholder/pdf-200-200.png" preview={false} />
+                  ) : (<span style={{ fontSize: 10, fontWeight: 500, borderRadius: 4, color: isFilePdf ? '#FFFFFF' : '#1e1e1eff' }}>
                     {file.extname?.replace('.', '').substring(0, 3).toUpperCase() || 'FILE'}
-                  </span>
+                  </span>)}
+
                 </Button>
               </Tooltip>
             );
