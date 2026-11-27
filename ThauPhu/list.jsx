@@ -41,7 +41,10 @@ const {
   EditOutlined,
   DeleteOutlined,
   EnvironmentOutlined,
-  UserOutlined
+  UserOutlined,
+  CloudDownloadOutlined,
+  DownOutlined,
+  UpOutlined
 } = antdIcons;
 
 const { useState, useEffect, useCallback, useMemo, useRef } = React;
@@ -364,6 +367,12 @@ const Component = () => {
   const [activeFilter, setActiveFilter] = useState(() => bus.state.filter || {});
   // subFilter: { vendorId, areaId } — dùng để filter frontend sub-rows
   const [subFilter, setSubFilter] = useState(() => bus.state.subFilter || {});
+  // State chọn dòng trên bảng chính & trạng thái xuất Excel
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedRows, setSelectedRows] = useState([]);
+  const [exportLoading, setExportLoading] = useState(false);
+  // State mở rộng / thu gọn các dòng bảng chính
+  const [expandedRowKeys, setExpandedRowKeys] = useState([]);
 
   // Refs giữ tham chiếu ổn định để ngăn fetchData bị recreate gây gọi kép
   const activeFilterRef = useRef(bus.state.filter || {});
@@ -814,8 +823,8 @@ const Component = () => {
     },
   ], [handleSubView, handleSubEdit, handleDeleteSubRow]);
 
-  const expandedRowRender = (mainRow) => {
-    // Đảm bảo dataSource của sub-table luôn là một Mảng
+  // Helper: Lọc và sắp xếp sub-rows theo subFilter giống hệt UI
+  const getFilteredSubRows = useCallback((mainRow) => {
     let subDataSource = Array.isArray(mainRow?.[SUB_RELATION]) ? mainRow[SUB_RELATION] : [];
 
     // ---- Frontend sub-item filtering (theo vendorId / areaId / dateRange từ bus subFilter) ----
@@ -841,12 +850,183 @@ const Component = () => {
       });
     }
 
-    const subDataSourceSorted = [...subDataSource].sort((a, b) => {
+    return [...subDataSource].sort((a, b) => {
       const dateA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
       const dateB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
-
       return dateB - dateA; // Sắp xếp giảm dần (DESC)
     });
+  }, [subFilter]);
+
+  // Xuất Excel theo cấu trúc Main - Sub của màn hình List
+  const handleExportExcel = async () => {
+    if (!selectedRows || selectedRows.length === 0) {
+      message.error('Vui lòng chọn ít nhất một dòng để xuất Excel!');
+      return;
+    }
+
+    try {
+      setExportLoading(true);
+      const XLSX = await ctx.importAsync('xlsx@0.18.5');
+      if (!XLSX) {
+        message.error('Không thể tải thư viện xuất Excel.');
+        return;
+      }
+
+      const now = ctxDayjs ? ctxDayjs() : null;
+      const exportTimeText = now ? now.format('DD/MM/YYYY HH:mm:ss') : new Date().toLocaleString('vi-VN');
+      const fileTimestamp = now ? `${now.format('DD-MM-YYYY')}_${now.format('HH-mm-ss')}` : Date.now();
+
+      const headers = [
+        'STT',
+        'Loại dòng',
+        'Hạng mục',
+        'Mã BOQ',
+        'Dự án',
+        'Mã dự án',
+        'Phân loại',
+        'Số lượng BOQ',
+        'ĐVT BOQ',
+        'Đơn giá BOQ',
+        'Trị giá BOQ',
+        'Tổng trị giá lắp đặt (Hạng mục)',
+        'Số lần khai báo',
+        'Nhà cung cấp',
+        'Mã NCC',
+        'Khu vực',
+        'Số PO',
+        'Line PO',
+        'SL Tổng PO',
+        'SL Đã lắp',
+        'SL Còn lại',
+        'SL Lắp đặt',
+        'ĐVT PO',
+        'Trị giá lắp đặt (Chi tiết)',
+        'Tiền tệ',
+        'Ngày khai báo',
+        'Người khai báo',
+        'Ghi chú',
+        'Ngày tạo',
+      ];
+
+      const excelRows = [
+        ['DANH SÁCH KHAI BÁO SẢN LƯỢNG - THẦU PHỤ'],
+        [`Ngày xuất: ${exportTimeText}`, `Số hạng mục đã chọn: ${selectedRows.length}`],
+        [],
+        headers,
+      ];
+
+      selectedRows.forEach((mainRow, mainIndex) => {
+        const boq = mainRow?.reportBoq || {};
+        const boqQty = Number(boq?.quantity || 0);
+        const boqPrice = Number(boq?.costTenderPrice || 0);
+        const totalBoqValue = boqQty * boqPrice;
+        const allSubRows = Array.isArray(mainRow?.[SUB_RELATION]) ? mainRow[SUB_RELATION] : [];
+        const totalInstalledValue = allSubRows.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+        const filteredSubRows = getFilteredSubRows(mainRow);
+
+        // Dòng cha (Main row)
+        excelRows.push([
+          mainIndex + 1,
+          'Hạng mục (Main)',
+          boq?.serviceDescription || '',
+          boq?.serviceNumber || '',
+          boq?.projectDescription || '',
+          boq?.ID_Project_Definition || '',
+          boq?.categorize || '',
+          boqQty,
+          boq?.baseUnitOfMeasure || '',
+          boqPrice,
+          totalBoqValue,
+          totalInstalledValue,
+          allSubRows.length,
+          '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+        ]);
+
+        // Các dòng con (Sub rows)
+        filteredSubRows.forEach((r, subIndex) => {
+          const orderId = r.orderId;
+          const orderType = r.orderType;
+          const installedQtyCal = (r?.declarationItem?.constructionDeclarations || [])
+            .filter((d) => orderId == d.orderId && d.orderType == orderType)
+            .reduce((sum, d) => sum + Number(d.quantity || 0), 0);
+          const installedQty = r.installedQuantity ?? installedQtyCal;
+          const remainingQtyCal = Number(r.orderQuantity || 0) - installedQty;
+          const remainingQty = r.remainingQuantity ?? remainingQtyCal;
+
+          excelRows.push([
+            `${mainIndex + 1}.${subIndex + 1}`,
+            'Chi tiết khai báo (Sub)',
+            '', '', '', '', '', '', '', '', '', '', '',
+            r?.vendor?.Vendor_Name || '',
+            r?.vendor?.ID_Vendor || '',
+            r?.area?.fullName || '',
+            r?.po || '',
+            r?.poLine || '',
+            Number(r?.orderQuantity || 0),
+            Number(installedQty || 0),
+            Number(remainingQty || 0),
+            Number(r?.quantity || 0),
+            r?.orderUnit || '',
+            Number(r?.amount || 0),
+            r?.unitPrice || 'VND',
+            formatDate(r?.declarationDate, 'DD/MM/YYYY'),
+            r?.createdBy?.nickname || '',
+            r?.note || '',
+            formatDate(r?.createdAt, 'DD/MM/YYYY HH:mm'),
+          ]);
+        });
+      });
+
+      const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
+      worksheet['!cols'] = [
+        { wch: 8 },  // STT
+        { wch: 24 }, // Loại dòng
+        { wch: 35 }, // Hạng mục
+        { wch: 16 }, // Mã BOQ
+        { wch: 30 }, // Dự án
+        { wch: 16 }, // Mã dự án
+        { wch: 12 }, // Phân loại
+        { wch: 15 }, // SL BOQ
+        { wch: 10 }, // ĐVT BOQ
+        { wch: 16 }, // Đơn giá BOQ
+        { wch: 18 }, // Trị giá BOQ
+        { wch: 24 }, // Tổng trị giá lắp đặt
+        { wch: 16 }, // Số lần khai báo
+        { wch: 28 }, // Nhà cung cấp
+        { wch: 14 }, // Mã NCC
+        { wch: 25 }, // Khu vực
+        { wch: 16 }, // Số PO
+        { wch: 10 }, // Line PO
+        { wch: 14 }, // SL Tổng PO
+        { wch: 14 }, // SL Đã lắp
+        { wch: 14 }, // SL Còn lại
+        { wch: 14 }, // SL Lắp đặt
+        { wch: 10 }, // ĐVT PO
+        { wch: 20 }, // Trị giá lắp đặt
+        { wch: 10 }, // Tiền tệ
+        { wch: 15 }, // Ngày khai báo
+        { wch: 20 }, // Người khai báo
+        { wch: 25 }, // Ghi chú
+        { wch: 18 }, // Ngày tạo
+      ];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'KHAI BÁO THẦU PHỤ');
+
+      const fileName = `KHAI_BAO_SAN_LUONG_THAU_PHU_${fileTimestamp}.xlsx`;
+      XLSX.writeFile(workbook, fileName);
+
+      message.success('Xuất file Excel thành công!');
+    } catch (error) {
+      console.error('Export Excel error:', error);
+      message.error('Có lỗi xảy ra khi xuất file Excel.');
+    } finally {
+      setExportLoading(false);
+    }
+  };
+
+  const expandedRowRender = (mainRow) => {
+    const subDataSourceSorted = getFilteredSubRows(mainRow);
 
     return (
       <div style={{ padding: '12px 16px', backgroundColor: '#fcfcfc', border: '1px solid #f0f0f0', borderRadius: 6, margin: '8px 0' }}>
@@ -1029,6 +1209,24 @@ const Component = () => {
     return activeFilter && Object.keys(activeFilter).length > 0;
   }, [activeFilter]);
 
+  const allCurrentRowKeys = useMemo(() => {
+    return safeDataSource
+      .map((r) => r?.[PRIMARY_KEY] ?? r?.id)
+      .filter((k) => k !== undefined && k !== null);
+  }, [safeDataSource]);
+
+  const isAllExpanded = useMemo(() => {
+    return allCurrentRowKeys.length > 0 && allCurrentRowKeys.every((k) => expandedRowKeys.includes(k));
+  }, [allCurrentRowKeys, expandedRowKeys]);
+
+  const handleToggleExpandAll = () => {
+    if (isAllExpanded) {
+      setExpandedRowKeys([]);
+    } else {
+      setExpandedRowKeys(allCurrentRowKeys);
+    }
+  };
+
   return (
     <Card bordered={false} bodyStyle={{ padding: 16 }} style={{ width: '100%', borderRadius: 8 }}>
       <Spin spinning={loading} tip="Đang tải dữ liệu...">
@@ -1049,6 +1247,20 @@ const Component = () => {
               Thêm khai báo
             </Button>
             <Button
+              icon={<CloudDownloadOutlined />}
+              onClick={handleExportExcel}
+              loading={exportLoading}
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              icon={isAllExpanded ? <UpOutlined /> : <DownOutlined />}
+              onClick={handleToggleExpandAll}
+              disabled={safeDataSource.length === 0}
+            >
+              {isAllExpanded ? 'Thu gọn tất cả' : 'Mở rộng tất cả'}
+            </Button>
+            <Button
               icon={<ReloadOutlined />}
               onClick={handleRefresh}
             >
@@ -1062,9 +1274,20 @@ const Component = () => {
           columns={mainColumns}
           dataSource={safeDataSource}
           rowKey={(record) => record?.[PRIMARY_KEY] ?? record?.id ?? Math.random()}
+          rowSelection={{
+            selectedRowKeys,
+            preserveSelectedRowKeys: true,
+            fixed: 'left',
+            onChange: (keys, rows) => {
+              setSelectedRowKeys(keys);
+              setSelectedRows(rows);
+              bus.set({ selectedRows: rows });
+            },
+          }}
           expandable={{
             expandedRowRender,
-            defaultExpandAllRows: false,
+            expandedRowKeys,
+            onExpandedRowsChange: (keys) => setExpandedRowKeys(keys),
             fixed: 'left',
           }}
           pagination={{
