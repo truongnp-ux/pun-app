@@ -31,7 +31,7 @@ const {
   Empty,
   Card,
   Avatar,
-  Image, Modal, Space
+  Image, Modal, Space, Pagination
 } = antd;
 
 const {
@@ -183,22 +183,78 @@ const getCategoryColor = (category) => {
 };
 
 function AttachmentPreview({ attachments = [] }) {
-  const [pdfPreviewUrl, setPdfPreviewUrl] = React.useState(null);
+  // State quản lý Modal và tài liệu PDF
+  const [modalOpen, setModalOpen] = React.useState(false);
+  const [pdfDoc, setPdfDoc] = React.useState(null);
   const [pdfTitle, setPdfTitle] = React.useState('');
   const [loadingPdf, setLoadingPdf] = React.useState(false);
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const [totalPages, setTotalPages] = React.useState(0);
+  const [activeFile, setActiveFile] = React.useState(null);
 
-  const baseURL = (ctx.api?.defaults?.baseURL || '').replace(/\/api$/, '');
-  const token = ctx.api?.auth?.token || localStorage.getItem('NOCOBASE_TOKEN') || '';
+  const canvasRef = React.useRef(null);
+  const renderTaskRef = React.useRef(null);
+  const pdfjsRef = React.useRef(null);
 
-  const files = Array.isArray(attachments) ? attachments : (attachments ? [attachments] : []);
+  // 1. Nạp thư viện PDF.js an toàn (Sandbox-safe), chống lỗi SES
+  const loadPdfJs = async () => {
+    if (pdfjsRef.current) return pdfjsRef.current;
 
-  if (files.length === 0) {
-    return <span style={{ color: '#bfbfbf', fontSize: 12 }}>Không có file</span>;
-  }
+    let pdfjs = null;
 
+    if (ctx.importAsync) {
+      try {
+        const pdfjsModule = await ctx.importAsync('https://esm.sh/pdfjs-dist@3.11.174');
+        pdfjs = pdfjsModule;
+      } catch (err) {
+        console.warn('Không thể nạp qua esm.sh, thử phương án iframe sandbox...', err);
+      }
+    }
+
+    if (!pdfjs) {
+      pdfjs = await new Promise((resolve, reject) => {
+        const iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        document.body.appendChild(iframe);
+
+        const iframeWindow = iframe.contentWindow;
+        const script = iframeWindow.document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+
+        script.onload = () => {
+          const lib = iframeWindow.pdfjsLib;
+          if (lib) {
+            lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            resolve(lib);
+            setTimeout(() => {
+              if (document.body.contains(iframe)) {
+                document.body.removeChild(iframe);
+              }
+            }, 1000);
+          } else {
+            reject(new Error('Không tìm thấy pdfjsLib trong iframe sandbox.'));
+          }
+        };
+        script.onerror = () => reject(new Error('Lỗi tải CDN PDF.js'));
+        iframeWindow.document.head.appendChild(script);
+      });
+    } else {
+      if (pdfjs.GlobalWorkerOptions) {
+        pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+      }
+    }
+
+    pdfjsRef.current = pdfjs;
+    return pdfjs;
+  };
+
+  // 2. Lấy URL tệp có kèm Token xác thực
   const getDisplayUrl = (file, isForPreview = false) => {
-    let path = file.url;
-    if (isForPreview) {
+    const baseURL = (ctx.api?.defaults?.baseURL || '').replace(/\/api$/, '');
+    const token = ctx.api?.auth?.token || localStorage.getItem('NOCOBASE_TOKEN') || '';
+
+    let path = file?.url;
+    if (isForPreview && file) {
       path = file.preview || `${file.url}&preview=1`;
     }
 
@@ -218,59 +274,99 @@ function AttachmentPreview({ attachments = [] }) {
     return fullUrl;
   };
 
-  // Hàm nâng cao: Tải PDF dưới dạng Blob và tạo URL tạm thời để nhúng Iframe an toàn
+  // 3. Hàm mở Modal và tải tài liệu PDF qua PDF.js
   const handlePreviewPdf = async (file) => {
-    const filePreviewUrl = getDisplayUrl(file, true);
+    setModalOpen(true);
     setPdfTitle(file.filename);
+    setActiveFile(file); // Lưu lại file đang xem để lấy link tải về
+
+    if (pdfDoc) return; // Nếu đã có tài liệu, không tải lại
+
     setLoadingPdf(true);
 
     try {
-      // 1. Dùng fetch của NocoBase (đã kèm sẵn Authorization Header) để lấy file dạng blob
-      const response = await ctx.api.get(filePreviewUrl, {
-        responseType: 'blob'
+      const pdfjs = await loadPdfJs();
+      if (!pdfjs) throw new Error('Không thể khởi tạo PDF.js');
+
+      const filePreviewUrl = getDisplayUrl(file, true);
+      const loadingTask = pdfjs.getDocument({
+        url: filePreviewUrl,
+        withCredentials: true,
       });
 
-      // 2. Tạo một đối tượng Blob với đúng MIME Type của PDF
-      const blob = new Blob([response.data], { type: 'application/pdf' });
-
-      // 3. Sinh ra một URL tạm thời của trình duyệt (Vượt qua hoàn toàn lỗi X-Frame-Options/CORS)
-      const blobUrl = URL.createObjectURL(blob);
-
-      setPdfPreviewUrl(blobUrl);
+      const doc = await loadingTask.promise;
+      setPdfDoc(doc);
+      setTotalPages(doc.numPages);
+      setCurrentPage(1);
     } catch (error) {
-      console.error('Lỗi khi tải PDF preview:', error);
-      // Phương án dự phòng (Fallback): Nếu không fetch bằng blob được, mở tab mới trực tiếp
-      window.open(filePreviewUrl, '_blank');
+      console.error('Lỗi khi nạp PDF:', error);
+      ctx.message?.error?.('Phân tích file PDF thất bại, đang mở tab mới...');
+      window.open(getDisplayUrl(file, true), '_blank');
+      setModalOpen(false);
     } finally {
       setLoadingPdf(false);
     }
   };
 
-  // Dọn dẹp Blob URL khi đóng modal để tránh rò rỉ bộ nhớ
-  const handleClosePdfModal = () => {
-    if (pdfPreviewUrl && pdfPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(pdfPreviewUrl);
+  // 4. Vẽ (Render) trang PDF lên thẻ <canvas>
+  const renderPage = async (pageNum, doc) => {
+    if (!doc || !canvasRef.current) return;
+
+    try {
+      if (renderTaskRef.current) renderTaskRef.current.cancel();
+
+      const page = await doc.getPage(pageNum);
+      const canvas = canvasRef.current;
+      const context = canvas.getContext('2d');
+
+      const viewport = page.getViewport({ scale: 1.5 });
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      const renderContext = {
+        canvasContext: context,
+        viewport: viewport,
+      };
+
+      renderTaskRef.current = page.render(renderContext);
+      await renderTaskRef.current.promise;
+    } catch (err) {
+      if (err.name !== 'RenderingCancelledException') console.error('Lỗi vẽ trang PDF:', err);
     }
-    setPdfPreviewUrl(null);
-    setPdfTitle('');
   };
 
-  const isImage = (file) => {
-    return file.mimetype?.startsWith('image/') ||
-      ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes(file.extname?.toLowerCase());
+  // 5. Trigger vẽ lại khi đổi trang hoặc nạp xong tài liệu
+  React.useEffect(() => {
+    if (pdfDoc && modalOpen) {
+      renderPage(currentPage, pdfDoc);
+    }
+  }, [pdfDoc, currentPage, modalOpen]);
+
+  // 6. Đóng Modal và dọn dẹp bộ nhớ
+  const handleClosePdfModal = () => {
+    setModalOpen(false);
+    setPdfDoc(null);
+    setTotalPages(0);
+    setCurrentPage(1);
+    setActiveFile(null);
+    if (renderTaskRef.current) {
+      renderTaskRef.current.cancel();
+    }
   };
 
-  const isPdf = (file) => {
-    return file.mimetype === 'application/pdf' || file.extname?.toLowerCase() === '.pdf';
-  };
-
+  // --- Các hàm tiện ích ---
+  const files = Array.isArray(attachments) ? attachments : (attachments ? [attachments] : []);
+  if (files.length === 0) {
+    return <span style={{ color: '#bfbfbf', fontSize: 12 }}>Không có file</span>;
+  }
+  const isImage = (file) => file.mimetype?.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].some(ext => file.extname?.toLowerCase().includes(ext));
+  const isPdf = (file) => file.mimetype === 'application/pdf' || file.extname?.toLowerCase().includes('.pdf');
   const formatFileSize = (bytes) => {
     if (!bytes) return '';
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
-
   const images = files.filter(isImage);
   const nonImages = files.filter(f => !isImage(f));
 
@@ -278,27 +374,20 @@ function AttachmentPreview({ attachments = [] }) {
     <div className="attachment-preview-container" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
       {/* 1. KHU VỰC HÌNH ẢNH */}
       {images.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <Image.PreviewGroup>
-            {images.map((file) => {
-              const previewSrc = getDisplayUrl(file, true);
-              return (
-                <Tooltip key={file.id} title={`${file.filename} (${formatFileSize(file.size)})`}>
-                  <div style={{ position: 'relative', display: 'inline-block' }}>
-                    <Image
-                      width={28}
-                      height={28}
-                      src={previewSrc}
-                      alt={file.title || file.filename}
-                      style={{ objectFit: 'cover', borderRadius: 4, border: '1px solid #d9d9d9' }}
-                      fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-                    />
-                  </div>
-                </Tooltip>
-              );
-            })}
-          </Image.PreviewGroup>
-        </div>
+        <Image.PreviewGroup>
+          {images.map((file) => (
+            <Tooltip key={file.id} title={`${file.filename} (${formatFileSize(file.size)})`}>
+              <Image
+                width={28}
+                height={28}
+                src={getDisplayUrl(file, true)}
+                alt={file.title || file.filename}
+                style={{ objectFit: 'cover', borderRadius: 4, border: '1px solid #d9d9d9' }}
+                fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+              />
+            </Tooltip>
+          ))}
+        </Image.PreviewGroup>
       )}
 
       {/* 2. KHU VỰC TÀI LIỆU KHÁC */}
@@ -306,12 +395,15 @@ function AttachmentPreview({ attachments = [] }) {
         <Space wrap size={4}>
           {nonImages.map((file) => {
             const isFilePdf = isPdf(file);
-            const fileDownloadUrl = getDisplayUrl(file, false);
-
             return (
               <Tooltip key={file.id} title={`${file.filename} (${formatFileSize(file.size)})`}>
-                <Button onClick={() => handlePreviewPdf(file)} variant="outlined" color={isFilePdf ? 'red' : 'blue'} style={{ width: 28, height: 28, lineHeight: 28 }}>
-                  {file.extname ? file.extname.replace('.', '').toUpperCase() : 'FILE'}
+                <Button
+                  onClick={() => isFilePdf ? handlePreviewPdf(file) : window.open(getDisplayUrl(file, false), '_blank')}
+                  style={{ width: 28, height: 28, padding: 0, border: isFilePdf ? '1px solid #d9d9d9' : '1px solid #d9d9d9', backgroundColor: isFilePdf ? '#ff4d4f' : '#d9d9d9' }}
+                >
+                  <span style={{ fontSize: 10, fontWeight: 500, borderRadius: 4, color: isFilePdf ? '#FFFFFF' : '#1e1e1eff' }}>
+                    {file.extname?.replace('.', '').substring(0, 3).toUpperCase() || 'FILE'}
+                  </span>
                 </Button>
               </Tooltip>
             );
@@ -319,37 +411,65 @@ function AttachmentPreview({ attachments = [] }) {
         </Space>
       )}
 
-      {/* 3. MODAL PREVIEW PDF AN TOÀN */}
+      {/* 3. MODAL PREVIEW PDF BẰNG CANVAS (NỀN SÁNG) */}
       <Modal
-        title={pdfTitle || 'Xem tài liệu PDF'}
-        open={!!pdfPreviewUrl}
+        title={pdfTitle}
+        open={modalOpen}
         onCancel={handleClosePdfModal}
+        width={850}
+        style={{ top: 30 }}
+        destroyOnClose
+        bodyStyle={{
+          maxHeight: '70vh',
+          overflowY: 'auto',
+          display: 'flex',
+          justifyContent: 'center',
+          backgroundColor: '#f5f5f5', // Nền xám nhạt tinh tế
+          padding: '24px 16px',
+          position: 'relative',
+          minHeight: '400px'
+        }}
         footer={[
-          <Button key="download" type="primary" href={getDisplayUrl(files.find(f => f.filename === pdfTitle) || {}, false)} target="_blank" download={pdfTitle}>
-            Tải về PDF
-          </Button>,
-          <Button key="close" onClick={handleClosePdfModal}>
-            Đóng
-          </Button>
+          <Space key="footer-space" style={{ width: '100%', justifyContent: 'space-between' }}>
+            {totalPages > 1 ? (
+              <Pagination
+                simple
+                current={currentPage}
+                total={totalPages}
+                pageSize={1}
+                onChange={(page) => setCurrentPage(page)}
+                style={{ background: '#ffffff', padding: '2px 8px', borderRadius: '4px' }}
+              />
+            ) : <span />}
+            <Space>
+              <Button href={getDisplayUrl(activeFile, false)} target="_blank" download>
+                Tải về máy
+              </Button>
+              <Button type="primary" onClick={handleClosePdfModal}>
+                Đóng
+              </Button>
+            </Space>
+          </Space>
         ]}
-        width="85vw"
-        style={{ top: 20 }}
-        bodyStyle={{ height: '78vh', padding: 0 }}
-        destroyOnClose // Hủy component khi đóng để dọn dẹp iframe
       >
-        {pdfPreviewUrl && (
-          <iframe
-            src={pdfPreviewUrl}
-            title={pdfTitle}
-            width="100%"
-            height="100%"
-            style={{ border: 'none' }}
+        <Spin spinning={loadingPdf} style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}>
+          <canvas
+            ref={canvasRef}
+            style={{
+              boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+              backgroundColor: '#ffffff',
+              border: '1px solid #e8e8e8',
+              maxWidth: '100%',
+              height: 'auto',
+              display: loadingPdf ? 'none' : 'block'
+            }}
           />
-        )}
+        </Spin>
       </Modal>
     </div>
   );
 }
+
 
 
 
