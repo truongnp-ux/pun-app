@@ -57,8 +57,10 @@ const SUB_RELATION = 'constructionDeclarations';
 // Collections
 const VENDOR_COLLECTION = 'MD_Vendor';
 const AREA_COLLECTION = 'PUN_Areas';
+const PROJECT_COLLECTION = 'MD_Project';
 const PAGE_SIZE_VENDOR = 20;
 const PAGE_SIZE_AREA = 20;
+const PAGE_SIZE_PROJECT = 20;
 
 // Phân loại BOQ khớp với TD_ReportBOQ.categorize trong list.jsx
 const CATEGORY_OPTIONS = [
@@ -69,6 +71,7 @@ const CATEGORY_OPTIONS = [
 
 const INITIAL_FILTER_STATE = {
   keyword: '',      // Mã BOQ hoặc Tên Hạng mục
+  projectCode: '',  // Dự án (lọc trên main collection qua reportBoq)
   categorize: '',   // Phân loại
   dateRange: null,  // [startDate, endDate] — Ngày khai báo
   vendorId: null,   // Nhà cung cấp (sub-item, lọc theo id)
@@ -123,6 +126,13 @@ const buildNocoBaseFilter = (filters) => {
   }
 
   // 2. Phân loại BOQ — lọc qua relation reportBoq.categorize (TPFO / MNVT)
+  if (filters.projectCode) {
+    conditions.push({
+      'reportBoq.ID_Project_Definition': { $eq: filters.projectCode },
+    });
+  }
+
+  // 3. Phân loại BOQ — lọc qua relation reportBoq.categorize (TPFO / MNVT)
   if (filters.categorize) {
     conditions.push({
       'reportBoq.categorize': { $eq: filters.categorize },
@@ -182,6 +192,14 @@ const FilterComponent = () => {
   const [filters, setFilters] = useState(INITIAL_FILTER_STATE);
   const [expandAdvanced, setExpandAdvanced] = useState(false);
 
+  // ---- Project Select state ----
+  const [projectOptions, setProjectOptions] = useState([]);
+  const [projectLoading, setProjectLoading] = useState(false);
+  const [projectPage, setProjectPage] = useState(1);
+  const [projectHasMore, setProjectHasMore] = useState(true);
+  const [projectSearch, setProjectSearch] = useState('');
+  const projectSearchTimeoutRef = useRef(null);
+
   // ---- Vendor Select state ----
   const [vendorOptions, setVendorOptions] = useState([]);
   const [vendorLoading, setVendorLoading] = useState(false);
@@ -197,6 +215,52 @@ const FilterComponent = () => {
   const [areaHasMore, setAreaHasMore] = useState(true);
   const [areaSearch, setAreaSearch] = useState('');
   const areaSearchTimeoutRef = useRef(null);
+
+  // ---- Load projects ----
+  const loadProjects = useCallback(async (page = 1, search = '', append = false) => {
+    setProjectLoading(true);
+    try {
+      const kw = search?.trim();
+      const res = await ctx.request({
+        url: `${PROJECT_COLLECTION}:list`,
+        method: 'get',
+        params: {
+          page,
+          pageSize: PAGE_SIZE_PROJECT,
+          sort: ['-id'],
+          fields: ['id', 'Project_definition', 'Name'],
+          ...(kw ? {
+            filter: JSON.stringify({
+              $or: [
+                { Project_definition: { $includes: kw } },
+                { Name: { $includes: kw } },
+              ],
+            })
+          } : {}),
+        },
+      });
+      const list = res?.data?.data || [];
+      const total = Number(res?.data?.meta?.count ?? list.length);
+      const options = list
+        .filter((project) => project?.Project_definition)
+        .map((project) => ({
+          // reportBoq lưu mã dự án; dùng mã làm value để lọc trực tiếp trên main collection.
+          value: String(project.Project_definition),
+          label: `${project.Project_definition}${project.Name ? ` - ${project.Name}` : ''}`,
+        }));
+      setProjectOptions((prev) => {
+        const merged = append ? [...prev, ...options] : options;
+        // Một mã dự án có thể xuất hiện ở nhiều bản ghi MD_Project hoặc lặp ở ranh giới trang.
+        return Array.from(new Map(merged.map((option) => [option.value, option])).values());
+      });
+      setProjectPage(page);
+      setProjectHasMore(page * PAGE_SIZE_PROJECT < total);
+    } catch (e) {
+      console.error('Lỗi load project:', e);
+    } finally {
+      setProjectLoading(false);
+    }
+  }, []);
 
   // ---- Load vendors ----
   const loadVendors = useCallback(async (page = 1, search = '', append = false) => {
@@ -276,9 +340,10 @@ const FilterComponent = () => {
 
   // Load on mount
   useEffect(() => {
+    loadProjects(1, '', false);
     loadVendors(1, '', false);
     loadAreas(1, '', false);
-  }, [loadVendors, loadAreas]);
+  }, [loadProjects, loadVendors, loadAreas]);
 
   // Áp dụng bộ lọc lên Bus
   const applyFilterToBus = useCallback((newFilters) => {
@@ -337,6 +402,7 @@ const FilterComponent = () => {
   const activeCount = useMemo(() => {
     let count = 0;
     if (filters.keyword) count++;
+    if (filters.projectCode) count++;
     if (filters.categorize) count++;
     if (filters.dateRange) count++;
     if (filters.vendorId) count++;
@@ -353,7 +419,7 @@ const FilterComponent = () => {
       {/* Hàng lọc cơ bản */}
       <Row gutter={[16, 12]} align="middle">
         {/* Tìm kiếm từ khóa */}
-        <Col xs={24} sm={12} md={8} lg={6}>
+        <Col xs={24} sm={12} md={8} lg={4}>
           <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
             Tìm kiếm:
           </div>
@@ -367,8 +433,51 @@ const FilterComponent = () => {
           />
         </Col>
 
+        {/* Dự án */}
+        <Col xs={24} sm={12} md={8} lg={4}>
+          <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
+            Dự án:
+          </div>
+          <Select
+            style={{ width: '100%' }}
+            placeholder="Chọn dự án..."
+            allowClear
+            showSearch
+            filterOption={false}
+            popupMatchSelectWidth={400}
+            value={filters.projectCode || undefined}
+            options={projectOptions}
+            loading={projectLoading}
+            notFoundContent={projectLoading ? <Spin size="small" /> : 'Không có dữ liệu'}
+            onSearch={(val) => {
+              setProjectSearch(val);
+              clearTimeout(projectSearchTimeoutRef.current);
+              projectSearchTimeoutRef.current = setTimeout(() => loadProjects(1, val, false), 1000);
+            }}
+            onPopupScroll={(e) => {
+              const { target } = e;
+              if (
+                target.scrollTop + target.offsetHeight >= target.scrollHeight - 20 &&
+                !projectLoading &&
+                projectHasMore
+              ) {
+                loadProjects(projectPage + 1, projectSearch, true);
+              }
+            }}
+            onClear={() => {
+              loadProjects(1, "", false)
+            }}
+            onDropdownVisibleChange={(open) => {
+              if (!open) {
+                loadProjects(1, "", false)
+              }
+            }}
+            onChange={(val) => handleChange('projectCode', val ?? '')}
+          />
+        </Col>
+
         {/* Phân loại BOQ */}
-        <Col xs={24} sm={12} md={8} lg={5}>
+        <Col xs={24} sm={12} md={8} lg={4}>
           <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
             Phân loại BOQ:
           </div>
@@ -382,7 +491,7 @@ const FilterComponent = () => {
         </Col>
 
         {/* Ngày khai báo */}
-        <Col xs={24} sm={12} md={8} lg={5}>
+        <Col xs={24} sm={12} md={8} lg={4}>
           <div style={{ marginBottom: 4, fontSize: 13, color: '#595959', fontWeight: 500 }}>
             Ngày khai báo:
           </div>
@@ -445,6 +554,7 @@ const FilterComponent = () => {
                 allowClear
                 showSearch
                 filterOption={false}
+                popupMatchSelectWidth={400}
                 value={filters.vendorId}
                 options={vendorOptions}
                 loading={vendorLoading}
@@ -452,7 +562,7 @@ const FilterComponent = () => {
                 onSearch={(val) => {
                   setVendorSearch(val);
                   clearTimeout(vendorSearchTimeoutRef.current);
-                  vendorSearchTimeoutRef.current = setTimeout(() => loadVendors(1, val, false), 400);
+                  vendorSearchTimeoutRef.current = setTimeout(() => loadVendors(1, val, false), 1000);
                 }}
                 onPopupScroll={(e) => {
                   const { target } = e;
@@ -462,6 +572,14 @@ const FilterComponent = () => {
                     vendorHasMore
                   ) {
                     loadVendors(vendorPage + 1, vendorSearch, true);
+                  }
+                }}
+                onClear={() => {
+                  loadVendors(1, "", false)
+                }}
+                onDropdownVisibleChange={(open) => {
+                  if (!open) {
+                    loadVendors(1, "", false)
                   }
                 }}
                 onChange={(val) => handleChange('vendorId', val ?? null)}
@@ -479,6 +597,7 @@ const FilterComponent = () => {
                 allowClear
                 showSearch
                 filterOption={false}
+                popupMatchSelectWidth={400}
                 value={filters.areaId}
                 options={areaOptions}
                 loading={areaLoading}
@@ -486,7 +605,7 @@ const FilterComponent = () => {
                 onSearch={(val) => {
                   setAreaSearch(val);
                   clearTimeout(areaSearchTimeoutRef.current);
-                  areaSearchTimeoutRef.current = setTimeout(() => loadAreas(1, val, false), 400);
+                  areaSearchTimeoutRef.current = setTimeout(() => loadAreas(1, val, false), 1000);
                 }}
                 onPopupScroll={(e) => {
                   const { target } = e;
@@ -496,6 +615,14 @@ const FilterComponent = () => {
                     areaHasMore
                   ) {
                     loadAreas(areaPage + 1, areaSearch, true);
+                  }
+                }}
+                onClear={() => {
+                  loadAreas(1, "", false)
+                }}
+                onDropdownVisibleChange={(open) => {
+                  if (!open) {
+                    loadAreas(1, "", false)
                   }
                 }}
                 onChange={(val) => handleChange('areaId', val ?? null)}
@@ -543,6 +670,11 @@ const FilterComponent = () => {
           {filters.keyword && (
             <Tag closable onClose={() => handleRemoveFilterKey('keyword', '')} color="geekblue">
               Từ khóa: &quot;{filters.keyword}&quot;
+            </Tag>
+          )}
+          {filters.projectCode && (
+            <Tag closable onClose={() => handleRemoveFilterKey('projectCode', '')} color="cyan">
+              Dự án: {projectOptions.find((o) => o.value === filters.projectCode)?.label || filters.projectCode}
             </Tag>
           )}
           {filters.categorize && (
