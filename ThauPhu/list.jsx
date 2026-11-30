@@ -841,7 +841,7 @@ const Component = () => {
       },
     },
     {
-      title: 'Trị giá lắp đặt',
+      title: 'Trị giá BOQ',
       dataIndex: 'amount',
       key: 'amount',
       width: 150,
@@ -1012,7 +1012,7 @@ const Component = () => {
         'ĐVT BOQ',
         'Đơn giá BOQ',
         'Trị giá BOQ',
-        'Tổng trị giá lắp đặt (Hạng mục)',
+        'Tổng trị giá BOQ hoàn thành (Hạng mục)',
         'Số lần khai báo',
         'Nhà cung cấp',
         'Mã NCC',
@@ -1248,10 +1248,10 @@ const Component = () => {
       },
     },
     {
-      title: 'Trị giá lắp đặt',
+      title: 'Trị giá BOQ hoàn thành',
       dataIndex: 'totalInstalledValue',
       key: 'totalInstalledValue',
-      width: 130,
+      width: 150,
       align: 'right',
       render: (v, r) => {
         const totalInstalledValue = r.constructionDeclarations.reduce((sum, d) => sum + Number(d.amount || 0), 0)

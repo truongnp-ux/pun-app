@@ -645,7 +645,7 @@ const CreateDeclarationComponent = () => {
 
           const orderQty = Number(rawItem.orderQuantity || 0);
           const price = Number(costTenderPrice || 0);
-          const totalPoValue = price * orderQty || Number(rawItem.netOrderValue ?? rawItem.netOrdervalue ?? 0);
+          const totalPoValue = Number(rawItem.netOrderValue ?? rawItem.netOrdervalue ?? 0);
           const declarations = existingItem?.constructionDeclarations?.filter(d => rawItem.id == d.orderId && d.orderType == categorize);
 
           // SL đã lắp đặt = tổng quantity từ constructionDeclarations của reportBoqId này
@@ -857,9 +857,16 @@ const CreateDeclarationComponent = () => {
       }
 
       // 3. Kiểm tra các dòng hợp lệ (số lượng > 0 và đã chọn khu vực)
-      const missingDeclaredQuantity = declarationRowsHasRemainingQuantity.find((r) => Number(r.declaredQuantity) === 0);
-      if (missingDeclaredQuantity) {
-        message.warning('Vui lòng nhập "Số lượng lắp đặt" lớn hơn 0!');
+      const invalidDeclaredQuantity = declarationRowsHasRemainingQuantity.find((r) => {
+        const quantity = Number(r.declaredQuantity);
+        return !Number.isFinite(quantity) || quantity <= 0 || quantity > Number(r.remainingQuantity);
+      });
+      if (invalidDeclaredQuantity) {
+        const quantity = Number(invalidDeclaredQuantity.declaredQuantity);
+        const messageText = !Number.isFinite(quantity) || quantity <= 0
+          ? 'Vui lòng nhập "Số lượng lắp đặt" lớn hơn 0!'
+          : `Số lượng lắp đặt không được vượt quá số lượng còn lại (${formatNumber(invalidDeclaredQuantity.remainingQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
+        message.error(messageText);
         return;
       }
 
@@ -1118,6 +1125,7 @@ const CreateDeclarationComponent = () => {
             value={record.areaId}
             options={rowAreaState.options}
             loading={rowAreaState.loading}
+            popupMatchSelectWidth={400}
             showSearch
             filterOption={false}
             onSearch={(val) => handleRowAreaSearch(record.rowKey, val)}
@@ -1168,7 +1176,7 @@ const CreateDeclarationComponent = () => {
         return (
           <Flex vertical>
             <Typography.Text>{formatCurrency(v, r.currency)}</Typography.Text>
-            <Typography.Text type="secondary">{formatCurrency(r.price, r.currency)}/{r.orderUnit}</Typography.Text>
+            {/* <Typography.Text type="secondary">{formatCurrency(r.price, r.currency)}/{r.orderUnit}</Typography.Text> */}
           </Flex>
         )
       },
@@ -1200,14 +1208,34 @@ const CreateDeclarationComponent = () => {
       key: 'declaredQuantity',
       width: 120,
       render: (_, record) => (
-        <InputNumber
-          style={{ width: '100%' }}
-          min={0}
-          max={record.remainingQuantity > 0 ? record.remainingQuantity : undefined}
-          value={record.declaredQuantity}
-          onChange={(val) => updateDeclarationRow(record.rowKey, 'declaredQuantity', val)}
-          suffix={record.orderUnit}
-        />
+        <Form.Item
+          validateStatus={
+            record.declaredQuantity === null || record.declaredQuantity === undefined || record.declaredQuantity === ''
+              ? 'error'
+              : Number(record.declaredQuantity) <= 0 || Number(record.declaredQuantity) > Number(record.remainingQuantity)
+                ? 'error'
+                : undefined
+          }
+          help={
+            record.declaredQuantity === null || record.declaredQuantity === undefined || record.declaredQuantity === ''
+              ? 'Bắt buộc nhập'
+              : Number(record.declaredQuantity) <= 0
+                ? 'Phải lớn hơn 0'
+                : Number(record.declaredQuantity) > Number(record.remainingQuantity)
+                  ? `Tối đa ${formatNumber(record.remainingQuantity)}`
+                  : null
+          }
+          style={{ marginBottom: 0 }}
+        >
+          <InputNumber
+            style={{ width: '100%' }}
+            min={0}
+            max={record.remainingQuantity > 0 ? record.remainingQuantity : undefined}
+            value={record.declaredQuantity}
+            onChange={(val) => updateDeclarationRow(record.rowKey, 'declaredQuantity', val)}
+            suffix={record.orderUnit}
+          />
+        </Form.Item>
       ),
     },
     {
