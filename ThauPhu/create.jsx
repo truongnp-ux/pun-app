@@ -142,6 +142,7 @@ const CreateDeclarationComponent = () => {
   const [boqTotal, setBoqTotal] = useState(0);
   const [boqPage, setBoqPage] = useState(1);
   const [boqSearch, setBoqSearch] = useState('');
+  const [boqCategoryFilter, setBoqCategoryFilter] = useState(undefined);
   const [selectedBoqKeys, setSelectedBoqKeys] = useState([]);
   const [selectedBoqRows, setSelectedBoqRows] = useState([]);
 
@@ -149,6 +150,7 @@ const CreateDeclarationComponent = () => {
   // STATES: TABLE 2 - KHAI BÁO THEO PO LINE & NHÀ CUNG CẤP
   // -------------------------------------------------------
   const [declarationRows, setDeclarationRows] = useState([]);
+  const [noPoBoqs, setNoPoBoqs] = useState([]);
   const [declarationLoading, setDeclarationLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -412,7 +414,41 @@ const CreateDeclarationComponent = () => {
   // =======================================================
   // 3. LOAD TABLE 1: DANH SÁCH HẠNG MỤC THI CÔNG (TD_ReportBOQ)
   // =======================================================
-  const loadBoqList = useCallback(async (projectCode, page = 1, search = '') => {
+  const loadCompletedReportBoqIds = async (projectCode) => {
+    const completedIds = new Set();
+    let page = 1;
+    const pageSize = 200;
+    let hasMore = true;
+
+    while (hasMore) {
+      const response = await ctx.request({
+        url: `${DECLARATION_ITEMS_COLLECTION}:list`,
+        method: 'get',
+        params: {
+          page,
+          pageSize,
+          filter: JSON.stringify({ 'reportBoq.ID_Project_Definition': { $eq: projectCode } }),
+          appends: ['constructionDeclarations'],
+        },
+      });
+
+      const items = response?.data?.data || [];
+      items.forEach((item) => {
+        const declarations = Array.isArray(item.constructionDeclarations) ? item.constructionDeclarations : [];
+        if (declarations.some((declaration) => Number(declaration.remainingQuantity) === 0) && item.reportBoqId != null) {
+          completedIds.add(String(item.reportBoqId));
+        }
+      });
+
+      const totalCount = Number(response?.data?.meta?.count ?? items.length);
+      hasMore = items.length === pageSize && page * pageSize < totalCount;
+      page += 1;
+    }
+
+    return [...completedIds];
+  };
+
+  const loadBoqList = useCallback(async (projectCode, page = 1, search = '', categorizeFilter = undefined) => {
     if (!projectCode) {
       setBoqList([]);
       setBoqTotal(0);
@@ -428,6 +464,14 @@ const CreateDeclarationComponent = () => {
         { categorize: { $in: ['TPFO', 'MNVT'] } },
         { deleted: { $empty: true } },
       ];
+      if (categorizeFilter) {
+        conditions.push({ categorize: { $eq: categorizeFilter } });
+      }
+
+      const completedReportBoqIds = await loadCompletedReportBoqIds(projectCode);
+      if (completedReportBoqIds.length > 0) {
+        conditions.push({ id: { $notIn: completedReportBoqIds } });
+      }
 
       if (search && search.trim()) {
         const kw = search.trim();
@@ -435,6 +479,7 @@ const CreateDeclarationComponent = () => {
           $or: [
             { serviceDescription: { $includes: kw } },
             { serviceNumber: { $includes: kw } },
+            { subGroup: { $includes: kw } }
           ],
         });
       }
@@ -453,7 +498,8 @@ const CreateDeclarationComponent = () => {
           'quantity',
           'baseUnitOfMeasure',
           'costTenderPrice',
-          'currency'
+          'currency',
+          'subGroup'
         ],
         filter: JSON.stringify({ $and: conditions }),
       };
@@ -502,11 +548,13 @@ const CreateDeclarationComponent = () => {
     setSelectedBoqKeys([]);
     setSelectedBoqRows([]);
     setDeclarationRows([]);
+    setNoPoBoqs([]);
     setBoqSearch('');
+    setBoqCategoryFilter(undefined);
     setRowAreaStates(new Map());
 
     if (code) {
-      loadBoqList(code, 1, '');
+      loadBoqList(code, 1, '', undefined);
     } else {
       setBoqList([]);
     }
@@ -701,7 +749,10 @@ const CreateDeclarationComponent = () => {
     setDeclarationLoading(true);
     try {
       // Xác định các BOQ mới được thêm vào
-      const existingBoqIdsInTable2 = new Set(declarationRows.map((r) => r.reportBoqId));
+      const existingBoqIdsInTable2 = new Set([
+        ...declarationRows.map((r) => r.reportBoqId),
+        ...noPoBoqs.map((boq) => boq.id),
+      ]);
       const removedBoqIds = new Set(
         [...existingBoqIdsInTable2].filter((id) => !newSelectedKeys.includes(id))
       );
@@ -713,18 +764,23 @@ const CreateDeclarationComponent = () => {
       removedRowKeys.forEach(removeRowAreaState);
 
       let updatedRows = declarationRows.filter((r) => !removedBoqIds.has(r.reportBoqId));
+      let updatedNoPoBoqs = noPoBoqs.filter((boq) => newSelectedKeys.includes(boq.id));
 
       // Lấy chi tiết cho những BOQ mới được tick
       const boqsToAdd = selectedRows.filter((r) => !existingBoqIdsInTable2.has(r.id));
 
       for (const boq of boqsToAdd) {
         const newDetails = await fetchPoDetailsForBoq(boq);
+        if (newDetails.length === 0) {
+          updatedNoPoBoqs = [...updatedNoPoBoqs, boq];
+        }
         // Khởi tạo area state riêng cho từng row mới
         newDetails.forEach((row) => initRowAreaState(row.rowKey, selectedProjectId));
         updatedRows = [...updatedRows, ...newDetails];
       }
 
       setDeclarationRows(updatedRows);
+      setNoPoBoqs(updatedNoPoBoqs);
     } finally {
       setDeclarationLoading(false);
     }
@@ -735,6 +791,7 @@ const CreateDeclarationComponent = () => {
     setSelectedBoqKeys([]);
     setSelectedBoqRows([]);
     setDeclarationRows([]);
+    setNoPoBoqs([]);
   };
 
   // =======================================================
@@ -758,6 +815,7 @@ const CreateDeclarationComponent = () => {
 
   const removeDeclarationRow = (rowKey) => {
     removeRowAreaState(rowKey);
+    form.setFieldsValue({ declarations: { [rowKey]: undefined } });
     setDeclarationRows((prev) => prev.filter((r) => r.rowKey !== rowKey));
   };
 
@@ -840,7 +898,7 @@ const CreateDeclarationComponent = () => {
   const handleSaveAllDeclarations = async () => {
     try {
       // 1. Kiểm tra tính hợp lệ bằng Ant Design Form / ctx?.form validation
-      const values = await form.validateFields(['projectId', 'declarationDate']);
+      const values = await form.validateFields();
       const selectedDate = values.declarationDate || declarationDate;
 
       if (!selectedDate) {
@@ -1054,11 +1112,16 @@ const CreateDeclarationComponent = () => {
       },
     },
     {
+      title: 'Diễn giải',
+      dataIndex: 'subGroup',
+      key: 'subGroup',
+      width: 200,
+    },
+    {
       title: 'Mã BOQ',
       dataIndex: 'serviceNumber',
       key: 'serviceNumber',
       width: 160,
-      render: (code) => <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{code || '-'}</span>,
     },
     {
       title: 'Phân loại',
@@ -1119,19 +1182,25 @@ const CreateDeclarationComponent = () => {
       render: (_, record) => {
         const rowAreaState = rowAreaStates.get(record.rowKey) || { options: [], loading: false, page: 1, hasMore: true, search: '' };
         return (
-          <Select
-            style={{ width: '100%' }}
-            placeholder="Chọn khu vực"
-            value={record.areaId}
-            options={rowAreaState.options}
-            loading={rowAreaState.loading}
-            popupMatchSelectWidth={400}
-            showSearch
-            filterOption={false}
-            onSearch={(val) => handleRowAreaSearch(record.rowKey, val)}
-            onPopupScroll={(e) => handleRowAreaScroll(record.rowKey, e)}
-            onChange={(val) => updateDeclarationRow(record.rowKey, 'areaId', val)}
-          />
+          <Form.Item
+            name={['declarations', record.rowKey, 'areaId']}
+            initialValue={record.areaId}
+            rules={record.remainingQuantity > 0 ? [{ required: true, message: 'Vui lòng chọn khu vực lắp đặt' }] : []}
+            style={{ marginBottom: 0 }}
+          >
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn khu vực"
+              options={rowAreaState.options}
+              loading={rowAreaState.loading}
+              popupMatchSelectWidth={400}
+              showSearch
+              filterOption={false}
+              onSearch={(val) => handleRowAreaSearch(record.rowKey, val)}
+              onPopupScroll={(e) => handleRowAreaScroll(record.rowKey, e)}
+              onChange={(val) => updateDeclarationRow(record.rowKey, 'areaId', val)}
+            />
+          </Form.Item>
         );
       },
     },
@@ -1209,29 +1278,23 @@ const CreateDeclarationComponent = () => {
       width: 120,
       render: (_, record) => (
         <Form.Item
-          validateStatus={
-            record.declaredQuantity === null || record.declaredQuantity === undefined || record.declaredQuantity === ''
-              ? 'error'
-              : Number(record.declaredQuantity) <= 0 || Number(record.declaredQuantity) > Number(record.remainingQuantity)
-                ? 'error'
-                : undefined
-          }
-          help={
-            record.declaredQuantity === null || record.declaredQuantity === undefined || record.declaredQuantity === ''
-              ? 'Bắt buộc nhập'
-              : Number(record.declaredQuantity) <= 0
-                ? 'Phải lớn hơn 0'
-                : Number(record.declaredQuantity) > Number(record.remainingQuantity)
-                  ? `Tối đa ${formatNumber(record.remainingQuantity)}`
-                  : null
-          }
+          name={['declarations', record.rowKey, 'declaredQuantity']}
+          initialValue={record.declaredQuantity}
+          rules={record.remainingQuantity > 0 ? [
+            { required: true, message: 'Bắt buộc nhập số lượng lắp đặt' },
+            { type: 'number', min: Number.MIN_VALUE, message: 'Số lượng phải lớn hơn 0' },
+            {
+              validator: (_, value) => value == null || Number(value) <= Number(record.remainingQuantity)
+                ? Promise.resolve()
+                : Promise.reject(new Error(`Tối đa ${formatNumber(record.remainingQuantity)}`)),
+            },
+          ] : []}
           style={{ marginBottom: 0 }}
         >
           <InputNumber
             style={{ width: '100%' }}
             min={0}
             max={record.remainingQuantity > 0 ? record.remainingQuantity : undefined}
-            value={record.declaredQuantity}
             onChange={(val) => updateDeclarationRow(record.rowKey, 'declaredQuantity', val)}
             suffix={record.orderUnit}
           />
@@ -1273,11 +1336,16 @@ const CreateDeclarationComponent = () => {
       key: 'note',
       width: 140,
       render: (_, record) => (
-        <Input
-          placeholder="Nhập ghi chú..."
-          value={record.note}
-          onChange={(e) => updateDeclarationRow(record.rowKey, 'note', e.target.value)}
-        />
+        <Form.Item
+          name={['declarations', record.rowKey, 'note']}
+          initialValue={record.note}
+          style={{ marginBottom: 0 }}
+        >
+          <Input
+            placeholder="Nhập ghi chú..."
+            onChange={(e) => updateDeclarationRow(record.rowKey, 'note', e.target.value)}
+          />
+        </Form.Item>
       ),
     },
     {
@@ -1376,155 +1444,191 @@ const CreateDeclarationComponent = () => {
             }
           }}
         >
-          <Card size="small" style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0' }}>
-            <Row gutter={[16, 0]}>
-              {/* Field Select Dự án */}
-              <Col xs={24} sm={14} md={12}>
-                <Form.Item
-                  name="projectId"
-                  label={<span>Dự án thi công</span>}
-                  rules={[{ required: true, message: 'Vui lòng chọn Dự án thi công!' }]}
-                  style={{ marginBottom: 0 }}
-                >
-                  <Select
-                    placeholder="Tìm và chọn dự án (Mã hoặc Tên dự án)..."
-                    loading={projectLoading}
-                    showSearch
-                    filterOption={false}
-                    options={projectOptions}
-                    onSearch={handleProjectSearch}
-                    onPopupScroll={handleProjectScroll}
-                    onChange={(val, opt) => handleProjectChange(val, opt)}
+          <Flex vertical gap={12}>
+            <Card size="small" style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0' }}>
+              <Row gutter={[16, 0]}>
+                {/* Field Select Dự án */}
+                <Col xs={24} sm={14} md={12}>
+                  <Form.Item
+                    name="projectId"
+                    label={<span>Dự án thi công</span>}
+                    rules={[{ required: true, message: 'Vui lòng chọn Dự án thi công!' }]}
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Select
+                      placeholder="Tìm và chọn dự án (Mã hoặc Tên dự án)..."
+                      loading={projectLoading}
+                      showSearch
+                      filterOption={false}
+                      options={projectOptions}
+                      onSearch={handleProjectSearch}
+                      onPopupScroll={handleProjectScroll}
+                      onChange={(val, opt) => handleProjectChange(val, opt)}
+                      allowClear
+                    />
+                  </Form.Item>
+                </Col>
+
+                {/* Field DatePicker Ngày khai báo */}
+                <Col xs={24} sm={14} md={12}>
+                  <Form.Item
+                    name="declarationDate"
+                    label={<span>Ngày khai báo</span>}
+                    rules={[{ required: true, message: 'Vui lòng chọn Ngày khai báo!' }]}
+                    style={{ marginBottom: 0 }}
+                  >
+                    <DatePicker
+                      style={{ width: '100%' }}
+                      format="DD/MM/YYYY"
+                      placeholder="Chọn ngày khai báo"
+                      disabledDate={disabledDeclarationDate}
+                      onChange={handleDeclarationDateChange}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Card>
+
+            {/* TABLE 1: DANH SÁCH HẠNG MỤC THI CÔNG */}
+            <Card
+              size="small"
+              title={
+                <Flex justify="space-between" align="center">
+                  <span>Danh sách hạng mục thi công</span>
+                  {selectedBoqKeys.length > 0 && (
+                    <Tag color="processing">Đã chọn {selectedBoqKeys.length} hạng mục</Tag>
+                  )}
+                </Flex>
+              }
+              extra={
+                <Space gap={10} style={{ margin: '10px 0' }} >
+                  <Input
+                    placeholder="Tìm theo mã hoặc tên hạng mục..."
+                    prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
                     allowClear
+                    style={{ width: 240 }}
+                    value={boqSearch}
+                    onChange={(e) => {
+                      setBoqSearch(e.target.value);
+                      loadBoqList(selectedProjectCode, 1, e.target.value, boqCategoryFilter);
+                    }}
                   />
-                </Form.Item>
-              </Col>
-
-              {/* Field DatePicker Ngày khai báo */}
-              <Col xs={24} sm={14} md={12}>
-                <Form.Item
-                  name="declarationDate"
-                  label={<span>Ngày khai báo</span>}
-                  rules={[{ required: true, message: 'Vui lòng chọn Ngày khai báo!' }]}
-                  style={{ marginBottom: 0 }}
-                >
-                  <DatePicker
-                    style={{ width: '100%' }}
-                    format="DD/MM/YYYY"
-                    placeholder="Chọn ngày khai báo"
-                    disabledDate={disabledDeclarationDate}
-                    onChange={handleDeclarationDateChange}
+                  <Select
+                    allowClear
+                    placeholder="Lọc theo phân loại"
+                    style={{ width: 180 }}
+                    value={boqCategoryFilter}
+                    options={[
+                      { value: 'TPFO', label: 'TPFO' },
+                      { value: 'MNVT', label: 'MNVT' },
+                    ]}
+                    onChange={(value) => {
+                      setBoqCategoryFilter(value);
+                      loadBoqList(selectedProjectCode, 1, boqSearch, value);
+                    }}
                   />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Card>
-        </Form>
-
-        {/* TABLE 1: DANH SÁCH HẠNG MỤC THI CÔNG */}
-        <Card
-          size="small"
-          title={
-            <Flex justify="space-between" align="center">
-              <span>Danh sách hạng mục thi công</span>
-              {selectedBoqKeys.length > 0 && (
-                <Tag color="processing">Đã chọn {selectedBoqKeys.length} hạng mục</Tag>
-              )}
-            </Flex>
-          }
-          extra={
-            <Space gap={10} style={{ margin: '10px 0' }} >
-              <Input
-                placeholder="Tìm theo mã hoặc tên hạng mục..."
-                prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
-                allowClear
-                style={{ width: 260 }}
-                value={boqSearch}
-                onChange={(e) => {
-                  setBoqSearch(e.target.value);
-                  loadBoqList(selectedProjectCode, 1, e.target.value);
+                  <Button
+                    icon={<DeleteOutlined />}
+                    variant="outline"
+                    danger
+                    disabled={selectedBoqKeys.length === 0}
+                    onClick={handleResetBoqSelection}
+                  >
+                    Bỏ chọn
+                  </Button>
+                </Space>
+              }
+            >
+              <Table
+                size="small"
+                bordered
+                rowKey="id"
+                loading={boqLoading}
+                columns={boqColumns}
+                dataSource={boqList}
+                rowSelection={{
+                  type: 'checkbox',
+                  selectedRowKeys: selectedBoqKeys,
+                  onChange: handleBoqSelectionChange,
+                }}
+                pagination={{
+                  current: boqPage,
+                  pageSize: PAGE_SIZE_BOQ,
+                  total: boqTotal,
+                  showTotal: (total) => `Tổng cộng: ${total} hạng mục`,
+                  onChange: (page) => loadBoqList(selectedProjectCode, page, boqSearch, boqCategoryFilter),
+                }}
+                locale={{
+                  emptyText: (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description={
+                        selectedProjectCode
+                          ? 'Không tìm thấy hạng mục nào phù hợp'
+                          : 'Vui lòng chọn Dự án ở trên để tải danh sách hạng mục'
+                      }
+                    />
+                  ),
                 }}
               />
-              <Button
-                icon={<DeleteOutlined />}
-                variant="outline"
-                danger
-                disabled={selectedBoqKeys.length === 0}
-                onClick={handleResetBoqSelection}
-              >
-                Bỏ chọn
-              </Button>
-            </Space>
-          }
-        >
-          <Table
-            size="small"
-            bordered
-            rowKey="id"
-            loading={boqLoading}
-            columns={boqColumns}
-            dataSource={boqList}
-            rowSelection={{
-              type: 'checkbox',
-              selectedRowKeys: selectedBoqKeys,
-              onChange: handleBoqSelectionChange,
-            }}
-            pagination={{
-              current: boqPage,
-              pageSize: PAGE_SIZE_BOQ,
-              total: boqTotal,
-              showTotal: (total) => `Tổng cộng: ${total} hạng mục`,
-              onChange: (page) => loadBoqList(selectedProjectCode, page, boqSearch),
-            }}
-            locale={{
-              emptyText: (
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={
-                    selectedProjectCode
-                      ? 'Không tìm thấy hạng mục nào phù hợp'
-                      : 'Vui lòng chọn Dự án ở trên để tải danh sách hạng mục'
-                  }
-                />
-              ),
-            }}
-          />
-        </Card>
+            </Card>
 
-        {/* TABLE 2: KHAI BÁO THEO PO LINE & NHÀ CUNG CẤP */}
-        <Card
-          size="small"
-          title={
-            <Flex justify="space-between" align="center" style={{ margin: '10px 0' }}>
-              <span>Khai báo theo PO Line & Nhà Cung Cấp</span>
-              <Tag color="blue">{declarationRows.length} dòng khai báo</Tag>
-            </Flex>
-          }
-        >
-          <Table
-            size="small"
-            bordered
-            rowKey="rowKey"
-            loading={declarationLoading}
-            columns={declarationColumns}
-            dataSource={declarationRows}
-            pagination={{
-              pageSize: PAGE_SIZE_BOQ,
-              showSizeChanger: true,
-              pageSizeOptions: ['5', '10', '20', '50'],
-              showTotal: (total) => `Tổng cộng: ${total} dòng`,
-            }}
-            scroll={{ x: 1950 }}
-            locale={{
-              emptyText: (
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="Tick chọn hạng mục ở bảng trên để tải thông tin PO & Nhà cung cấp vào đây"
-                />
-              ),
-            }}
-          />
-        </Card>
+            {/* TABLE 2: KHAI BÁO THEO PO LINE & NHÀ CUNG CẤP */}
+            <Card
+              size="small"
+              title={
+                <Flex justify="space-between" align="center" style={{ margin: '10px 0' }}>
+                  <span>Khai báo theo PO Line & Nhà Cung Cấp</span>
+                  <Tag color="blue">{declarationRows.length} dòng khai báo</Tag>
+                </Flex>
+              }
+            >
+              {noPoBoqs.length > 0 && (
+                <Card
+                  size="small"
+                  style={{ marginBottom: 12, background: '#fffbe6', borderColor: '#ffe58f' }}
+                  title={<Typography.Text strong>Hạng mục chưa lên PO ({noPoBoqs.length})</Typography.Text>}
+                >
+                  <Flex vertical gap={8}>
+                    {noPoBoqs.map((boq) => (
+                      <Flex key={boq.id} justify="space-between" align="center" wrap="wrap" gap={8}>
+                        <span>
+                          <Tag color="orange">{boq.categorize}</Tag>
+                          <Typography.Text strong>{boq.serviceNumber || 'Chưa có mã BOQ'}</Typography.Text>
+                          <Typography.Text> — {boq.serviceDescription || 'Chưa có tên hạng mục'}</Typography.Text>
+                        </span>
+                        <Typography.Text type="secondary">Chưa tìm thấy PO/Nhà cung cấp</Typography.Text>
+                      </Flex>
+                    ))}
+                  </Flex>
+                </Card>
+              )}
+              <Table
+                size="small"
+                bordered
+                rowKey="rowKey"
+                loading={declarationLoading}
+                columns={declarationColumns}
+                dataSource={declarationRows}
+                pagination={{
+                  pageSize: PAGE_SIZE_BOQ,
+                  showSizeChanger: true,
+                  pageSizeOptions: ['5', '10', '20', '50'],
+                  showTotal: (total) => `Tổng cộng: ${total} dòng`,
+                }}
+                scroll={{ x: 1950 }}
+                locale={{
+                  emptyText: (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="Tick chọn hạng mục ở bảng trên để tải thông tin PO & Nhà cung cấp vào đây"
+                    />
+                  ),
+                }}
+              />
+            </Card>
+          </Flex>
+        </Form>
       </Flex>
 
       {/* MODAL UPLOAD FILE ĐÍNH KÈM (BIÊN BẢN / HÌNH ẢNH) */}
