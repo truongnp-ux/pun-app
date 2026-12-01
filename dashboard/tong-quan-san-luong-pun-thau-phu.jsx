@@ -467,7 +467,7 @@ const App = () => {
     },
     {
       title: 'Trị giá BOQ hoàn thành', dataIndex: 'amount', width: 200, align: 'right', fixed: 'right',
-      render: (value, row) => <Typography.Text strong style={{ color: row.rowType === 'declaration' && row.source === 'PUN' ? PUN_COLOR : TP_COLOR }}>{money(value)}</Typography.Text>,
+      render: (value, row) => <Typography.Text strong style={{ color: row.rowType === 'declaration' && row.source === 'PUN' ? PUN_COLOR : row.source === 'TP/NCC' ? TP_COLOR : '#12b100ff' }}>{money(value)}</Typography.Text>,
     },
     {
       title: '', key: 'actions', width: 50, align: 'center', fixed: 'right',
@@ -586,7 +586,7 @@ const App = () => {
           expandable={{ expandedRowKeys: expandedKeys, onExpandedRowsChange: setExpandedKeys, childrenColumnName: 'children', rowExpandable: (row) => row.rowType !== 'declaration' && Boolean(row.children?.length) }}
           pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['10', '20', '50', '100'], showTotal: (total) => `Tổng ${total} dự án` }}
           scroll={{ x: 1560, y: 620 }}
-          summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={6} align="right" /><Table.Summary.Cell index={6} colSpan={2} fixed="right" align="right"><Typography.Text strong style={{ color: '#12b100ff' }}>TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ: {money(summary.total)}</Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
+          summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={6} align="right" /><Table.Summary.Cell index={6} colSpan={2} fixed="right" align="right"><Typography.Text strong >TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ: <span style={{ color: '#12b100ff' }}>{money(summary.total)}</span></Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có dữ liệu trong khoảng lọc" /> }}
         />
       </Card>
