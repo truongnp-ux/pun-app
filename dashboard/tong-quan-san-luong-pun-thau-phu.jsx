@@ -101,8 +101,8 @@ function DailyComparisonChart({ rows, loading }) {
           xAxis: { type: 'category', data: rows.map((row) => row.label), axisLabel: { rotate: rows.length > 14 ? 45 : 0, hideOverlap: true } },
           yAxis: { type: 'value', axisLabel: { formatter: (value) => value >= 1e9 ? `${(value / 1e9).toFixed(1)} tỷ` : value >= 1e6 ? `${(value / 1e6).toFixed(0)} tr` : value.toLocaleString('vi-VN') } },
           series: [
-            { name: 'PUN', type: 'bar', barMaxWidth: 30, data: rows.map((row) => row.pun), emphasis: { focus: 'series' } },
-            { name: 'TP/NCC', type: 'bar', barMaxWidth: 30, data: rows.map((row) => row.subcontractor), emphasis: { focus: 'series' } },
+            { name: 'PUN', type: 'bar', stack: 'total-production', barMaxWidth: 30, data: rows.map((row) => row.pun), emphasis: { focus: 'series' } },
+            { name: 'TP/NCC', type: 'bar', stack: 'total-production', barMaxWidth: 30, data: rows.map((row) => row.subcontractor), emphasis: { focus: 'series' } },
           ],
         }, true);
         if (typeof ResizeObserver !== 'undefined') { observer = new ResizeObserver(resize); observer.observe(ref.current); }
@@ -121,7 +121,7 @@ function DailyComparisonChart({ rows, loading }) {
   </div></Spin>;
 }
 
-function AreaTreemap({ rows, loading }) {
+function AreaTreemap({ rows, loading, hasSelectedProject }) {
   const ref = useRef(null);
   const [chartError, setChartError] = useState('');
   useEffect(() => {
@@ -142,11 +142,7 @@ function AreaTreemap({ rows, loading }) {
           value: area.pun + area.subcontractor,
           punAmount: area.pun,
           subcontractorAmount: area.subcontractor,
-          itemStyle: {
-            color: area.pun > 0 && area.subcontractor > 0
-              ? '#722ed1'
-              : area.pun > 0 ? PUN_COLOR : TP_COLOR,
-          },
+          itemStyle: { color: '#12b100ff' },
         }));
         chart.setOption({
           tooltip: {
@@ -159,7 +155,16 @@ function AreaTreemap({ rows, loading }) {
             type: 'treemap', data, roam: false, nodeClick: false, sort: 'desc', squareRatio: 1.15,
             left: 0, right: 0, top: 0, bottom: 0, width: '100%', height: '100%',
             visibleMin: 1, breadcrumb: { show: false },
-            label: { show: true, formatter: '{b}', fontSize: 12, overflow: 'truncate' },
+            label: {
+              show: true,
+              formatter: (params) => {
+                const item = params?.data || {};
+                return `${item.name || ''}\nTổng: ${money(item.punAmount + item.subcontractorAmount)}\nPUN: ${money(item.punAmount)}\nTP/NCC: ${money(item.subcontractorAmount)}`;
+              },
+              fontSize: 12,
+              lineHeight: 18,
+              overflow: 'break',
+            },
             upperLabel: { show: true, height: 26, color: '#262626', fontWeight: 600 },
             itemStyle: { borderColor: '#fff', borderWidth: 2, gapWidth: 2 },
             levels: [
@@ -178,9 +183,11 @@ function AreaTreemap({ rows, loading }) {
     return () => { disposed = true; observer?.disconnect(); if (chart) chart.dispose(); };
   }, [rows]);
   return <Spin spinning={loading}>
-    {rows.some((row) => row.pun + row.subcontractor > 0)
-      ? <div style={{ position: 'relative', minHeight: 520 }}><div ref={ref} style={{ width: '100%', height: 540 }} />{chartError ? <Typography.Text type="danger">{chartError}</Typography.Text> : null}</div>
-      : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Dự án chưa có sản lượng theo khu vực" />}
+    {!hasSelectedProject
+      ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn dự án ở bộ lọc chính để xem ma trận theo khu vực" />
+      : rows.some((row) => row.pun + row.subcontractor > 0)
+        ? <div style={{ position: 'relative', minHeight: 520 }}><div ref={ref} style={{ width: '100%', height: 540 }} />{chartError ? <Typography.Text type="danger">{chartError}</Typography.Text> : null}</div>
+        : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Dự án chưa có sản lượng theo khu vực" />}
   </Spin>;
 }
 
@@ -189,7 +196,7 @@ const App = () => {
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [mainProjectId, setMainProjectId] = useState(undefined);
-  const [areaProjectId, setAreaProjectId] = useState(undefined);
+  const [tableAreaFilter, setTableAreaFilter] = useState(undefined);
   const [punDeclarations, setPunDeclarations] = useState([]);
   const [tpDeclarations, setTpDeclarations] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -254,10 +261,6 @@ const App = () => {
   }, [dateRange, mainProjectId, projects]);
 
   useEffect(() => { loadProjects(); }, [loadProjects]);
-  useEffect(() => {
-    if (!projects.length) return;
-    if (mainProjectId == null) setAreaProjectId((current) => current == null ? projects[0].id : current);
-  }, [projects, mainProjectId]);
   useEffect(() => { loadDeclarations(); return () => { requestRef.current += 1; }; }, [loadDeclarations]);
 
   const projectById = useMemo(() => new Map(projects.map((project) => [String(project.id), project])), [projects]);
@@ -327,6 +330,7 @@ const App = () => {
 
   const areaRows = useMemo(() => {
     const areas = new Map();
+    if (mainProjectId == null) return [];
     const getArea = (name) => {
       const label = String(name || '').trim() || 'Khu vực chưa xác định';
       if (!areas.has(label)) areas.set(label, { key: label, name: label, pun: 0, subcontractor: 0 });
@@ -334,17 +338,18 @@ const App = () => {
     };
     filteredPun.forEach((record) => {
       const projectId = record.masterDataApp?.idProject ?? record.masterDataApp?.project?.id;
-      if (String(projectId ?? '') !== String(areaProjectId ?? '')) return;
+      if (String(projectId ?? '') !== String(mainProjectId)) return;
       getArea(record.boqAreaMapping?.area?.fullName || record.area?.fullName).pun += number(record.productionAmountCompleted);
     });
     filteredTp.forEach((record) => {
       const boq = record.declarationItem?.reportBoq || {};
       const projectId = projectByCode.get(String(boq.ID_Project_Definition || ''))?.id;
-      if (String(projectId ?? '') !== String(areaProjectId ?? '')) return;
+      if (String(projectId ?? '') !== String(mainProjectId)) return;
       getArea(record.area?.fullName).subcontractor += number(record.amount);
     });
     return [...areas.values()].sort((a, b) => (b.pun + b.subcontractor) - (a.pun + a.subcontractor));
-  }, [filteredPun, filteredTp, areaProjectId, projectByCode]);
+  }, [filteredPun, filteredTp, mainProjectId, projectByCode]);
+  const areaTotal = useMemo(() => areaRows.reduce((total, area) => total + area.pun + area.subcontractor, 0), [areaRows]);
 
   const detailRows = useMemo(() => {
     const projectGroups = new Map();
@@ -373,14 +378,22 @@ const App = () => {
       const parent = md.parent || record.boqAreaMapping?.masterDataApp;
       const amount = number(record.productionAmountCompleted);
       const itemName = parent?.itemName || md.itemName || 'Hạng mục BOQ';
-      const process = md.processType?.name || md.processType?.code || '-';
+      const processName = md.processType?.name || md.processType?.code || '';
+      const rawWeightRatio = md.weightRatio;
+      const weightRatio = rawWeightRatio !== null && rawWeightRatio !== undefined && rawWeightRatio !== ''
+        && Number.isFinite(Number(rawWeightRatio))
+        ? Number((Number(rawWeightRatio) * 100).toFixed(2))
+        : null;
+      const process = processName
+        ? `${processName}${weightRatio !== null ? ` - ${weightRatio}%` : ''}`
+        : (weightRatio !== null ? `- ${weightRatio}%` : '-');
       const areaName = record.boqAreaMapping?.area?.fullName || record.area?.fullName;
       const row = getProject(projectId, project?.Project_definition, project?.Name);
       addLeaf(row, areaName, {
         key: `PUN:${record.id}`, rowType: 'declaration', declarationDate: record.declarationDate,
         areaName: String(areaName || '').trim() || 'Khu vực chưa xác định',
         itemName, itemCode: parent?.itemCode || md.itemCode || '', source: 'PUN', process,
-        po: '-', poLine: '-', quantity: number(record.convertedQuantity), unit: md.unit || '', amount,
+        po: '-', poLine: '-', quantity: number(record?.boqAreaMapping?.quantity), unit: md.unit || '', amount,
       });
     });
     filteredTp.forEach((record) => {
@@ -400,10 +413,26 @@ const App = () => {
       ...project,
       children: [...project.childrenByArea.values()].map((area) => ({
         ...area,
-        children: area.children.sort((a, b) => String(a.declarationDate || '').localeCompare(String(b.declarationDate || ''))),
+        children: area.children.sort((a, b) => {
+          const dateA = a.declarationDate ? dayjs(a.declarationDate).valueOf() : -Infinity;
+          const dateB = b.declarationDate ? dayjs(b.declarationDate).valueOf() : -Infinity;
+          return dateB - dateA;
+        }),
       })).sort((a, b) => (b.amount - a.amount) || a.areaName.localeCompare(b.areaName, 'vi')),
     })).sort((a, b) => b.amount - a.amount);
   }, [filteredPun, filteredTp, projectById, projectByCode]);
+
+  const areaFilterOptions = useMemo(() => [...new Set(
+    detailRows.flatMap((project) => project.children.map((area) => area.areaName)),
+  )].sort((a, b) => a.localeCompare(b, 'vi')).map((areaName) => ({ value: areaName, label: areaName })), [detailRows]);
+  const visibleDetailRows = useMemo(() => {
+    if (!tableAreaFilter) return detailRows;
+    return detailRows.map((project) => {
+      const children = project.children.filter((area) => area.areaName === tableAreaFilter);
+      return { ...project, children, amount: children.reduce((total, area) => total + area.amount, 0) };
+    }).filter((project) => project.children.length > 0);
+  }, [detailRows, tableAreaFilter]);
+  const visibleTotal = useMemo(() => visibleDetailRows.reduce((total, project) => total + project.amount, 0), [visibleDetailRows]);
 
   const openDetail = useCallback((row) => {
     const collectDeclarations = (node) => node.rowType === 'declaration'
@@ -475,13 +504,16 @@ const App = () => {
     },
   ], [openDetail]);
 
-  const allExpandableKeys = useMemo(() => detailRows.flatMap((project) => [project.key, ...project.children.map((area) => area.key)]), [detailRows]);
+  const allExpandableKeys = useMemo(() => visibleDetailRows.flatMap((project) => [project.key, ...project.children.map((area) => area.key)]), [visibleDetailRows]);
   const [expandedKeys, setExpandedKeys] = useState([]);
   useEffect(() => { setExpandedKeys(allExpandableKeys); }, [allExpandableKeys]);
+  useEffect(() => {
+    if (tableAreaFilter && !areaFilterOptions.some((option) => option.value === tableAreaFilter)) setTableAreaFilter(undefined);
+  }, [areaFilterOptions, tableAreaFilter]);
   const isAllExpanded = allExpandableKeys.length > 0 && allExpandableKeys.every((key) => expandedKeys.includes(key));
 
   const handleExportExcel = async () => {
-    if (!detailRows.length) {
+    if (!visibleDetailRows.length) {
       message.info('Không có dữ liệu để xuất Excel.');
       return;
     }
@@ -495,6 +527,7 @@ const App = () => {
       const filterRows = [
         ['Khoảng ngày', dateRange?.[0] && dateRange?.[1] ? `${dayjs(dateRange[0]).format('DD/MM/YYYY')} - ${dayjs(dateRange[1]).format('DD/MM/YYYY')}` : 'Tất cả'],
         ['Dự án', selectedProject ? `${selectedProject.Name || ''} (${selectedProject.Project_definition || ''})` : 'Tất cả dự án'],
+        ['Khu vực', tableAreaFilter || 'Tất cả khu vực'],
       ];
       const headers = [
         'Cấp dữ liệu', 'Ngày khai báo', 'Dự án', 'Mã dự án', 'Khu vực',
@@ -508,7 +541,7 @@ const App = () => {
         [],
         headers,
       ];
-      detailRows.forEach((project) => {
+      visibleDetailRows.forEach((project) => {
         excelRows.push([
           'Dự án', '', project.projectName, project.projectCode, '', '', '', '', '', '', '', '', '', '', project.amount,
         ]);
@@ -525,7 +558,7 @@ const App = () => {
           ]));
         });
       });
-      excelRows.push([], ['', '', '', '', '', '', '', '', '', '', '', '', '', 'TỔNG CỘNG', summary.total]);
+      excelRows.push([], ['', '', '', '', '', '', '', '', '', '', '', '', '', 'TỔNG CỘNG', visibleTotal]);
 
       const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
       worksheet['!cols'] = [
@@ -547,12 +580,12 @@ const App = () => {
 
   const onMainProjectChange = (value) => {
     setMainProjectId(value);
-    setAreaProjectId(value ?? projects[0]?.id);
+    setTableAreaFilter(undefined);
   };
   const onReset = () => {
     setDateRange(getDefaultDateRange());
     setMainProjectId(undefined);
-    setAreaProjectId(projects[0]?.id);
+    setTableAreaFilter(undefined);
     setExpandedKeys([]);
   };
 
@@ -575,18 +608,18 @@ const App = () => {
 
       <Row gutter={[12, 12]} style={{ marginLeft: 0, marginRight: 0 }}>
         <Col span={24}><Card size="small" bordered style={{ height: '100%', borderRadius: 8 }} title={<Flex align="center" gap={8}><div style={{ width: 34, height: 34, borderRadius: 8, background: '#e6f7ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChartOutlined style={{ color: PUN_COLOR }} /></div><Flex vertical style={{ margin: '12px 0' }}><Typography.Title level={5} style={{ margin: 0 }}>Biểu Đồ So Sánh Sản Lượng Thi Công Theo Ngày</Typography.Title><Typography.Text type="secondary">{dailyRows.length} ngày · {money(summary.total)}</Typography.Text></Flex></Flex>}><DailyComparisonChart rows={dailyRows} loading={loading} /></Card></Col>
-        <Col span={24}><Card size="small" bordered style={{ minHeight: 620, borderRadius: 8 }} title={<Flex align="center" gap={8}><div style={{ width: 34, height: 34, borderRadius: 8, background: '#e6f7ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ProjectOutlined style={{ color: PUN_COLOR }} /></div><Flex vertical style={{ margin: '12px 0' }}><Typography.Title level={5} style={{ margin: 0 }}>Ma Trận Trị Giá Sản Lượng Theo Khu Vực Lắp Đặt</Typography.Title><Typography.Text type="secondary">{areaRows.length} khu vực · {money(summary.total)}</Typography.Text></Flex></Flex>} extra={<Select showSearch optionFilterProp="label" placeholder="Chọn dự án" style={{ width: 340, maxWidth: '100%' }} loading={projectsLoading} value={areaProjectId} options={projects.map((project) => ({ value: project.id, label: `${project.Project_definition || ''}${project.Name ? ` - ${project.Name}` : ''}` }))} onChange={setAreaProjectId} />}><AreaTreemap rows={areaRows} loading={loading || projectsLoading} /></Card></Col>
+        <Col span={24}><Card size="small" bordered style={{ minHeight: 620, borderRadius: 8 }} title={<Flex align="center" gap={8}><div style={{ width: 34, height: 34, borderRadius: 8, background: '#e6f7ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ProjectOutlined style={{ color: PUN_COLOR }} /></div><Flex vertical style={{ margin: '12px 0' }}><Typography.Title level={5} style={{ margin: 0 }}>Ma Trận Trị Giá Sản Lượng Theo Khu Vực Lắp Đặt</Typography.Title><Typography.Text type="secondary">{mainProjectId == null ? 'Chọn dự án ở bộ lọc chính' : `${areaRows.length} khu vực · ${money(areaTotal)}`}</Typography.Text></Flex></Flex>}><AreaTreemap rows={areaRows} loading={mainProjectId != null && (loading || projectsLoading)} hasSelectedProject={mainProjectId != null} /></Card></Col>
       </Row>
 
       <Card size="small" bordered style={{ width: '100%', borderRadius: 8 }}
-        title={<Flex align="center" gap={10}><div style={{ width: 34, height: 34, borderRadius: 8, background: '#e6f7ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ProjectOutlined style={{ color: PUN_COLOR }} /></div><Flex vertical style={{ margin: '8px 0' }}><Typography.Title level={5} style={{ margin: 0 }}>Bảng Ma Trận Chi Tiết Phân Rã Khai Báo Theo PUN &amp; TP/NCC</Typography.Title><Typography.Text type="secondary">{detailRows.length} dự án · {money(summary.total)}</Typography.Text></Flex></Flex>}
-        extra={<Flex gap={8}><Button icon={<FileExcelOutlined />} loading={exportLoading} disabled={loading || detailRows.length === 0} onClick={handleExportExcel} color="green" variant="solid">Xuất Excel</Button><Button icon={isAllExpanded ? <UpOutlined /> : <DownOutlined />} onClick={() => setExpandedKeys(isAllExpanded ? [] : allExpandableKeys)} disabled={!detailRows.length}>{isAllExpanded ? 'Thu gọn tất cả' : 'Mở tất cả'}</Button></Flex>}>
+        title={<Flex align="center" gap={10}><div style={{ width: 34, height: 34, borderRadius: 8, background: '#e6f7ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ProjectOutlined style={{ color: PUN_COLOR }} /></div><Flex vertical style={{ margin: '8px 0' }}><Typography.Title level={5} style={{ margin: 0 }}>Bảng Ma Trận Chi Tiết Phân Rã Khai Báo Theo PUN &amp; TP/NCC</Typography.Title><Typography.Text type="secondary">{visibleDetailRows.length} dự án · {money(visibleTotal)}</Typography.Text></Flex></Flex>}
+        extra={<Flex gap={8} wrap><Select allowClear showSearch optionFilterProp="label" placeholder="Lọc theo khu vực" style={{ width: 260 }} value={tableAreaFilter} options={areaFilterOptions} onChange={setTableAreaFilter} /><Button icon={<FileExcelOutlined />} loading={exportLoading} disabled={loading || visibleDetailRows.length === 0} onClick={handleExportExcel} color="green" variant="solid">Xuất Excel</Button><Button icon={isAllExpanded ? <UpOutlined /> : <DownOutlined />} onClick={() => setExpandedKeys(isAllExpanded ? [] : allExpandableKeys)} disabled={!visibleDetailRows.length}>{isAllExpanded ? 'Thu gọn tất cả' : 'Mở tất cả'}</Button></Flex>}>
         <Table
-          rowKey="key" size="small" dataSource={detailRows} columns={tableColumns} loading={loading}
+          rowKey="key" size="small" dataSource={visibleDetailRows} columns={tableColumns} loading={loading}
           expandable={{ expandedRowKeys: expandedKeys, onExpandedRowsChange: setExpandedKeys, childrenColumnName: 'children', rowExpandable: (row) => row.rowType !== 'declaration' && Boolean(row.children?.length) }}
           pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['10', '20', '50', '100'], showTotal: (total) => `Tổng ${total} dự án` }}
           scroll={{ x: 1560, y: 620 }}
-          summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={6} align="right" /><Table.Summary.Cell index={6} colSpan={2} fixed="right" align="right"><Typography.Text strong >TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ: <span style={{ color: '#12b100ff' }}>{money(summary.total)}</span></Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
+          summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={6} align="right" /><Table.Summary.Cell index={6} colSpan={2} fixed="right" align="right"><Typography.Text strong >TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ: <span style={{ color: '#12b100ff' }}>{money(visibleTotal)}</span></Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có dữ liệu trong khoảng lọc" /> }}
         />
       </Card>

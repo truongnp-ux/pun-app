@@ -78,6 +78,7 @@ const App = () => {
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [projectCode, setProjectCode] = useState(undefined);
   const [vendorId, setVendorId] = useState(undefined);
+  const [matrixVendorKey, setMatrixVendorKey] = useState(undefined);
   const [projectLoading, setProjectLoading] = useState(false);
   const [vendorLoading, setVendorLoading] = useState(false);
   const [projectPage, setProjectPage] = useState(1);
@@ -265,6 +266,31 @@ const App = () => {
       && (!vendorId || recordVendorId === idKey(vendorId));
   }), [declarations, projectCode, vendorId]);
 
+  const matrixVendorOptions = useMemo(() => {
+    const optionsByKey = new Map();
+    declarations.forEach((record) => {
+      const recordProjectCode = String(record?.declarationItem?.reportBoq?.ID_Project_Definition || '');
+      if (!recordProjectCode || !String(record?.area?.fullName || '').trim()) return;
+      if (projectCode && recordProjectCode !== String(projectCode)) return;
+      const vendor = record.vendor || {};
+      const key = idKey(record.vendorId ?? vendor.id) || String(vendor.ID_Vendor || vendor.Vendor_Name || '').trim();
+      if (!key) return;
+      const name = vendor.Vendor_Name || 'Chưa xác định nhà cung cấp';
+      const vendorCode = vendor.ID_Vendor || '';
+      if (!optionsByKey.has(key)) optionsByKey.set(key, {
+        value: key,
+        label: vendorCode ? `${name} (${vendorCode})` : name,
+      });
+    });
+    return [...optionsByKey.values()].sort((a, b) => a.label.localeCompare(b.label, 'vi'));
+  }, [declarations, projectCode]);
+
+  useEffect(() => {
+    if (matrixVendorKey && !matrixVendorOptions.some((option) => String(option.value) === String(matrixVendorKey))) {
+      setMatrixVendorKey(undefined);
+    }
+  }, [matrixVendorOptions, matrixVendorKey]);
+
   const summary = useMemo(() => {
     const amountByDay = new Map();
     const vendorsMap = new Map();
@@ -306,6 +332,9 @@ const App = () => {
   const matrixRows = useMemo(() => {
     const projectGroups = new Map();
     filteredDeclarations.forEach((record) => {
+      const recordVendorKey = idKey(record.vendorId ?? record.vendor?.id)
+        || String(record.vendor?.ID_Vendor || record.vendor?.Vendor_Name || '').trim();
+      if (matrixVendorKey && recordVendorKey !== String(matrixVendorKey)) return;
       const boq = record?.declarationItem?.reportBoq || {};
       const code = String(boq.ID_Project_Definition || '');
       const project = projectByCode.get(code);
@@ -408,11 +437,11 @@ const App = () => {
           ...groupRow,
           constructionItems: [...groupRow.constructionItems.values()],
           declarationCount: groupRow.declarations.length,
-          declarations: groupRow.declarations.sort((a, b) => String(a.declarationDate).localeCompare(String(b.declarationDate))),
+          declarations: groupRow.declarations.sort((a, b) => String(b.declarationDate || '').localeCompare(String(a.declarationDate || ''))),
         })).sort((a, b) => {
-          const aDate = a.firstDeclarationDate ? dayjs(a.firstDeclarationDate).valueOf() : Number.MAX_SAFE_INTEGER;
-          const bDate = b.firstDeclarationDate ? dayjs(b.firstDeclarationDate).valueOf() : Number.MAX_SAFE_INTEGER;
-          return aDate - bDate;
+          const aDate = a.firstDeclarationDate ? dayjs(a.firstDeclarationDate).valueOf() : -Infinity;
+          const bDate = b.firstDeclarationDate ? dayjs(b.firstDeclarationDate).valueOf() : -Infinity;
+          return bDate - aDate;
         });
         return {
           ...areaRow,
@@ -428,7 +457,7 @@ const App = () => {
       };
     }).sort((a, b) => b.amount - a.amount);
     return result;
-  }, [filteredDeclarations, projectByCode]);
+  }, [filteredDeclarations, projectByCode, matrixVendorKey]);
 
   const allExpandableKeys = useMemo(() => {
     return matrixRows.flatMap((project) => [
@@ -542,10 +571,12 @@ const App = () => {
 
       const selectedProject = projects.find((item) => String(item.Project_definition) === String(projectCode));
       const selectedVendor = vendors.find((item) => idKey(item.id) === idKey(vendorId));
+      const selectedMatrixVendor = matrixVendorOptions.find((item) => String(item.value) === String(matrixVendorKey));
       const filterRows = [
         ['Khoảng ngày', dateRange?.[0] && dateRange?.[1] ? `${dayjs(dateRange[0]).format('DD/MM/YYYY')} - ${dayjs(dateRange[1]).format('DD/MM/YYYY')}` : 'Tất cả'],
         ['Dự án', selectedProject ? `${selectedProject.Name} (${selectedProject.Project_definition})` : 'Tất cả dự án'],
         ['Nhà cung cấp', selectedVendor ? `${selectedVendor.Vendor_Name} (${selectedVendor.ID_Vendor || ''})` : 'Tất cả nhà cung cấp'],
+        ['Nhà cung cấp (bộ lọc bảng)', selectedMatrixVendor?.label || 'Tất cả nhà cung cấp'],
       ];
       const headers = [
         'Cấp dữ liệu', 'Dự án', 'Mã dự án', 'Khu vực', 'Ngày khai báo',
@@ -656,6 +687,7 @@ const App = () => {
     setDateRange(getDefaultDateRange());
     setProjectCode(undefined);
     setVendorId(undefined);
+    setMatrixVendorKey(undefined);
     selectedProjectRef.current = undefined;
     selectedVendorRef.current = undefined;
     clearTimeout(projectSearchTimerRef.current);
@@ -687,6 +719,16 @@ const App = () => {
         )}
       >
         <Flex gap={16} wrap align="center" style={{ width: '100%' }}>
+          <div style={{ flex: '1 1 320px', maxWidth: 420 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>Khoảng thời gian (Từ ngày – Đến ngày)</Typography.Text>
+            <DatePicker.RangePicker
+              value={dateRange}
+              format="DD/MM/YYYY"
+              allowClear={false}
+              style={{ width: '100%', marginTop: 4 }}
+              onChange={(value) => value && setDateRange(value)}
+            />
+          </div>
           <div style={{ flex: '1 1 260px', maxWidth: 400 }}>
             <Typography.Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>Dự án</Typography.Text>
             <Select
@@ -745,16 +787,7 @@ const App = () => {
               onChange={(value) => setVendorId(value)}
             />
           </div>
-          <div style={{ flex: '1 1 320px', maxWidth: 420 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>Khoảng thời gian (Từ ngày – Đến ngày)</Typography.Text>
-            <DatePicker.RangePicker
-              value={dateRange}
-              format="DD/MM/YYYY"
-              allowClear={false}
-              style={{ width: '100%', marginTop: 4 }}
-              onChange={(value) => value && setDateRange(value)}
-            />
-          </div>
+
         </Flex>
       </Card>
 
@@ -878,7 +911,17 @@ const App = () => {
           </Flex>
         </Flex>}
         extra={(
-          <Flex gap={8}>
+          <Flex gap={8} wrap>
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Lọc theo nhà cung cấp"
+              style={{ width: 260 }}
+              value={matrixVendorKey}
+              options={matrixVendorOptions}
+              onChange={setMatrixVendorKey}
+            />
             <Button
               icon={<FileExcelOutlined />}
               loading={exportLoading}
