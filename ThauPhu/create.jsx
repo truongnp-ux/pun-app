@@ -187,6 +187,10 @@ const CreateDeclarationComponent = () => {
   const [boqTotal, setBoqTotal] = useState(0);
   const [boqPage, setBoqPage] = useState(1);
   const [boqSearch, setBoqSearch] = useState('');
+  const [subGroupOptions, setSubGroupOptions] = useState([]);
+  const [subGroupLoading, setSubGroupLoading] = useState(false);
+  const [boqSubGroupFilter, setBoqSubGroupFilter] = useState(undefined);
+  const subGroupRequestRef = useRef(0);
   const [boqCategoryFilter, setBoqCategoryFilter] = useState(undefined);
   const [selectedBoqKeys, setSelectedBoqKeys] = useState([]);
   const [selectedBoqRows, setSelectedBoqRows] = useState([]);
@@ -285,6 +289,55 @@ const CreateDeclarationComponent = () => {
   useEffect(() => {
     loadProjects(1, '', false);
   }, [loadProjects]);
+
+  const loadSubGroups = useCallback(async (projectCode) => {
+    const requestId = ++subGroupRequestRef.current;
+    if (!projectCode) {
+      setSubGroupOptions([]);
+      setSubGroupLoading(false);
+      return;
+    }
+    setSubGroupLoading(true);
+    try {
+      const sql = `
+        SELECT DISTINCT "subGroup" AS "subGroup"
+        FROM "TD_ReportBOQ"
+        WHERE "subGroup" IS NOT NULL
+          AND TRIM("subGroup"::TEXT) <> ''
+          AND "ID_Project_Definition"::TEXT = $projectCode
+          AND "lineType" LIKE '%NZ%'
+          AND "categorize" IN ('TPFO', 'MNVT')
+          AND ("deleted" IS NULL OR TRIM("deleted"::TEXT) = '')
+        ORDER BY "subGroup"
+      `;
+      const response = await ctx.sql.run(sql, { bind: { projectCode: String(projectCode) } });
+      if (requestId !== subGroupRequestRef.current) return;
+      const rows = Array.isArray(response)
+        ? response
+        : (Array.isArray(response?.data) ? response.data : (Array.isArray(response?.rows) ? response.rows : []));
+      const uniqueValues = [...new Set(rows
+        .map((row) => String(row?.subGroup ?? '').trim())
+        .filter(Boolean))];
+      setSubGroupOptions(uniqueValues.map((value) => ({ value, label: value })));
+    } catch (error) {
+      if (requestId !== subGroupRequestRef.current) return;
+      console.error('Lỗi tải danh sách subGroup từ TD_ReportBOQ:', error);
+      message.error('Không thể tải danh sách nhóm hạng mục.');
+      setSubGroupOptions([]);
+    } finally {
+      if (requestId === subGroupRequestRef.current) setSubGroupLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSubGroups(selectedProjectCode);
+  }, [loadSubGroups, selectedProjectCode]);
+
+  useEffect(() => {
+    if (selectedProjectId == null || selectedProjectCode) return;
+    const project = projectOptions.find((option) => String(option.value) === String(selectedProjectId));
+    if (project?.projectCode) setSelectedProjectCode(project.projectCode);
+  }, [projectOptions, selectedProjectId, selectedProjectCode]);
 
   const handleProjectSearch = (value) => {
     setProjectSearch(value);
@@ -505,7 +558,7 @@ const CreateDeclarationComponent = () => {
     return [...completedIds];
   };
 
-  const loadBoqList = useCallback(async (projectCode, page = 1, search = '', categorizeFilter = undefined) => {
+  const loadBoqList = useCallback(async (projectCode, page = 1, search = '', categorizeFilter = undefined, subGroupFilter = undefined) => {
     if (!projectCode) {
       setBoqList([]);
       setBoqTotal(0);
@@ -523,6 +576,9 @@ const CreateDeclarationComponent = () => {
       ];
       if (categorizeFilter) {
         conditions.push({ categorize: { $eq: categorizeFilter } });
+      }
+      if (subGroupFilter) {
+        conditions.push({ subGroup: { $eq: subGroupFilter } });
       }
 
       const completedReportBoqIds = await loadCompletedReportBoqIds(projectCode);
@@ -610,10 +666,11 @@ const CreateDeclarationComponent = () => {
     setBulkAreaId(undefined);
     setBoqSearch('');
     setBoqCategoryFilter(undefined);
+    setBoqSubGroupFilter(undefined);
     setRowAreaStates(new Map());
 
     if (code) {
-      loadBoqList(code, 1, '', undefined);
+      loadBoqList(code, 1, '', undefined, undefined);
     } else {
       setBoqList([]);
     }
@@ -1907,7 +1964,21 @@ const CreateDeclarationComponent = () => {
                     value={boqSearch}
                     onChange={(e) => {
                       setBoqSearch(e.target.value);
-                      loadBoqList(selectedProjectCode, 1, e.target.value, boqCategoryFilter);
+                      loadBoqList(selectedProjectCode, 1, e.target.value, boqCategoryFilter, boqSubGroupFilter);
+                    }}
+                  />
+                  <Select
+                    allowClear
+                    showSearch
+                    optionFilterProp="label"
+                    loading={subGroupLoading}
+                    placeholder="Lọc theo Diễn giải"
+                    style={{ width: 220 }}
+                    value={boqSubGroupFilter}
+                    options={subGroupOptions}
+                    onChange={(value) => {
+                      setBoqSubGroupFilter(value);
+                      loadBoqList(selectedProjectCode, 1, boqSearch, boqCategoryFilter, value);
                     }}
                   />
                   <Select
@@ -1921,7 +1992,7 @@ const CreateDeclarationComponent = () => {
                     ]}
                     onChange={(value) => {
                       setBoqCategoryFilter(value);
-                      loadBoqList(selectedProjectCode, 1, boqSearch, value);
+                      loadBoqList(selectedProjectCode, 1, boqSearch, value, boqSubGroupFilter);
                     }}
                   />
                   <Button
@@ -1953,7 +2024,7 @@ const CreateDeclarationComponent = () => {
                   pageSize: PAGE_SIZE_BOQ,
                   total: boqTotal,
                   showTotal: (total) => `Tổng cộng: ${total} hạng mục`,
-                  onChange: (page) => loadBoqList(selectedProjectCode, page, boqSearch, boqCategoryFilter),
+                  onChange: (page) => loadBoqList(selectedProjectCode, page, boqSearch, boqCategoryFilter, boqSubGroupFilter),
                 }}
                 locale={{
                   emptyText: (

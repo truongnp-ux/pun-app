@@ -220,7 +220,6 @@ const App = () => {
     const punFilter = { declarationDate: dateFilter };
     const tpFilter = {
       declarationDate: dateFilter,
-      // declarationItemId: { $notEmpty: true },
     };
     if (mainProjectId != null) {
       punFilter['masterDataApp.idProject'] = { $eq: Number(mainProjectId) };
@@ -452,7 +451,7 @@ const App = () => {
     },
     {
       title: 'Nguồn', dataIndex: 'source', width: 80, align: 'center',
-      render: (value, row) => row.rowType === 'declaration' ? <Tag color={value === 'PUN' ? 'green' : 'orange'}>{value}</Tag> : '–',
+      render: (value, row) => row.rowType === 'declaration' ? <Tag color={value === 'PUN' ? 'blue' : 'orange'}>{value}</Tag> : '–',
     },
     {
       title: 'Công đoạn sản xuất', dataIndex: 'process', width: 170, align: 'center',
@@ -467,8 +466,8 @@ const App = () => {
       render: (_, row) => row.rowType === 'declaration' ? `${quantity(row.quantity)} ${row.unit || ''}`.trim() : row.rowType === 'area' ? <Typography.Text type="secondary">{row.children.length} bản ghi</Typography.Text> : '–',
     },
     {
-      title: 'Trị giá BOQ hoàn thành (VNĐ)', dataIndex: 'amount', width: 220, align: 'right', fixed: 'right',
-      render: (value, row) => <Typography.Text strong style={{ color: row.rowType === 'declaration' && row.source === 'PUN' ? '#389e0d' : PUN_COLOR }}>{money(value)}</Typography.Text>,
+      title: 'Trị giá BOQ hoàn thành', dataIndex: 'amount', width: 200, align: 'right', fixed: 'right',
+      render: (value, row) => <Typography.Text strong style={{ color: row.rowType === 'declaration' && row.source === 'PUN' ? PUN_COLOR : TP_COLOR }}>{money(value)}</Typography.Text>,
     },
     {
       title: '', key: 'actions', width: 50, align: 'center', fixed: 'right',
@@ -570,8 +569,8 @@ const App = () => {
 
       <Row gutter={[12, 12]} style={{ marginLeft: 0, marginRight: 0 }}>
         <Col xs={24} lg={8}><SummaryCard title="Tổng trị giá BOQ đã hoàn thành" value={money(summary.total)} icon={DollarOutlined} color={PUN_COLOR} loading={loading} breakdown={{ pun: summary.punValue, subcontractor: summary.tpValue }} /></Col>
-        <Col xs={24} lg={8}><SummaryCard title="Tổng số hạng mục đã được khai báo" value={summary.itemCount.toLocaleString('vi-VN')} icon={AppstoreOutlined} description="Số lượng BOQ phát sinh lắp đặt" color="#722ed1" loading={loading} /></Col>
-        <Col xs={24} lg={8}><SummaryCard title="Tổng dự án được khai báo" value={summary.projectCount.toLocaleString('vi-VN')} icon={ProjectOutlined} description="Các dự án có phát sinh lắp đặt" color="#13c2c2" loading={loading} /></Col>
+        <Col xs={24} lg={8}><SummaryCard title="Tổng số hạng mục đã được khai báo" value={`${summary.itemCount.toLocaleString('vi-VN')}  hạng mục`} icon={AppstoreOutlined} description="Số lượng BOQ phát sinh lắp đặt" color="#722ed1" loading={loading} /></Col>
+        <Col xs={24} lg={8}><SummaryCard title="Tổng dự án được khai báo" value={`${summary.projectCount.toLocaleString('vi-VN')} dự án`} icon={ProjectOutlined} description="Các dự án có phát sinh lắp đặt" color="#13c2c2" loading={loading} /></Col>
       </Row>
 
       <Row gutter={[12, 12]} style={{ marginLeft: 0, marginRight: 0 }}>
@@ -587,7 +586,7 @@ const App = () => {
           expandable={{ expandedRowKeys: expandedKeys, onExpandedRowsChange: setExpandedKeys, childrenColumnName: 'children', rowExpandable: (row) => row.rowType !== 'declaration' && Boolean(row.children?.length) }}
           pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['10', '20', '50', '100'], showTotal: (total) => `Tổng ${total} dự án` }}
           scroll={{ x: 1560, y: 620 }}
-          summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={7} align="right"><Typography.Text strong>TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ:</Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={7} colSpan={2} fixed="right" align="right"><Typography.Text strong style={{ color: '#cf1322' }}>{money(summary.total)}</Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
+          summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={6} align="right" /><Table.Summary.Cell index={6} colSpan={2} fixed="right" align="right"><Typography.Text strong style={{ color: '#12b100ff' }}>TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ: {money(summary.total)}</Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có dữ liệu trong khoảng lọc" /> }}
         />
       </Card>
