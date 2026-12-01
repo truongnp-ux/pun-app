@@ -318,6 +318,10 @@ const App = () => {
       const vendorKey = idKey(record.vendorId ?? record.vendor?.id) || vendorCode || vendorName;
       const po = String(record.po ?? '-').trim() || '-';
       const poLine = String(record.poLine ?? '-').trim() || '-';
+      const itemName = String(
+        boq.serviceDescription || record?.declarationItem?.serviceDescription || '',
+      ).trim();
+      const itemCode = String(boq.serviceNumber || '').trim();
       const groupKey = JSON.stringify([
         String(vendorKey).trim().toLocaleLowerCase(),
         po.toLocaleLowerCase(),
@@ -359,6 +363,7 @@ const App = () => {
           amount: 0,
           quantity: 0,
           unit: record.orderUnit || boq.baseUnitOfMeasure || '',
+          constructionItems: new Map(),
           declarations: [],
         });
       }
@@ -375,12 +380,18 @@ const App = () => {
         poLine,
         orderQuantity: Number(record.orderQuantity || 0),
         quantity,
+        itemName,
+        itemCode,
         unit: record.orderUnit || boq.baseUnitOfMeasure || '',
         amount,
         note: record.note || '',
       };
       groupRow.amount += amount;
       groupRow.quantity += quantity;
+      if (itemName || itemCode) {
+        const itemKey = `${itemCode}\u0000${itemName}`;
+        groupRow.constructionItems.set(itemKey, { itemName, itemCode });
+      }
       groupRow.declarations.push(detail);
       if (!groupRow.firstDeclarationDate || (record.declarationDate && dayjs(record.declarationDate).isBefore(dayjs(groupRow.firstDeclarationDate)))) {
         groupRow.firstDeclarationDate = record.declarationDate || groupRow.firstDeclarationDate;
@@ -395,6 +406,7 @@ const App = () => {
       const areaRows = [...projectRow.areaGroups.values()].map((areaRow) => {
         const groupRows = [...areaRow.groupRows.values()].map((groupRow) => ({
           ...groupRow,
+          constructionItems: [...groupRow.constructionItems.values()],
           declarationCount: groupRow.declarations.length,
           declarations: groupRow.declarations.sort((a, b) => String(a.declarationDate).localeCompare(String(b.declarationDate))),
         })).sort((a, b) => {
@@ -454,6 +466,23 @@ const App = () => {
       render: (value, row) => row.type === 'group' && value ? dayjs(value).format('DD/MM/YYYY') : '—',
     },
     {
+      title: 'Hạng mục thi công',
+      width: 260,
+      render: (_, row) => {
+        if (row.type !== 'group') return '—';
+        const items = row.constructionItems || [];
+        if (!items.length) return '-';
+        return <Flex vertical gap={2}>{items.map((item, index) => (
+          <Flex vertical gap={2}>
+            <Typography.Text key={`${item.itemCode}-${item.itemName}-${index}`}>
+              {item.itemName || '-'}
+            </Typography.Text>
+            {item.itemCode ? <Typography.Text type="secondary">Mã BOQ: {item.itemCode}</Typography.Text> : null}
+          </Flex>
+        ))}</Flex>;
+      },
+    },
+    {
       title: 'Khu vực / PO - Line PO',
       width: 220,
       render: (_, row) => {
@@ -484,6 +513,7 @@ const App = () => {
       key: 'actions',
       width: 50,
       align: 'center',
+      fixed: "right",
       render: (_, row) => {
         const title = row.type === 'project'
           ? `Chi tiết dự án: ${row.projectName}`
@@ -519,7 +549,7 @@ const App = () => {
       ];
       const headers = [
         'Cấp dữ liệu', 'Dự án', 'Mã dự án', 'Khu vực', 'Ngày khai báo',
-        'Nhà cung cấp', 'Mã nhà cung cấp', 'PO', 'Line PO', 'Số khai báo',
+        'Hạng mục thi công', 'Mã BOQ', 'Nhà cung cấp', 'Mã nhà cung cấp', 'PO', 'Line PO', 'Số khai báo',
         'Số lượng lắp đặt', 'Đơn vị', 'Trị giá BOQ hoàn thành (VNĐ)',
       ];
       const excelRows = [
@@ -530,17 +560,19 @@ const App = () => {
       ];
       const appendRows = (projectsRows) => projectsRows.forEach((project) => {
         excelRows.push([
-          'Dự án', project.projectName, project.projectCode, '', '', '', '', '', '',
+          'Dự án', project.projectName, project.projectCode, '', '', '', '', '', '', '', '',
           project.declarationCount, '', '', project.amount,
         ]);
         (project.children || []).forEach((area) => {
           excelRows.push([
-            'Khu vực', project.projectName, project.projectCode, area.areaName, '', '', '', '', '',
+            'Khu vực', project.projectName, project.projectCode, area.areaName, '', '', '', '', '', '', '',
             area.declarationCount, '', '', area.amount,
           ]);
           (area.children || []).forEach((group) => excelRows.push([
             'Nhà cung cấp / PO', project.projectName, project.projectCode, area.areaName,
             group.firstDeclarationDate ? dayjs(group.firstDeclarationDate).format('DD/MM/YYYY') : '',
+            (group.constructionItems || []).map((item) => item.itemName).filter(Boolean).join('; '),
+            (group.constructionItems || []).map((item) => item.itemCode).filter(Boolean).join('; '),
             group.vendorName, group.vendorCode, group.po, group.poLine, group.declarationCount,
             group.quantity, group.unit, group.amount,
           ]));
@@ -551,8 +583,8 @@ const App = () => {
       const worksheet = XLSX.utils.aoa_to_sheet(excelRows);
       worksheet['!cols'] = [
         { wch: 22 }, { wch: 34 }, { wch: 20 }, { wch: 34 }, { wch: 16 },
-        { wch: 34 }, { wch: 20 }, { wch: 20 }, { wch: 14 }, { wch: 16 },
-        { wch: 20 }, { wch: 14 }, { wch: 28 },
+        { wch: 40 }, { wch: 18 }, { wch: 34 }, { wch: 20 }, { wch: 20 },
+        { wch: 14 }, { wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 28 },
       ];
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Ma tran san luong');
@@ -578,6 +610,15 @@ const App = () => {
       dataIndex: 'vendorName',
       width: 220,
       render: (value, row) => <Flex vertical gap={2}><Typography.Text strong>{value || '-'}</Typography.Text><Typography.Text type="secondary" style={{ fontSize: 11 }}>Mã NCC: {row.vendorCode || '-'}</Typography.Text></Flex>,
+    },
+    {
+      title: 'Hạng mục thi công',
+      dataIndex: 'itemName',
+      width: 260,
+      render: (value, row) => <Flex vertical gap={2}>
+        <Typography.Text>{value || '-'}</Typography.Text>
+        {row.itemCode ? <Typography.Text type="secondary" style={{ fontSize: 11 }}>Mã BOQ: {row.itemCode}</Typography.Text> : null}
+      </Flex>,
     },
     {
       title: 'Khu vực',
@@ -733,8 +774,8 @@ const App = () => {
         </Spin>
       </Card>
 
-      <Row gutter={12}>
-        <Col lg={16}>
+      <Row>
+        <Col lg={16} style={{ paddingRight: 6 }}>
           <Card
             bordered
             style={{ minWidth: 0, borderRadius: 8, height: '100%' }}
@@ -757,7 +798,7 @@ const App = () => {
             <Spin spinning={dataLoading}><DailyAmountChart rows={chartRows} /></Spin>
           </Card>
         </Col>
-        <Col lg={8}>
+        <Col lg={8} style={{ paddingLeft: 6 }}>
           <Card
             bordered
             style={{ minWidth: 0, borderRadius: 8, height: '100%' }}
@@ -780,7 +821,7 @@ const App = () => {
                 <Typography.Title level={5} style={{ marginBottom: 0 }}>
                   Các Nhà Cung Cấp Có Sản Lượng Cao Nhất
                 </Typography.Title>
-                <Typography.Text type="secondary">Xếp hạng theo trị giá VNĐ</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontWeight: 400 }}>Xếp hạng theo trị giá hoàn thanh</Typography.Text>
               </Flex>
             </Flex>}
           >
@@ -808,7 +849,8 @@ const App = () => {
                 </Flex>
               )}
             </Spin>
-          </Card></Col>
+          </Card>
+        </Col>
       </Row>
 
       <Card
@@ -860,7 +902,6 @@ const App = () => {
         <Spin spinning={dataLoading}>
           <Table
             className="subcontract-main-table"
-            bordered
             rowKey="key"
             columns={matrixColumns}
             dataSource={matrixRows}
@@ -872,13 +913,14 @@ const App = () => {
             summary={() => (
               <Table.Summary fixed="bottom">
                 <Table.Summary.Row>
-                  <Table.Summary.Cell index={1} colSpan={6} fixed="right" align="right">
+                  <Table.Summary.Cell index={0} colSpan={4} />
+                  <Table.Summary.Cell index={4} colSpan={2} fixed="right" align="right">
                     <Typography.Text strong>TỔNG TRỊ GIÁ BOQ HOÀN THÀNH: <Typography.Text strong style={{ color: '#cf1322' }}>{formatCurrency(summary.totalAmount)}</Typography.Text></Typography.Text>
                   </Table.Summary.Cell>
                 </Table.Summary.Row>
               </Table.Summary>
             )}
-            scroll={{ x: 1150, y: 700 }}
+            scroll={{ x: 900, y: 700 }}
             expandedRowKeys={expandedRowKeys}
             onExpandedRowsChange={(keys) => setExpandedRowKeys(keys)}
             expandable={{
