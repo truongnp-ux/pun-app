@@ -94,14 +94,25 @@ if (typeof window !== 'undefined') {
 // CONSTANTS & CONFIGURATION
 // =========================================================
 const MAIN_COLLECTION = 'PUN_TP_Declaration_Items';
+const SM_PROJECT_COLLECTION = 'PUN_SM_MDProjects';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_TP_Construction_Declaration';
 const SUB_RELATION = 'constructionDeclarations';
-const RELATED_COLLECTIONS = ['reportBoq', 'constructionDeclarations.declarationItem.reportBoq', 'constructionDeclarations.declarationItem.constructionDeclarations', 'constructionDeclarations.attachments', 'constructionDeclarations.createdBy', 'constructionDeclarations.vendor', 'constructionDeclarations.area'];
+const RELATED_COLLECTIONS = ['createdBy', 'reportBoq', 'constructionDeclarations.declarationItem.reportBoq', 'constructionDeclarations.declarationItem.constructionDeclarations', 'constructionDeclarations.attachments', 'constructionDeclarations.createdBy', 'constructionDeclarations.vendor', 'constructionDeclarations.area'];
 const SUB_COLLECTION_PATH = `${MAIN_COLLECTION}.${SUB_RELATION}`;
 
 const PRIMARY_KEY = ctx.collection?.primaryKey || 'id';
 const DEFAULT_PAGE_SIZE = 10;
 const PAGE_SIZE_OPTIONS = ['10', '20', '50', '100'];
+
+// Dùng chung để đọc và kiểm tra role ở các chức năng trong block.
+const getCurrentUser = () => ctx.auth?.user || {};
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar('ctx.user.roles.name');
+  return (Array.isArray(value) ? value : [value])?.filter(r => r.startsWith("pun"))
+    .map((role) => (typeof role === 'string' ? role : role?.name))
+    .filter(Boolean);
+};
+const hasCurrentUserRole = (roles, roleName) => roles.includes(roleName);
 
 // =========================================================
 // HELPER FUNCTIONS (FORMATTERS & SAFE UTILITIES)
@@ -481,6 +492,11 @@ function AttachmentPreview({ attachments = [] }) {
 // MAIN COMPONENT
 // =========================================================
 const Component = () => {
+  const currentUserId = getCurrentUser()?.id;
+  const isCurrentUserCreator = useCallback((record) => {
+    const creatorId = record?.createdById ?? record?.createdBy?.id;
+    return currentUserId != null && creatorId != null && String(creatorId) === String(currentUserId);
+  }, [currentUserId]);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -503,6 +519,7 @@ const Component = () => {
   const pageSizeRef = useRef(DEFAULT_PAGE_SIZE);
   const currentPageRef = useRef(1);
   const lastProcessedVersionRef = useRef(null);
+  const smProjectCodesRef = useRef(null);
 
   // =========================================================
   // DATA FETCHING (API / RESOURCE LAYER)
@@ -515,6 +532,9 @@ const Component = () => {
   ) => {
     setLoading(true);
     try {
+      const roles = await getCurrentUserRoles();
+      const isPunSM = hasCurrentUserRole(roles, 'punSM');
+      const currentUser = getCurrentUser();
       let rows = [];
       let totalCount = 0;
 
@@ -525,8 +545,64 @@ const Component = () => {
         appends: [SUB_RELATION, ...RELATED_COLLECTIONS],
       };
 
+      // Vai trò punSM chỉ xem hạng mục BOQ thuộc các dự án được gán trong
+      // PUN_SM_MDProjects (cùng nguồn dữ liệu với bộ lọc dự án ở create.jsx).
+      if (isPunSM) {
+        if (!currentUser?.phone) {
+          setData([]);
+          setTotal(0);
+          setCurrentPage(page);
+          setPageSize(size);
+          currentPageRef.current = page;
+          pageSizeRef.current = size;
+          return;
+        }
+        if (!smProjectCodesRef.current) {
+          smProjectCodesRef.current = (async () => {
+            const codes = new Set();
+            for (let projectPage = 1; ; projectPage += 1) {
+              const response = await ctx.request({
+                url: `${SM_PROJECT_COLLECTION}:list`,
+                method: 'get',
+                params: {
+                  page: projectPage,
+                  pageSize: 200,
+                  sort: ['-id'],
+                  fields: ['id'],
+                  appends: ['project', 'employee'],
+                  filter: JSON.stringify({ 'employee.phoneNumber': { $eq: currentUser.phone } }),
+                },
+              });
+              const projects = response?.data?.data || [];
+              projects.forEach((row) => {
+                const code = row?.project?.Project_definition;
+                if (code != null && String(code).trim()) codes.add(String(code));
+              });
+              const meta = response?.data?.meta || {};
+              const total = Number(meta.count ?? meta.total);
+              if (projects.length < 200 || (Number.isFinite(total) && projectPage * 200 >= total)) break;
+            }
+            return [...codes];
+          })();
+        }
+        const projectCodes = await smProjectCodesRef.current;
+        if (!projectCodes.length) {
+          setData([]);
+          setTotal(0);
+          setCurrentPage(page);
+          setPageSize(size);
+          currentPageRef.current = page;
+          pageSizeRef.current = size;
+          return;
+        }
+        const projectCondition = { 'reportBoq.ID_Project_Definition': { $in: projectCodes } };
+        params.filter = JSON.stringify(filterPayload && Object.keys(filterPayload).length
+          ? { $and: [filterPayload, projectCondition] }
+          : projectCondition);
+      }
+
       // Đính kèm filter từ bus nếu có
-      if (filterPayload && Object.keys(filterPayload).length > 0) {
+      if (!isPunSM && filterPayload && Object.keys(filterPayload).length > 0) {
         params.filter = JSON.stringify(filterPayload);
       }
 
@@ -685,6 +761,10 @@ const Component = () => {
   };
 
   const handleDelete = async (record) => {
+    if (!isCurrentUserCreator(record)) {
+      message.warning('Bạn chỉ có thể xóa bản ghi do mình tạo.');
+      return;
+    }
     const recordId = record?.[PRIMARY_KEY] ?? record?.id;
     if (!recordId) {
       message.warning('Không tìm thấy định danh bản ghi cần xóa.');
@@ -707,6 +787,10 @@ const Component = () => {
 
   // 3. Chỉnh sửa
   const handleSubEdit = async (record) => {
+    if (!isCurrentUserCreator(record)) {
+      message.warning('Bạn chỉ có thể chỉnh sửa bản ghi do mình tạo.');
+      return;
+    }
     try {
       if (typeof ctx.openView !== 'function') return;
 
@@ -735,6 +819,10 @@ const Component = () => {
 
   // 4. Xóa dòng khai báo (Sub-row)
   const handleDeleteSubRow = async (record) => {
+    if (!isCurrentUserCreator(record)) {
+      message.warning('Bạn chỉ có thể xóa bản ghi do mình tạo.');
+      return;
+    }
     const recordId = record?.[PRIMARY_KEY] ?? record?.id;
     if (!recordId) {
       message.warning('Không tìm thấy định danh bản ghi cần xóa.');
@@ -921,31 +1009,33 @@ const Component = () => {
               style={{ color: '#1677ff' }}
             />
           </Tooltip>
-          <Tooltip title="Chỉnh sửa">
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => handleSubEdit(record)}
-              style={{ color: '#1677ff' }}
-            />
-          </Tooltip>
-          <Tooltip title="Xóa">
-            <Popconfirm
-              title="Xóa khai báo này?"
-              description="Hành động này không thể hoàn tác."
-              onConfirm={() => handleDeleteSubRow(record)}
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-            >
-              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          </Tooltip>
+          {isCurrentUserCreator(record) ? <>
+            <Tooltip title="Chỉnh sửa">
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => handleSubEdit(record)}
+                style={{ color: '#1677ff' }}
+              />
+            </Tooltip>
+            <Tooltip title="Xóa">
+              <Popconfirm
+                title="Xóa khai báo này?"
+                description="Hành động này không thể hoàn tác."
+                onConfirm={() => handleDeleteSubRow(record)}
+                okText="Xóa"
+                cancelText="Hủy"
+                okButtonProps={{ danger: true }}
+              >
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </Tooltip>
+          </> : null}
         </Flex>
       ),
     },
-  ], [handleSubView, handleSubEdit, handleDeleteSubRow]);
+  ], [handleSubView, handleSubEdit, handleDeleteSubRow, isCurrentUserCreator]);
 
   // Helper: Lọc và sắp xếp sub-rows theo subFilter giống hệt UI
   const getFilteredSubRows = useCallback((mainRow) => {
@@ -1277,6 +1367,22 @@ const Component = () => {
       },
     },
     {
+      title: 'Người tạo',
+      dataIndex: 'createdBy',
+      key: 'createdBy',
+      width: 160,
+      render: (creator) => {
+        const name = creator?.nickname || creator?.username;
+        if (!name) return <Typography.Text type="secondary">-</Typography.Text>;
+        return (
+          <Flex gap={6} align="center">
+            <Avatar size="small" style={{ backgroundColor: getColorByString(name) }}><UserOutlined /></Avatar>
+            <Typography.Text>{name}</Typography.Text>
+          </Flex>
+        );
+      },
+    },
+    {
       title: 'Thao tác',
       key: 'actions',
       fixed: 'right',
@@ -1293,23 +1399,25 @@ const Component = () => {
               style={{ color: '#1677ff' }}
             />
           </Tooltip>
-          <Tooltip title="Xóa">
-            <Popconfirm
-              title="Xóa khai báo này?"
-              description="Hành động này không thể hoàn tác."
-              onConfirm={() => handleDelete(record)}
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-            >
-              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          </Tooltip>
+          {isCurrentUserCreator(record) ? (
+            <Tooltip title="Xóa">
+              <Popconfirm
+                title="Xóa khai báo này?"
+                description="Hành động này không thể hoàn tác."
+                onConfirm={() => handleDelete(record)}
+                okText="Xóa"
+                cancelText="Hủy"
+                okButtonProps={{ danger: true }}
+              >
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </Tooltip>
+          ) : null}
         </Flex>
 
       ),
     },
-  ], [handleView]);
+  ], [handleView, handleDelete, isCurrentUserCreator]);
 
   // Đảm bảo dataSource của main table luôn là Array
   const safeDataSource = useMemo(() => {

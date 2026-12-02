@@ -20,11 +20,27 @@ const { useState, useEffect, useRef } = React;
 
 const HANDOVER_COLLECTION = "PUN_Area_Handover_Confirmation";
 const INCOMPLETE_COLLECTION = "PUN_Area_Allocated_Not_Construction_Declaration";
+const SM_PROJECT_COLLECTION = "PUN_SM_MDProjects";
+const SM_HANDOVER_VIEW = "PUN_Allocated_Areas_With_Project";
+const NON_SM_HANDOVER_VIEW = "PUN_Allocated_Areas_With_Project_Not_SM";
 const PAGE_SIZE = 20;
 const STATUS_OPTIONS = [
   { value: "PENDING", label: "Chưa bàn giao" },
   { value: "HANDED_OVER", label: "Đã bàn giao" },
 ];
+
+const getCurrentUser = () => ctx.auth?.user || {};
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar("ctx.user.roles.name");
+  return (Array.isArray(value) ? value : [value])
+    .filter((role) => {
+      const name = typeof role === "string" ? role : role?.name;
+      return typeof name === "string" && name.startsWith("pun");
+    })
+    .map((role) => (typeof role === "string" ? role : role?.name))
+    .filter(Boolean);
+};
+const hasCurrentUserRole = (roles, roleName) => roles.includes(roleName);
 
 const toNumber = (value) => {
   if (value === null || value === undefined || value === "") {
@@ -100,11 +116,11 @@ const App = () => {
     return () => observer.disconnect();
   }, []);
 
-  const currentRoleName = ctx.auth.roleName;
-  const collection =
-    currentRoleName === "punSM"
-      ? "PUN_Allocated_Areas_With_Project"
-      : "PUN_Allocated_Areas_With_Project_Not_SM";
+  const currentUser = getCurrentUser();
+  const [isPunSM, setIsPunSM] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
+  const [projectCodes, setProjectCodes] = useState([]);
+  const [projectCodesLoaded, setProjectCodesLoaded] = useState(false);
   const [form] = Form.useForm();
   const [confirmModal, setConfirmModal] = useState(null);
   const [decisionModal, setDecisionModal] = useState(null);
@@ -126,11 +142,85 @@ const App = () => {
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadRoleAndProjects = async () => {
+      let punSM = false;
+      try {
+        const roles = await getCurrentUserRoles();
+        punSM = hasCurrentUserRole(roles, "punSM");
+        if (cancelled) return;
+        setIsPunSM(punSM);
+        if (!punSM) {
+          setRolesLoaded(true);
+          setProjectCodesLoaded(true);
+          return;
+        }
+        if (!currentUser.phone) {
+          setProjectCodes([]);
+          setRolesLoaded(true);
+          setProjectCodesLoaded(true);
+          return;
+        }
+
+        const codes = new Set();
+        for (let page = 1; !cancelled; page += 1) {
+          const response = await ctx.request({
+            url: `${SM_PROJECT_COLLECTION}:list`,
+            method: "get",
+            params: {
+              page,
+              pageSize: 200,
+              sort: ["-id"],
+              fields: ["id"],
+              appends: ["project", "employee"],
+              filter: JSON.stringify({ "employee.phoneNumber": { $eq: currentUser.phone } }),
+            },
+          });
+          const rows = response?.data?.data || [];
+          rows.forEach((row) => {
+            const code = row?.project?.Project_definition;
+            if (code != null && String(code).trim()) codes.add(String(code));
+          });
+          const totalCount = Number(response?.data?.meta?.count ?? response?.data?.meta?.total);
+          if (rows.length < 200 || (Number.isFinite(totalCount) && page * 200 >= totalCount)) break;
+        }
+        if (!cancelled) setProjectCodes([...codes]);
+      } catch (error) {
+        console.error("Không thể tải role hoặc dự án được phân công:", error);
+        if (punSM && !cancelled) setProjectCodes([]);
+      } finally {
+        if (!cancelled) {
+          setRolesLoaded(true);
+          setProjectCodesLoaded(true);
+        }
+      }
+    };
+    loadRoleAndProjects();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loadData = async (page = 1, filter = activeFilter) => {
     const requestId = ++requestRef.current;
+    if (!rolesLoaded || (isPunSM && !projectCodesLoaded)) return;
     setLoading(true);
     setSelectedRowKeys([]);
     try {
+      if (isPunSM && (!currentUser.phone || projectCodes.length === 0)) {
+        setRecords([]);
+        setTotal(0);
+        setCurrentPage(1);
+        return;
+      }
+      const projectFilter = isPunSM ? { projectCode: { $in: projectCodes } } : null;
+      const effectiveFilter = projectFilter
+        ? Object.keys(filter || {}).length
+          ? { $and: [filter, projectFilter] }
+          : projectFilter
+        : filter;
+      const collection = isPunSM ? SM_HANDOVER_VIEW : NON_SM_HANDOVER_VIEW;
       const response = await ctx.request({
         url: `${collection}:list`,
         method: "get",
@@ -138,7 +228,7 @@ const App = () => {
           page,
           pageSize: PAGE_SIZE,
           sort: ["projectName", "fullName", "primaryId"],
-          filter: JSON.stringify(filter),
+          filter: JSON.stringify(effectiveFilter),
         },
       });
       const data = response?.data?.data;
@@ -182,7 +272,7 @@ const App = () => {
       mountedRef.current = false;
       requestRef.current += 1;
     };
-  }, [currentRoleName]);
+  }, [rolesLoaded, isPunSM, projectCodesLoaded]);
 
   // Đọc lại trước khi ghi: ID của SQL collection là ID khu vực, không phải ID xác nhận.
   // createdAt / updatedAt / createdById do server quản lý.

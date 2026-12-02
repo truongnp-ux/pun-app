@@ -78,6 +78,13 @@ const DECLARATION_TYPE = "BOQ";
 
 const PAGE_SIZE = 2000;
 
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar("ctx.user.roles.name");
+  return (Array.isArray(value) ? value : [value])?.filter(r => r.startsWith("pun"))
+    .map((role) => (typeof role === "string" ? role : role?.name))
+    .filter(Boolean);
+};
+
 // =========================================================
 // SKILL LEVEL
 // =========================================================
@@ -209,9 +216,29 @@ const App = () => {
   const [projectIdsLoaded, setProjectIdsLoaded] = useState(false);
 
   const [projectIds, setProjectIds] = useState([]);
+  const [isOnlyPunDTDP, setIsOnlyPunDTDP] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
 
   const currentUser = ctx.auth.user;
-  const currentRoleName = ctx.auth.roleName;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadRoles = async () => {
+      try {
+        const roles = await getCurrentUserRoles();
+        if (!cancelled) setIsOnlyPunDTDP(roles.length === 1 && roles[0] === "pundtdp");
+      } catch (error) {
+        console.error("Không thể tải role hiện tại:", error);
+        if (!cancelled) setIsOnlyPunDTDP(false);
+      } finally {
+        if (!cancelled) setRolesLoaded(true);
+      }
+    };
+    loadRoles();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [loading, setLoading] = useState(false);
 
@@ -311,6 +338,7 @@ const App = () => {
   // =======================================================
 
   useEffect(() => {
+    if (!rolesLoaded) return;
     const loadProjectAllowed = async () => {
       try {
         const data = await fetchAllPages({
@@ -339,10 +367,12 @@ const App = () => {
         setProjectIdsLoaded(true);
       }
     };
-    if (currentRoleName === "pundtdp") {
+    if (isOnlyPunDTDP) {
       loadProjectAllowed();
+    } else {
+      setProjectIdsLoaded(true);
     }
-  }, [currentRoleName]);
+  }, [isOnlyPunDTDP, rolesLoaded]);
 
   // =======================================================
   // LOAD PROJECTS
@@ -350,9 +380,14 @@ const App = () => {
 
   const loadProjects = useCallback(
     async (keyword = "") => {
+      if (!rolesLoaded) {
+        setProjects([]);
+        setProjectLoading(false);
+        return;
+      }
       // Không có phân công thì không có options dự án, kể cả khi search.
       if (
-        currentRoleName === "pundtdp" &&
+        isOnlyPunDTDP &&
         (!projectIdsLoaded || !projectIds.length)
       ) {
         setProjects([]);
@@ -430,7 +465,7 @@ const App = () => {
         setProjectLoading(false);
       }
     },
-    [projectIds],
+    [projectIds, projectIdsLoaded, isOnlyPunDTDP, rolesLoaded],
   );
 
   // Ref lưu trữ timer của debounce dự án
@@ -571,30 +606,30 @@ const App = () => {
       setParentItems(
         Array.isArray(data)
           ? data.map((item) => {
-              return {
-                id: item.id,
-                idMasterDataApp:
-                  item.idMasterDataApp || item.masterDataApp?.id || "",
-                idArea: item.idArea || item.area?.id || "",
-                itemCode:
-                  item.masterDataApp?.itemCode ||
-                  item.masterDataApp?.code ||
-                  "-",
-                itemName:
-                  item.masterDataApp?.name ||
-                  item.masterDataApp?.itemName ||
-                  "-",
-                plantCode: item.masterDataApp?.plantCode || "-",
-                boqCode: item.masterDataApp?.boqCode || "-",
-                unit: item.masterDataApp?.unit || "-",
-                quantity: item.quantity || 0,
-                unitPrice: item.masterDataApp?.unitPrice || 0,
-                consumptionRatePerUnit:
-                  item.masterDataApp?.consumptionRatePerUnit || 0,
-                masterDataApp: item.masterDataApp,
-                area: item.area,
-              };
-            })
+            return {
+              id: item.id,
+              idMasterDataApp:
+                item.idMasterDataApp || item.masterDataApp?.id || "",
+              idArea: item.idArea || item.area?.id || "",
+              itemCode:
+                item.masterDataApp?.itemCode ||
+                item.masterDataApp?.code ||
+                "-",
+              itemName:
+                item.masterDataApp?.name ||
+                item.masterDataApp?.itemName ||
+                "-",
+              plantCode: item.masterDataApp?.plantCode || "-",
+              boqCode: item.masterDataApp?.boqCode || "-",
+              unit: item.masterDataApp?.unit || "-",
+              quantity: item.quantity || 0,
+              unitPrice: item.masterDataApp?.unitPrice || 0,
+              consumptionRatePerUnit:
+                item.masterDataApp?.consumptionRatePerUnit || 0,
+              masterDataApp: item.masterDataApp,
+              area: item.area,
+            };
+          })
           : [],
       );
 
@@ -1280,7 +1315,8 @@ const App = () => {
   // =======================================================
 
   useEffect(() => {
-    if (currentRoleName === "pundtdp") {
+    if (!rolesLoaded) return;
+    if (isOnlyPunDTDP) {
       if (!projectIdsLoaded) {
         return;
       }
@@ -1291,7 +1327,7 @@ const App = () => {
     }
 
     loadProjects();
-  }, [currentRoleName, projectIdsLoaded, loadProjects]);
+  }, [isOnlyPunDTDP, projectIdsLoaded, loadProjects, rolesLoaded]);
 
   // =======================================================
   // HANDLE PROJECT CHANGE
@@ -1834,7 +1870,7 @@ const App = () => {
 
           const declarationDate =
             values.declarationDate &&
-            typeof values.declarationDate.format === "function"
+              typeof values.declarationDate.format === "function"
               ? values.declarationDate.format("YYYY-MM-DD")
               : null;
 
@@ -1879,7 +1915,7 @@ const App = () => {
 
           const parentConsumptionRatePerUnit = toNumber(
             selectedParentRecord?.consumptionRatePerUnit ||
-              selectedParentRecord?.masterDataApp?.consumptionRatePerUnit,
+            selectedParentRecord?.masterDataApp?.consumptionRatePerUnit,
           );
 
           const parentActualConsumptionRate =
@@ -1887,7 +1923,7 @@ const App = () => {
 
           const parentUnitPrice = toNumber(
             selectedParentRecord?.unitPrice ||
-              selectedParentRecord?.masterDataApp?.unitPrice,
+            selectedParentRecord?.masterDataApp?.unitPrice,
           );
 
           const parentTotalAmount =
@@ -2094,11 +2130,10 @@ const App = () => {
                 actualTotalAmount = helperActualTotalAmount;
               } else {
                 throw new Error(
-                  `Nhân viên "${
-                    employee.name ||
-                    employee.fullName ||
-                    employee.code ||
-                    employeeId
+                  `Nhân viên "${employee.name ||
+                  employee.fullName ||
+                  employee.code ||
+                  employeeId
                   }" không có tay nghề hợp lệ.`,
                 );
               }

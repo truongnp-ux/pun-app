@@ -40,6 +40,13 @@ const EMPLOYEE_COLLECTION = "PUN_Employees";
 
 const PAGE_SIZE = 2000;
 
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar("ctx.user.roles.name");
+  return (Array.isArray(value) ? value : [value])?.filter(r => r.startsWith("pun"))
+    .map((role) => (typeof role === "string" ? role : role?.name))
+    .filter(Boolean);
+};
+
 const {
   SaveOutlined,
   UserOutlined,
@@ -181,11 +188,11 @@ const getEmployeeUnitPrice = (employee) => {
   if (typeof value === "object") {
     return toNumber(
       value.value ??
-        value.amount ??
-        value.price ??
-        value.unitPrice ??
-        value.id ??
-        0,
+      value.amount ??
+      value.price ??
+      value.unitPrice ??
+      value.id ??
+      0,
     );
   }
 
@@ -391,6 +398,8 @@ const App = () => {
 
   // Trong component App:
   const [projectIdsLoaded, setProjectIdsLoaded] = useState(false);
+  const [isOnlyPunDTDP, setIsOnlyPunDTDP] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
 
   // Ref cho Debounce và hủy request trùng lặp
   const projectSearchTimerRef = useRef(null);
@@ -426,7 +435,25 @@ const App = () => {
   ]);
 
   const currentUser = ctx.auth.user;
-  const currentRoleName = ctx.auth.roleName;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadRoles = async () => {
+      try {
+        const roles = await getCurrentUserRoles();
+        if (!cancelled) setIsOnlyPunDTDP(roles.length === 1 && roles[0] === "pundtdp");
+      } catch (error) {
+        console.error("Không thể tải role hiện tại:", error);
+        if (!cancelled) setIsOnlyPunDTDP(false);
+      } finally {
+        if (!cancelled) setRolesLoaded(true);
+      }
+    };
+    loadRoles();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // =======================================================
   // EMPLOYEE MODAL
@@ -449,6 +476,7 @@ const App = () => {
   const [creatingProcess, setCreatingProcess] = useState(false);
 
   useEffect(() => {
+    if (!rolesLoaded) return;
     const loadProjectAllowed = async () => {
       try {
         const data = await fetchAllPages({
@@ -478,12 +506,12 @@ const App = () => {
       }
     };
 
-    if (currentRoleName === "pundtdp") {
+    if (isOnlyPunDTDP) {
       loadProjectAllowed();
     } else {
       setProjectIdsLoaded(true);
     }
-  }, [currentRoleName, currentUser.phone]);
+  }, [isOnlyPunDTDP, rolesLoaded, currentUser.phone]);
 
   // =======================================================
   // LOAD CONSTRUCTION CODES
@@ -536,9 +564,14 @@ const App = () => {
   // Hàm loadProjects nâng cấp
   const loadProjects = useCallback(
     async (keyword = "") => {
+      if (!rolesLoaded) {
+        setProjects([]);
+        setProjectLoading(false);
+        return;
+      }
       // Không có phân công thì không có options dự án, kể cả khi search.
       if (
-        currentRoleName === "pundtdp" &&
+        isOnlyPunDTDP &&
         (!projectIdsLoaded || !projectIds.length)
       ) {
         setProjects([]);
@@ -616,7 +649,7 @@ const App = () => {
         setProjectLoading(false);
       }
     },
-    [projectIds],
+    [projectIds, projectIdsLoaded, isOnlyPunDTDP, rolesLoaded],
   );
 
   // Hàm Debounce khi gõ tìm kiếm
@@ -696,11 +729,11 @@ const App = () => {
           params: {
             filter: search
               ? JSON.stringify({
-                  $or: [
-                    { code: { $includes: search } },
-                    { name: { $includes: search } },
-                  ],
-                })
+                $or: [
+                  { code: { $includes: search } },
+                  { name: { $includes: search } },
+                ],
+              })
               : undefined,
             sort: ["id"],
 
@@ -1028,12 +1061,12 @@ const App = () => {
 
   // 1. Cập nhật useEffect khởi tạo
   useEffect(() => {
-    if (!projectIdsLoaded) return;
+    if (!rolesLoaded || !projectIdsLoaded) return;
 
     loadProjects();
     loadProcessTypes();
     loadConstructionCodes();
-  }, [projectIdsLoaded, loadProjects]);
+  }, [rolesLoaded, projectIdsLoaded, loadProjects]);
 
   // =======================================================
   // HANDLE PROJECT CHANGE
@@ -1524,7 +1557,7 @@ const App = () => {
 
           const declarationDate =
             values.declarationDate &&
-            typeof values.declarationDate.format === "function"
+              typeof values.declarationDate.format === "function"
               ? values.declarationDate.format("YYYY-MM-DD")
               : null;
 
@@ -2297,25 +2330,6 @@ const App = () => {
       },
     },
 
-    {
-      title: "Ghi chú",
-
-      key: "note",
-
-      width: 150,
-
-      render: (_, record) => (
-        <Input
-          placeholder="Nhập ghi chú"
-          allowClear
-          value={record.note || undefined}
-          onChange={(event) =>
-            updateProcessRow(record.key, "note", event.target.value)
-          }
-        />
-      ),
-    },
-
     // ===================================================
     // NHÂN VIÊN
     // ===================================================
@@ -2325,7 +2339,7 @@ const App = () => {
 
       key: "employeeIds",
 
-      width: 200,
+      width: 500,
 
       render: (_, record) => {
         const selectedEmployees = (record.employeeIds || [])
@@ -2375,6 +2389,25 @@ const App = () => {
           </Flex>
         );
       },
+    },
+
+    {
+      title: "Ghi chú",
+
+      key: "note",
+
+      width: 150,
+
+      render: (_, record) => (
+        <Input
+          placeholder="Nhập ghi chú"
+          allowClear
+          value={record.note || undefined}
+          onChange={(event) =>
+            updateProcessRow(record.key, "note", event.target.value)
+          }
+        />
+      ),
     },
 
     // ===================================================
@@ -2770,7 +2803,7 @@ const App = () => {
             processTypeForm
               .validateFields()
               .then(handleCreateSubProcess)
-              .catch(() => {});
+              .catch(() => { });
           }}
         >
           <Form form={processTypeForm} layout="vertical">

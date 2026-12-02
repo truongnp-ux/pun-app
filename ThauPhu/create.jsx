@@ -70,6 +70,7 @@ const dayjs = ctxDayjs || window.dayjs;
 // COLLECTIONS & CONFIGURATION
 // =========================================================
 const PROJECT_COLLECTION = 'MD_Project';
+const SM_PROJECT_COLLECTION = 'PUN_SM_MDProjects';
 const REPORT_BOQ_COLLECTION = 'TD_ReportBOQ';
 const PUN_REPORT_BOQ_IMPORTED_COLLECTION = "PUN_Report_BOQ_Imported";
 const AREA_COLLECTION = 'PUN_Areas';
@@ -84,6 +85,14 @@ const PAGE_SIZE_BOQ = 10;
 const SOURCE_TYPE = 'REPORT_BOQ';
 const IMPORT_SHEET_NAME = 'Dữ liệu import';
 const AREA_SHEET_NAME = 'Danh sách khu vực';
+const getCurrentUser = () => ctx.auth?.user || {};
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar('ctx.user.roles.name');
+  return (Array.isArray(value) ? value : [value])?.filter(r => r.startsWith("pun"))
+    .map((role) => (typeof role === 'string' ? role : role?.name))
+    .filter(Boolean);
+};
+const hasCurrentUserRole = (roles, roleName) => roles.includes(roleName);
 const IMPORT_EXCEL_HEADERS = [
   'Mã BOQ',
   'Tên hạng mục',
@@ -234,19 +243,49 @@ const CreateDeclarationComponent = () => {
   // =======================================================
   const loadProjects = useCallback(async (page = 1, search = '', append = false) => {
     try {
+      const roles = await getCurrentUserRoles();
+      const isPunSM = hasCurrentUserRole(roles, 'punSM');
+      const currentUser = getCurrentUser();
       setProjectLoading(true);
+      if (isPunSM && !currentUser?.phone) {
+        setProjectOptions([]);
+        setProjectHasMore(false);
+        return;
+      }
       const filterConditions = [];
+      if (isPunSM) {
+        filterConditions.push({ 'employee.phoneNumber': { $eq: currentUser.phone } });
+      }
       if (search && search.trim()) {
         const kw = search.trim();
-        filterConditions.push({
-          $or: [
-            { Project_definition: { $includes: kw } },
-            { Name: { $includes: kw } },
-          ],
-        });
+
+        if (isPunSM) {
+          filterConditions.push({
+            $or: [
+              { 'project.Project_definition': { $includes: kw } },
+              { 'project.Name': { $includes: kw } },
+            ],
+          });
+        } else {
+          filterConditions.push({
+            $or: [
+              { Project_definition: { $includes: kw } },
+              { Name: { $includes: kw } },
+            ],
+          });
+        }
+
       }
 
-      const params = {
+
+
+      const params = isPunSM ? {
+        page,
+        pageSize: PAGE_SIZE_PROJECT,
+        sort: ['-id'],
+        fields: ['id', 'idEmployee'],
+        appends: ['project', 'employee']
+      } : {
         page,
         pageSize: PAGE_SIZE_PROJECT,
         sort: ['-id'],
@@ -257,8 +296,14 @@ const CreateDeclarationComponent = () => {
         params.filter = JSON.stringify({ $and: filterConditions });
       }
 
+
+      const collection =
+        isPunSM
+          ? SM_PROJECT_COLLECTION
+          : PROJECT_COLLECTION;
+
       const response = await ctx.request({
-        url: `${PROJECT_COLLECTION}:list`,
+        url: `${collection}:list`,
         method: 'get',
         params,
       });
@@ -267,13 +312,19 @@ const CreateDeclarationComponent = () => {
       const meta = response?.data?.meta || {};
       const totalCount = Number(meta.count ?? list.length);
 
-      const options = list
-        .filter((item) => item?.Project_definition)
+      const options = isPunSM ? list
+        .filter((item) => item?.project)
         .map((item) => ({
-          value: item.id,
-          projectCode: String(item.Project_definition),
-          label: `${item.Project_definition}${item.Name ? ` - ${item.Name}` : ''}`,
-        }));
+          value: item?.project.id,
+          projectCode: String(item?.project.Project_definition),
+          label: `${item?.project.Project_definition}${item?.project.Name ? ` - ${item?.project.Name}` : ''}`,
+        })) : list
+          .filter((item) => item?.Project_definition)
+          .map((item) => ({
+            value: item.id,
+            projectCode: String(item.Project_definition),
+            label: `${item.Project_definition}${item.Name ? ` - ${item.Name}` : ''}`,
+          }));
 
       setProjectOptions((prev) => (append ? [...prev, ...options] : options));
       setProjectPage(page);

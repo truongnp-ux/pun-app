@@ -44,6 +44,21 @@ const WORKFLOW_KEY = "qivek37anf6";
 const REJECT_WORKFLOW_KEY = "cq3qpx1ox9y";
 
 const PAGE_SIZE = 20;
+const SM_PROJECT_COLLECTION = "PUN_SM_MDProjects";
+const SM_CONFIRM_VIEW = "PUN_Construction_Declaration_Non_BOQ_Confirms";
+const NON_SM_CONFIRM_VIEW = "PUN_Construction_Declaration_Non_BOQ_Confirms_Not_SM";
+const getCurrentUser = () => ctx.auth?.user || {};
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar("ctx.user.roles.name");
+  return (Array.isArray(value) ? value : [value])
+    .filter((role) => {
+      const name = typeof role === "string" ? role : role?.name;
+      return typeof name === "string" && name.startsWith("pun");
+    })
+    .map((role) => (typeof role === "string" ? role : role?.name))
+    .filter(Boolean);
+};
+const hasCurrentUserRole = (roles, roleName) => roles.includes(roleName);
 
 // =========================================================
 // STATUS
@@ -203,11 +218,11 @@ const App = () => {
     return () => observer.disconnect();
   }, []);
 
-  const currentRoleName = ctx.auth.roleName;
-  const collection =
-    currentRoleName === "punSM"
-      ? "PUN_Construction_Declaration_Non_BOQ_Confirms"
-      : "PUN_Construction_Declaration_Non_BOQ_Confirms_Not_SM";
+  const currentUser = getCurrentUser();
+  const [isPunSM, setIsPunSM] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
+  const [projectCodes, setProjectCodes] = useState([]);
+  const [projectCodesLoaded, setProjectCodesLoaded] = useState(false);
 
   // =======================================================
   // FORM
@@ -594,9 +609,78 @@ const App = () => {
   // LOAD DATA
   // =======================================================
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadRoleAndProjects = async () => {
+      let punSM = false;
+      try {
+        const roles = await getCurrentUserRoles();
+        punSM = hasCurrentUserRole(roles, "punSM");
+        if (cancelled) return;
+        setIsPunSM(punSM);
+        if (!punSM) {
+          setRolesLoaded(true);
+          setProjectCodesLoaded(true);
+          return;
+        }
+        if (!currentUser.phone) {
+          setProjectCodes([]);
+          setRolesLoaded(true);
+          setProjectCodesLoaded(true);
+          return;
+        }
+
+        const codes = new Set();
+        for (let projectPage = 1; !cancelled; projectPage += 1) {
+          const response = await ctx.request({
+            url: `${SM_PROJECT_COLLECTION}:list`,
+            method: "get",
+            params: {
+              page: projectPage,
+              pageSize: 200,
+              sort: ["-id"],
+              fields: ["id"],
+              appends: ["project", "employee"],
+              filter: JSON.stringify({ "employee.phoneNumber": { $eq: currentUser.phone } }),
+            },
+          });
+          const projects = response?.data?.data || [];
+          projects.forEach((row) => {
+            const code = row?.project?.Project_definition;
+            if (code != null && String(code).trim()) codes.add(String(code));
+          });
+          const totalCount = Number(response?.data?.meta?.count ?? response?.data?.meta?.total);
+          if (projects.length < 200 || (Number.isFinite(totalCount) && projectPage * 200 >= totalCount)) break;
+        }
+        if (!cancelled) setProjectCodes([...codes]);
+      } catch (error) {
+        console.error("Không thể tải role hoặc dự án được phân công:", error);
+        if (punSM && !cancelled) setProjectCodes([]);
+      } finally {
+        if (!cancelled) {
+          setRolesLoaded(true);
+          setProjectCodesLoaded(true);
+        }
+      }
+    };
+    loadRoleAndProjects();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loadData = async (page = 1, filter = activeFilter) => {
+    if (!rolesLoaded || (isPunSM && !projectCodesLoaded)) return;
     try {
       setLoading(true);
+
+      if (isPunSM && (!currentUser.phone || projectCodes.length === 0)) {
+        setRecords([]);
+        setTotal(0);
+        setCurrentPage(1);
+        setDeclarationWorkers([]);
+        return;
+      }
 
       const params = {
         page,
@@ -610,8 +694,14 @@ const App = () => {
       // FILTER
       // -------------------------------------------------
 
-      if (filter && Object.keys(filter).length > 0) {
-        params.filter = JSON.stringify(filter);
+      const projectFilter = isPunSM ? { projectCode: { $in: projectCodes } } : null;
+      const effectiveFilter = projectFilter
+        ? Object.keys(filter || {}).length
+          ? { $and: [filter, projectFilter] }
+          : projectFilter
+        : filter;
+      if (effectiveFilter && Object.keys(effectiveFilter).length > 0) {
+        params.filter = JSON.stringify(effectiveFilter);
       }
 
       console.log("Non-BOQ Confirm Filter:", filter);
@@ -621,7 +711,7 @@ const App = () => {
       // -------------------------------------------------
 
       const response = await ctx.request({
-        url: `${collection}:list`,
+        url: `${isPunSM ? SM_CONFIRM_VIEW : NON_SM_CONFIRM_VIEW}:list`,
 
         method: "get",
 
@@ -668,9 +758,10 @@ const App = () => {
   // =======================================================
 
   useEffect(() => {
+    if (!rolesLoaded || (isPunSM && !projectCodesLoaded)) return;
     setSelectedRowKeys([]);
     loadData(1, activeFilter);
-  }, [currentRoleName]);
+  }, [rolesLoaded, isPunSM, projectCodesLoaded]);
 
   // =======================================================
   // SEARCH

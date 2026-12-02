@@ -84,6 +84,13 @@ const DECLARATION_STRUCTURE_COLLECTION = "PUN_Declaration_Structure";
 const PAGE_SIZE = 2000;
 const EMPLOYEE_COLLECTION = "PUN_Employees";
 
+const getCurrentUserRoles = async () => {
+  const value = await ctx.getVar("ctx.user.roles.name");
+  return (Array.isArray(value) ? value : [value])?.filter(r => r.startsWith("pun"))
+    .map((role) => (typeof role === "string" ? role : role?.name))
+    .filter(Boolean);
+};
+
 const WORKER_SKILL_LEVEL_ID = 1;
 
 const HELPER_SKILL_LEVEL_ID = 2;
@@ -363,9 +370,29 @@ const EditExecutionPlanComponent = () => {
 
   const [projectIdsLoaded, setProjectIdsLoaded] = useState(false);
   const [projectIds, setProjectIds] = useState([]);
+  const [isOnlyPunDTDP, setIsOnlyPunDTDP] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
 
   const currentUser = ctx.auth.user;
-  const currentRoleName = ctx.auth.roleName;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadRoles = async () => {
+      try {
+        const roles = await getCurrentUserRoles();
+        if (!cancelled) setIsOnlyPunDTDP(roles.length === 1 && roles[0] === "pundtdp");
+      } catch (error) {
+        console.error("Không thể tải role hiện tại:", error);
+        if (!cancelled) setIsOnlyPunDTDP(false);
+      } finally {
+        if (!cancelled) setRolesLoaded(true);
+      }
+    };
+    loadRoles();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // =======================================================
   // DATA
@@ -506,10 +533,7 @@ const EditExecutionPlanComponent = () => {
   const loadProjects = useCallback(
     async (keyword = "") => {
       // Không có phân công thì không có options dự án, kể cả khi search.
-      if (
-        currentRoleName === "pundtdp" &&
-        (!projectIdsLoaded || !projectIds.length)
-      ) {
+      if (isOnlyPunDTDP && (!projectIdsLoaded || !projectIds.length)) {
         setProjects([]);
         setProjectLoading(false);
         return;
@@ -560,7 +584,7 @@ const EditExecutionPlanComponent = () => {
         setProjectLoading(false);
       }
     },
-    [projectIds, projectIdsLoaded, currentRoleName],
+    [projectIds, projectIdsLoaded, isOnlyPunDTDP],
   );
 
   const projectSearchTimerRef = useRef(null);
@@ -579,10 +603,7 @@ const EditExecutionPlanComponent = () => {
   );
 
   const projectOptions = useMemo(() => {
-    if (
-      currentRoleName === "pundtdp" &&
-      (!projectIdsLoaded || !projectIds.length)
-    ) {
+    if (isOnlyPunDTDP && (!projectIdsLoaded || !projectIds.length)) {
       return [];
     }
     if (existingPlan?.project) {
@@ -601,7 +622,7 @@ const EditExecutionPlanComponent = () => {
       value: project.id,
       label: getProjectName(project),
     }));
-  }, [projects, existingPlan, currentRoleName, projectIdsLoaded, projectIds]);
+  }, [projects, existingPlan, isOnlyPunDTDP, projectIdsLoaded, projectIds]);
 
   // =======================================================
   // CURRENT PARENT MASTER DATA ID
@@ -758,24 +779,24 @@ const EditExecutionPlanComponent = () => {
 
       const mappedItems = Array.isArray(data)
         ? data.map((item) => ({
-            id: item.id,
-            idMasterDataApp:
-              item.idMasterDataApp || item.masterDataApp?.id || "",
-            idArea: item.idArea || item.area?.id || "",
-            itemCode:
-              item.masterDataApp?.itemCode || item.masterDataApp?.code || "-",
-            itemName:
-              item.masterDataApp?.name || item.masterDataApp?.itemName || "-",
-            plantCode: item.masterDataApp?.plantCode || "-",
-            boqCode: item.masterDataApp?.boqCode || "-",
-            unit: item.masterDataApp?.unit || "-",
-            quantity: item.quantity || 0,
-            unitPrice: item.masterDataApp?.unitPrice || 0,
-            consumptionRatePerUnit:
-              item.masterDataApp?.consumptionRatePerUnit || 0,
-            masterDataApp: item.masterDataApp,
-            area: item.area,
-          }))
+          id: item.id,
+          idMasterDataApp:
+            item.idMasterDataApp || item.masterDataApp?.id || "",
+          idArea: item.idArea || item.area?.id || "",
+          itemCode:
+            item.masterDataApp?.itemCode || item.masterDataApp?.code || "-",
+          itemName:
+            item.masterDataApp?.name || item.masterDataApp?.itemName || "-",
+          plantCode: item.masterDataApp?.plantCode || "-",
+          boqCode: item.masterDataApp?.boqCode || "-",
+          unit: item.masterDataApp?.unit || "-",
+          quantity: item.quantity || 0,
+          unitPrice: item.masterDataApp?.unitPrice || 0,
+          consumptionRatePerUnit:
+            item.masterDataApp?.consumptionRatePerUnit || 0,
+          masterDataApp: item.masterDataApp,
+          area: item.area,
+        }))
         : [];
 
       setParentItems(mappedItems);
@@ -878,7 +899,7 @@ const EditExecutionPlanComponent = () => {
       const employeesData = response;
       setProjectEmployees(employeesData);
 
-      if (currentRoleName === "pundtdp" && employeesData.length > 0) {
+      if (isOnlyPunDTDP && employeesData.length > 0) {
         const matchedLeader =
           employeesData.find(
             (item) =>
@@ -1162,6 +1183,7 @@ const EditExecutionPlanComponent = () => {
   // INITIAL LOAD FOR ROLE PUNDTDP
   // =======================================================
   useEffect(() => {
+    if (!rolesLoaded) return;
     const loadProjectAllowed = async () => {
       try {
         const response = await fetchAllPages({
@@ -1191,10 +1213,10 @@ const EditExecutionPlanComponent = () => {
       }
     };
 
-    if (currentRoleName === "pundtdp") {
+    if (isOnlyPunDTDP) {
       loadProjectAllowed();
     }
-  }, [currentRoleName]);
+  }, [isOnlyPunDTDP, rolesLoaded]);
 
   // =======================================================
   // INITIAL LOAD EDIT PLAN DATA
@@ -1442,7 +1464,7 @@ const EditExecutionPlanComponent = () => {
       }
     };
 
-    if (currentRoleName === "pundtdp" && !projectIdsLoaded) {
+    if (!rolesLoaded || (isOnlyPunDTDP && !projectIdsLoaded)) {
       return;
     }
 
@@ -1451,7 +1473,7 @@ const EditExecutionPlanComponent = () => {
     return () => {
       cancelled = true;
     };
-  }, [currentRoleName, projectIdsLoaded]);
+  }, [isOnlyPunDTDP, projectIdsLoaded, rolesLoaded]);
 
   // =======================================================
   // PROJECT CHANGE
@@ -2352,14 +2374,14 @@ const EditExecutionPlanComponent = () => {
       const areaQuantity = toNumber(selectedParentRecord?.quantity);
       const parentConsumptionRatePerUnit = toNumber(
         selectedParentRecord?.consumptionRatePerUnit ||
-          selectedParentRecord?.masterDataApp?.consumptionRatePerUnit,
+        selectedParentRecord?.masterDataApp?.consumptionRatePerUnit,
       );
 
       const parentActualConsumptionRate =
         areaQuantity * parentConsumptionRatePerUnit;
       const parentUnitPrice = toNumber(
         selectedParentRecord?.unitPrice ||
-          selectedParentRecord?.masterDataApp?.unitPrice,
+        selectedParentRecord?.masterDataApp?.unitPrice,
       );
 
       const parentTotalAmount = parentUnitPrice * parentActualConsumptionRate;
@@ -2760,15 +2782,15 @@ const EditExecutionPlanComponent = () => {
             >
               <Select
                 mode="multiple"
-                allowClear={currentRoleName !== "pundtdp"}
+                allowClear={!isOnlyPunDTDP}
                 showSearch
                 loading={employeeLoading}
-                disabled={!selectedProjectId || currentRoleName === "pundtdp"}
+                disabled={!selectedProjectId || isOnlyPunDTDP}
                 options={assigneeOptions}
                 optionFilterProp="label"
                 placeholder="Chọn đội trưởng"
                 onChange={(value) => {
-                  if (currentRoleName === "pundtdp") return;
+                  if (isOnlyPunDTDP) return;
                   setAssigneeIds(uniqueIds(value));
                 }}
               />
