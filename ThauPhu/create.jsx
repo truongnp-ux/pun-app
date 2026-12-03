@@ -14,7 +14,7 @@
  *   + Select Dự án (MD_Project, phân trang 20, search mã/tên, infinite scroll)
  *   + DatePicker Ngày khai báo (chỉ cho phép hôm nay và 2 ngày trước, không default)
  *   + Table 1: Danh sách hạng mục thi công (TD_ReportBOQ, TPFO/MNVT NZ, checkbox chọn)
- *   + Table 2: Khai báo theo PO Line & Nhà Cung Cấp (load qua ctx.sql.run theo PO & BOQ)
+ *   + Table 2: Khai báo theo PO Line & Nhà Cung Cấp (load qua workflow theo PO & BOQ)
  *   + Modal đính kèm biên bản/hình ảnh (chỉ lưu danh sách file tạm, chưa upload ngay)
  * ============================================================================
  */
@@ -78,6 +78,41 @@ const VENDOR_COLLECTION = 'MD_Vendor';
 const DECLARATION_ITEMS_COLLECTION = 'PUN_TP_Declaration_Items';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_TP_Construction_Declaration';
 const ATTACHMENT_COLLECTION = 'PUN_Attachments';
+// TODO: thay bằng key workflow thực tế. Workflow nhận actionType và tham số trong data.
+const THAU_PHU_QUERY_WORKFLOW_KEY = 'xuzoz37208z';
+const THAU_PHU_QUERY_WORKFLOW_TRIGGER = 'workflows';
+
+function logResponse(data) {
+  try {
+    data = typeof data === "string" ? JSON.parse(data) : data;
+  } catch { }
+  return [...(data.messages || [])
+    .flatMap((entry) => entry.message || [])]
+}
+
+const triggerThauPhuQueryWorkflow = async (data) => {
+  const response = await ctx.request({
+    url: `${THAU_PHU_QUERY_WORKFLOW_TRIGGER}:trigger?triggerWorkflows=${encodeURIComponent(THAU_PHU_QUERY_WORKFLOW_KEY)}`,
+    method: 'post',
+    data,
+    skipNotify: true,
+    transformResponse: [logResponse],
+  });
+
+  const result = response?.data ?? response;
+  if (Array.isArray(result)) return result;
+
+  const workflowMessages = result?.messages ?? response?.messages;
+  if (Array.isArray(workflowMessages)) {
+    return workflowMessages.flatMap((entry) => (
+      Array.isArray(entry?.message) ? entry.message : []
+    ));
+  }
+
+  if (Array.isArray(result?.rows)) return result.rows;
+  if (Array.isArray(result?.data)) return result.data;
+  return [];
+};
 
 const PAGE_SIZE_PROJECT = 20;
 const PAGE_SIZE_AREA = 20;
@@ -350,24 +385,12 @@ const CreateDeclarationComponent = () => {
     }
     setSubGroupLoading(true);
     try {
-      const sql = `
-        SELECT DISTINCT "subGroup" AS "subGroup"
-        FROM "TD_ReportBOQ"
-        WHERE "subGroup" IS NOT NULL
-          AND TRIM("subGroup"::TEXT) <> ''
-          AND "ID_Project_Definition"::TEXT = $projectCode
-          AND "lineType" LIKE '%NZ%'
-          AND "categorize" IN ('TPFO', 'MNVT')
-          AND ("deleted" IS NULL OR TRIM("deleted"::TEXT) = '')
-        ORDER BY "subGroup"
-      `;
-      const response = await ctx.sql.run(sql, { bind: { projectCode: String(projectCode) } });
+      const rows = await triggerThauPhuQueryWorkflow({
+        actionType: 'GET_SUB_GROUPS',
+        projectCode: String(projectCode),
+      });
       if (requestId !== subGroupRequestRef.current) return;
-      const rows = Array.isArray(response)
-        ? response
-        : (Array.isArray(response?.data) ? response.data : (Array.isArray(response?.rows) ? response.rows : []));
-      const uniqueValues = [...new Set(rows
-        .map((row) => String(row?.subGroup ?? '').trim())
+      const uniqueValues = [...new Set(rows?.map((row) => String(row?.subGroup ?? '').trim())
         .filter(Boolean))];
       setSubGroupOptions(uniqueValues.map((value) => ({ value, label: value })));
     } catch (error) {
@@ -774,55 +797,10 @@ const CreateDeclarationComponent = () => {
     let rawList = [];
 
     try {
-      if (categorize === 'TPFO') {
-        const sql = `SELECT * FROM "TD_ThauPhu" WHERE ("deleted" IS NULL OR TRIM("deleted"::TEXT) = '') AND "activityNumber" = $activityNumber`;
-        const res = await ctx.sql.run(sql, {
-          bind: { activityNumber: serviceNumber },
-        });
-        rawList = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.rows) ? res.rows : []));
-      } else if (categorize === 'MNVT') {
-        const sql = `SELECT 
-            PO."id", 
-            MAX(VT."serviceNumber") AS "serviceNumber",
-            MAX(PO."purchaseDocument") AS "purchaseDocument", 
-            MAX(PO."item") AS "item", 
-            MAX(PO."purchaseRequisition") AS "purchaseRequisition", 
-            MAX(PO."itemPR") AS "itemPR", 
-            MAX(PO."wbsDescription") AS "wbsDescription", 
-            MAX(PO."supplierName") AS "supplierName", 
-            MAX(PO."supplier") AS "supplier", 
-            MAX(PO."orderQuantity") AS "orderQuantity", 
-            MAX(PO."netOrdervalue") AS "netOrdervalue", 
-            MAX(PO."orderUnit") AS "orderUnit", 
-            MAX(VT."id") AS "vtFitoutId", 
-            MAX(R."id") AS "reportId"
-        FROM "MD_Purchase_Order" AS PO
-        INNER JOIN (
-            SELECT "id", "purchaseRequisition", "purchaseRequisitionItem", "serviceNumber"
-            FROM "TD_VatTuFitout"
-            WHERE ("deleted" IS NULL OR TRIM("deleted"::TEXT) = '')
-              AND "poQuantity" > 0
-        ) AS VT 
-            ON PO."purchaseRequisition"::TEXT = VT."purchaseRequisition"::TEXT 
-            AND PO."itemPR"::TEXT = VT."purchaseRequisitionItem"::TEXT
-        LEFT JOIN (
-            SELECT "id", "serviceNumber"
-            FROM "TD_ReportBOQ"
-            WHERE ("deleted" IS NULL OR TRIM("deleted"::TEXT) = '')
-              AND "categorize" = 'MNVT' 
-              AND "lineType" LIKE '%NZ%'
-        ) AS R 
-            ON R."serviceNumber"::TEXT = VT."serviceNumber"::TEXT
-        WHERE 
-            VT."serviceNumber" = $serviceNumber
-        GROUP BY 
-            PO."id"`;
-
-        const res = await ctx.sql.run(sql, {
-          bind: { serviceNumber: serviceNumber },
-        });
-        rawList = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.rows) ? res.rows : []));
-      }
+      rawList = await triggerThauPhuQueryWorkflow({
+        actionType: categorize,
+        serviceNumber,
+      });
 
       // -----------------------------------------------------------------
       // Tính tổng SL đã lắp đặt: query PUN_TP_Declaration_Items một lần
@@ -1904,17 +1882,6 @@ const CreateDeclarationComponent = () => {
         </Typography.Text>
       </Flex>
     }
-      extra={
-        <Button
-          type="primary"
-          icon={<SaveOutlined />}
-          loading={submitting}
-          onClick={handleSaveAllDeclarations}
-          style={{ minWidth: 120 }}
-        >
-          Lưu khai báo
-        </Button>
-      }
       actions={[
         <Flex justify="end" style={{ padding: '0 10px' }}>
           <Button
