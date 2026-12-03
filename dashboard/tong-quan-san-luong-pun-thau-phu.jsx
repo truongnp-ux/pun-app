@@ -11,10 +11,12 @@ const {
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
 const dayjs = ctxDayjs;
 
-const PROJECT_COLLECTION = 'PUN_Projects';
+const PROJECT_COLLECTION = 'PUN_TP_Project_Groups';
 const PUN_DECLARATION_COLLECTION = 'PUN_Construction_Declaration';
 const TP_DECLARATION_COLLECTION = 'PUN_TP_Construction_Declaration';
 const PAGE_SIZE = 200;
+const PAGE_SIZE_PROJECT = 20;
+const PROJECT_SEARCH_DEBOUNCE = 400;
 const PUN_COLOR = '#1677ff';
 const TP_COLOR = '#fa8c16';
 
@@ -26,11 +28,11 @@ const number = (value) => Number(value) || 0;
 const money = (value) => `${number(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} ₫`;
 const quantity = (value) => number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 const getRows = (response) => response?.data?.data || [];
-const getHasNext = (meta, page, rowCount) => {
+const getHasNext = (meta, page, rowCount, pageSize = PAGE_SIZE) => {
   if (typeof meta?.hasNext === 'boolean') return meta.hasNext;
   if (meta?.totalPage != null) return Number(meta.page ?? page) < Number(meta.totalPage);
   const total = Number(meta?.count ?? meta?.total);
-  return Number.isFinite(total) ? page * PAGE_SIZE < total : rowCount === PAGE_SIZE;
+  return Number.isFinite(total) ? page * pageSize < total : rowCount === pageSize;
 };
 
 async function loadAll(collection, params, isCurrent = () => true, sort = ['id']) {
@@ -195,6 +197,9 @@ function AreaTreemap({ rows, loading, hasSelectedProject }) {
 const App = () => {
   const [projects, setProjects] = useState([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectPage, setProjectPage] = useState(1);
+  const [projectHasMore, setProjectHasMore] = useState(true);
+  const [projectSearch, setProjectSearch] = useState('');
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [mainProjectId, setMainProjectId] = useState(undefined);
   const [tableAreaFilter, setTableAreaFilter] = useState(undefined);
@@ -204,18 +209,50 @@ const App = () => {
   const [exportLoading, setExportLoading] = useState(false);
   const [detailModal, setDetailModal] = useState({ open: false, title: '', rows: [] });
   const requestRef = useRef(0);
+  const projectRequestRef = useRef(0);
+  const projectSearchTimerRef = useRef(null);
+  const selectedProjectRef = useRef(mainProjectId);
+  selectedProjectRef.current = mainProjectId;
 
-  const loadProjects = useCallback(async () => {
+  const loadProjects = useCallback(async (page = 1, search = '', append = false) => {
+    const requestId = ++projectRequestRef.current;
     setProjectsLoading(true);
     try {
-      const rows = await loadAll(PROJECT_COLLECTION, {
-        fields: ['id', 'Project_definition', 'Name'],
+      const keyword = String(search || '').trim();
+      const response = await ctx.request({
+        url: `${PROJECT_COLLECTION}:list`,
+        method: 'get',
+        params: {
+          page,
+          pageSize: PAGE_SIZE_PROJECT,
+          sort: ['Project_definition', 'Name'],
+          fields: ['id', 'Name', 'Project_definition', 'title'],
+          ...(keyword ? {
+            filter: JSON.stringify({
+              $or: [
+                { Name: { $includes: keyword } },
+                { Project_definition: { $includes: keyword } },
+                { title: { $includes: keyword } },
+              ],
+            }),
+          } : {}),
+        },
       });
-      setProjects(rows.filter((project) => project?.id != null));
+      if (requestId !== projectRequestRef.current) return;
+      const rows = getRows(response).filter((project) => project?.id != null);
+      setProjects((previous) => {
+        const selected = previous.find((project) => String(project.id) === String(selectedProjectRef.current));
+        const combined = append ? [...previous, ...rows] : [...rows, ...(selected ? [selected] : [])];
+        return [...new Map(combined.map((project) => [String(project.id), project])).values()];
+      });
+      setProjectPage(page);
+      setProjectHasMore(getHasNext(response?.data?.meta, page, rows.length, PAGE_SIZE_PROJECT));
     } catch (error) {
       console.error('Lỗi tải danh sách dự án:', error);
-      message.error('Không thể tải danh sách dự án.');
-    } finally { setProjectsLoading(false); }
+      if (requestId === projectRequestRef.current) message.error('Không thể tải danh sách dự án.');
+    } finally {
+      if (requestId === projectRequestRef.current) setProjectsLoading(false);
+    }
   }, []);
 
   const loadDeclarations = useCallback(async () => {
@@ -261,7 +298,19 @@ const App = () => {
     } finally { if (requestId === requestRef.current) setLoading(false); }
   }, [dateRange, mainProjectId, projects]);
 
-  useEffect(() => { loadProjects(); }, [loadProjects]);
+  useEffect(() => {
+    loadProjects(1, '', false);
+    return () => {
+      projectRequestRef.current += 1;
+      clearTimeout(projectSearchTimerRef.current);
+    };
+  }, [loadProjects]);
+
+  const handleProjectSearch = (value) => {
+    setProjectSearch(value);
+    clearTimeout(projectSearchTimerRef.current);
+    projectSearchTimerRef.current = setTimeout(() => loadProjects(1, value, false), PROJECT_SEARCH_DEBOUNCE);
+  };
   useEffect(() => { loadDeclarations(); return () => { requestRef.current += 1; }; }, [loadDeclarations]);
 
   const projectById = useMemo(() => new Map(projects.map((project) => [String(project.id), project])), [projects]);
@@ -588,6 +637,9 @@ const App = () => {
     setMainProjectId(undefined);
     setTableAreaFilter(undefined);
     setExpandedKeys([]);
+    setProjectSearch('');
+    clearTimeout(projectSearchTimerRef.current);
+    loadProjects(1, '', false);
   };
 
   return (
@@ -597,7 +649,33 @@ const App = () => {
         extra={<Flex gap={8}><Button icon={<ReloadOutlined />} onClick={onReset}>Đặt lại</Button><Button icon={<SyncOutlined />} onClick={loadDeclarations}>Làm mới</Button></Flex>}>
         <Flex gap={16} wrap align="end">
           <div style={{ width: 300, maxWidth: '100%' }}><Typography.Text type="secondary">Khoảng ngày</Typography.Text><DatePicker.RangePicker value={dateRange} onChange={(value) => value?.[0] && value?.[1] && setDateRange(value)} format="DD/MM/YYYY" allowClear={false} style={{ width: '100%', marginTop: 6 }} /></div>
-          <div style={{ width: 420, maxWidth: '100%' }}><Typography.Text type="secondary">Dự án</Typography.Text><Select allowClear showSearch optionFilterProp="label" placeholder="Tất cả dự án" loading={projectsLoading} value={mainProjectId} options={projects.map((project) => ({ value: project.id, label: `${project.Project_definition || ''}${project.Name ? ` - ${project.Name}` : ''}` }))} onChange={onMainProjectChange} style={{ width: '100%', marginTop: 6 }} /></div>
+          <div style={{ width: 420, maxWidth: '100%' }}><Typography.Text type="secondary">Dự án</Typography.Text><Select
+            allowClear
+            showSearch
+            filterOption={false}
+            optionFilterProp="label"
+            placeholder="Tất cả dự án"
+            loading={projectsLoading}
+            value={mainProjectId}
+            options={projects.map((project) => ({
+              value: project.id,
+              label: project.title || [project.Project_definition, project.Name].filter(Boolean).join(' - '),
+            }))}
+            onSearch={handleProjectSearch}
+            onClear={() => {
+              setProjectSearch('');
+              clearTimeout(projectSearchTimerRef.current);
+              loadProjects(1, '', false);
+            }}
+            onPopupScroll={(event) => {
+              const { target } = event;
+              if (target.scrollTop + target.offsetHeight >= target.scrollHeight - 20 && !projectsLoading && projectHasMore) {
+                loadProjects(projectPage + 1, projectSearch, true);
+              }
+            }}
+            onChange={onMainProjectChange}
+            style={{ width: '100%', marginTop: 6 }}
+          /></div>
         </Flex>
       </Card>
 
