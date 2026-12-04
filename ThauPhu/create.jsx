@@ -1595,7 +1595,7 @@ const CreateDeclarationComponent = () => {
       },
     },
     {
-      title: 'Diễn giải',
+      title: ' WBS cấp 3',
       dataIndex: 'subGroup',
       key: 'subGroup',
       width: 200,
@@ -1990,7 +1990,7 @@ const CreateDeclarationComponent = () => {
                     showSearch
                     optionFilterProp="label"
                     loading={subGroupLoading}
-                    placeholder="Lọc theo Diễn giải"
+                    placeholder="Lọc theo WBS cấp 3"
                     style={{ width: 220 }}
                     value={boqSubGroupFilter}
                     options={subGroupOptions}

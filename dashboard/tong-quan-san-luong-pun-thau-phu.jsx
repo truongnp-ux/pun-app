@@ -533,7 +533,7 @@ const App = () => {
       render: (value, row) => row.rowType === 'declaration' ? <Tag color={value === 'PUN' ? 'blue' : 'orange'}>{value}</Tag> : '–',
     },
     {
-      title: 'Công đoạn sản xuất', dataIndex: 'process', width: 170, align: 'center',
+      title: 'Công đoạn', dataIndex: 'process', width: 80, align: 'center',
       render: (value, row) => row.rowType === 'declaration' && row.source === 'PUN' ? <Tag color="blue">{value || '-'}</Tag> : '–',
     },
     {
@@ -697,7 +697,7 @@ const App = () => {
           rowKey="key" size="small" dataSource={visibleDetailRows} columns={tableColumns} loading={loading}
           expandable={{ expandedRowKeys: expandedKeys, onExpandedRowsChange: setExpandedKeys, childrenColumnName: 'children', rowExpandable: (row) => row.rowType !== 'declaration' && Boolean(row.children?.length) }}
           pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['10', '20', '50', '100'], showTotal: (total) => `Tổng ${total} dự án` }}
-          scroll={{ x: 1560, y: 620 }}
+          scroll={{ x: 1560, y: 512 }}
           summary={() => <Table.Summary fixed><Table.Summary.Row><Table.Summary.Cell index={0} colSpan={6} align="right" /><Table.Summary.Cell index={6} colSpan={2} fixed="right" align="right"><Typography.Text strong >TỔNG TRỊ GIÁ BOQ HOÀN THÀNH LŨY KẾ: <span style={{ color: '#12b100ff' }}>{money(visibleTotal)}</span></Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={8} /></Table.Summary.Row></Table.Summary>}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có dữ liệu trong khoảng lọc" /> }}
         />

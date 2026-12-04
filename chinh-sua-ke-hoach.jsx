@@ -874,7 +874,25 @@ const EditExecutionPlanComponent = () => {
   const loadProjectEmployees = async (projectId) => {
     try {
       setEmployeeLoading(true);
+      const filter = [
+        {
+          isTeamLeader: {
+            $isTruly: true,
+          },
+        },
 
+        {
+          idProject: {
+            $eq: projectId,
+          },
+        }
+      ]
+
+      if (isOnlyPunDTDP) {
+        filter.push({
+          'employee.phoneNumber': { $eq: currentUser?.phone }
+        })
+      }
       const response = await fetchAllPages({
         url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
         method: "get",
@@ -889,8 +907,7 @@ const EditExecutionPlanComponent = () => {
           ],
           filter: JSON.stringify({
             $and: [
-              { isTeamLeader: { $isTruly: true } },
-              { idProject: { $eq: projectId } },
+              ...filter
             ],
           }),
         },
@@ -2777,6 +2794,7 @@ const EditExecutionPlanComponent = () => {
             <Form.Item
               label="Đội trưởng"
               name="assigneeIds"
+              disabled={isOnlyPunDTDP}
               rules={[{ required: true, message: "Vui lòng chọn đội trưởng." }]}
               style={{ flex: 1 }}
             >

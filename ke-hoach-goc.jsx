@@ -530,6 +530,7 @@ const App = () => {
   const loadProjects = useCallback(
     async (keyword = "") => {
       // Không có phân công thì không có options dự án, kể cả khi search.
+      console.log('isOnlyPunDTDP:', isOnlyPunDTDP)
       if (
         isOnlyPunDTDP &&
         (!projectIdsLoaded || !projectIds.length)
@@ -905,6 +906,26 @@ const App = () => {
     try {
       setEmployeeLoading(true);
 
+      const filter = [
+        {
+          isTeamLeader: {
+            $isTruly: true,
+          },
+        },
+
+        {
+          idProject: {
+            $eq: projectId,
+          },
+        }
+      ]
+
+      if (isOnlyPunDTDP) {
+        filter.push({
+          'employee.phoneNumber': { $eq: currentUser?.phone }
+        })
+      }
+
       const response = await fetchAllPages({
         url: `${PROJECT_EMPLOYEE_COLLECTION}:list`,
 
@@ -923,17 +944,7 @@ const App = () => {
 
           filter: JSON.stringify({
             $and: [
-              {
-                isTeamLeader: {
-                  $isTruly: true,
-                },
-              },
-
-              {
-                idProject: {
-                  $eq: projectId,
-                },
-              },
+              ...filter
             ],
           }),
         },
