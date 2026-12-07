@@ -513,6 +513,21 @@ const Component = () => {
   const [exportLoading, setExportLoading] = useState(false);
   // State mở rộng / thu gọn các dòng bảng chính
   const [expandedRowKeys, setExpandedRowKeys] = useState([]);
+  const [isPunSM, setIsPunSM] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getCurrentUserRoles()
+      .then((roles) => {
+        if (active) setIsPunSM(hasCurrentUserRole(roles, 'punSM'));
+      })
+      .catch((error) => console.error('Không thể tải vai trò người dùng:', error))
+      .finally(() => {
+        if (active) setRolesLoaded(true);
+      });
+    return () => { active = false; };
+  }, []);
 
   // Refs giữ tham chiếu ổn định để ngăn fetchData bị recreate gây gọi kép
   const activeFilterRef = useRef(bus.state.filter || {});
@@ -520,6 +535,7 @@ const Component = () => {
   const currentPageRef = useRef(1);
   const lastProcessedVersionRef = useRef(null);
   const smProjectCodesRef = useRef(null);
+  const fetchDataRef = useRef(null);
 
   // =========================================================
   // DATA FETCHING (API / RESOURCE LAYER)
@@ -530,10 +546,9 @@ const Component = () => {
     size = pageSizeRef.current,
     filterPayload = activeFilterRef.current
   ) => {
+    if (!rolesLoaded) return;
     setLoading(true);
     try {
-      const roles = await getCurrentUserRoles();
-      const isPunSM = hasCurrentUserRole(roles, 'punSM');
       const currentUser = getCurrentUser();
       let rows = [];
       let totalCount = 0;
@@ -652,12 +667,17 @@ const Component = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isPunSM, rolesLoaded]);
+
+  // Giữ callback mới nhất mà không cần đăng ký lại bus khi fetchData đổi identity.
+  fetchDataRef.current = fetchData;
 
   // =========================================================
   // ĐĂNG KÝ NHẬN SỰ KIỆN FILTER TỪ BUS (CHỈ CHẠY 1 LẦN / VERSION)
   // =========================================================
   useEffect(() => {
+    if (!rolesLoaded) return;
+
     const unsubscribe = bus.subscribe((busState) => {
       const nextVersion = busState?.filterVersion ?? 0;
 
@@ -673,13 +693,13 @@ const Component = () => {
       setSubFilter(busState?.subFilter || {});
 
       // Gọi tải dữ liệu duy nhất 1 lần khi version thay đổi
-      fetchData(1, pageSizeRef.current, nextFilter);
+      fetchDataRef.current?.(1, pageSizeRef.current, nextFilter);
     });
 
     return () => {
       unsubscribe();
     };
-  }, [fetchData]);
+  }, [rolesLoaded]);
 
   const handleRefresh = () => {
     fetchData(currentPageRef.current, pageSizeRef.current, activeFilterRef.current);
@@ -928,7 +948,7 @@ const Component = () => {
         return `${formatNumber(qty)} ${r.orderUnit}`
       },
     },
-    {
+    ...(isPunSM ? [] : [{
       title: 'Trị giá BOQ',
       dataIndex: 'amount',
       key: 'amount',
@@ -939,7 +959,8 @@ const Component = () => {
           {formatCurrency(amount, r.unitPrice || 'VND')}
         </span>
       ),
-    },
+    }])
+    ,
     {
       title: 'Ngày khai báo',
       dataIndex: 'declarationDate',
@@ -1035,7 +1056,7 @@ const Component = () => {
         </Flex>
       ),
     },
-  ], [handleSubView, handleSubEdit, handleDeleteSubRow, isCurrentUserCreator]);
+  ], [handleSubView, handleSubEdit, handleDeleteSubRow, isCurrentUserCreator, isPunSM]);
 
   // Helper: Lọc và sắp xếp sub-rows theo subFilter giống hệt UI
   const getFilteredSubRows = useCallback((mainRow) => {
@@ -1317,26 +1338,28 @@ const Component = () => {
       width: 100,
       render: (v, r) => `${formatNumber(r?.reportBoq?.quantity)} ${r?.reportBoq?.baseUnitOfMeasure}`,
     },
-    {
-      title: 'Trị giá BOQ',
-      dataIndex: 'totalBoqValue',
-      key: 'totalBoqValue',
-      width: 130,
-      align: 'right',
-      render: (v, r) => {
-        const currency = r.reportBoq.currency;
-        const unit = r.reportBoq.baseUnitOfMeasure;
-        const quantity = r.reportBoq.quantity;
-        const price = r.reportBoq.costTenderPrice;
-        const totalBoqValue = quantity * price;
-        return (
-          <Flex vertical>
-            <Typography.Text>{formatCurrency(totalBoqValue, currency)}</Typography.Text>
-            <Typography.Text type="secondary">{formatCurrency(price, currency)}/{unit}</Typography.Text>
-          </Flex>
-        )
-      },
-    },
+    ...(isPunSM ? [] : [
+      {
+        title: 'Trị giá BOQ',
+        dataIndex: 'totalBoqValue',
+        key: 'totalBoqValue',
+        width: 130,
+        align: 'right',
+        render: (v, r) => {
+          const currency = r.reportBoq.currency;
+          const unit = r.reportBoq.baseUnitOfMeasure;
+          const quantity = r.reportBoq.quantity;
+          const price = r.reportBoq.costTenderPrice;
+          const totalBoqValue = quantity * price;
+          return (
+            <Flex vertical>
+              <Typography.Text>{formatCurrency(totalBoqValue, currency)}</Typography.Text>
+              <Typography.Text type="secondary">{formatCurrency(price, currency)}/{unit}</Typography.Text>
+            </Flex>
+          )
+        },
+      }
+    ]),
     {
       title: 'Trị giá BOQ hoàn thành',
       dataIndex: 'totalInstalledValue',
@@ -1417,7 +1440,7 @@ const Component = () => {
 
       ),
     },
-  ], [handleView, handleDelete, isCurrentUserCreator]);
+  ], [handleView, handleDelete, isCurrentUserCreator, isPunSM]);
 
   // Đảm bảo dataSource của main table luôn là Array
   const safeDataSource = useMemo(() => {

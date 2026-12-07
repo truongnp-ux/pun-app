@@ -161,11 +161,13 @@ const formatCurrency = (value, currency = "VND") => {
     return '0 ' + currency;
   }
 
+  const crr = currency || 'VND';
+
   const result = Number(value).toLocaleString("en-US", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   });
-  return result + ' ' + currency;
+  return result + ' ' + crr;
 };
 
 const formatNumber = (value) => {
@@ -210,6 +212,21 @@ const CreateDeclarationComponent = () => {
   const [projectHasMore, setProjectHasMore] = useState(true);
   const [projectSearch, setProjectSearch] = useState('');
   const projectSearchTimeoutRef = useRef(null);
+  const [isPunSM, setIsPunSM] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getCurrentUserRoles()
+      .then((roles) => {
+        if (active) setIsPunSM(hasCurrentUserRole(roles, 'punSM'));
+      })
+      .catch((error) => console.error('Không thể tải vai trò người dùng:', error))
+      .finally(() => {
+        if (active) setRolesLoaded(true);
+      });
+    return () => { active = false; };
+  }, []);
 
   const [declarationDate, setDeclarationDate] = useState(null);
 
@@ -243,6 +260,7 @@ const CreateDeclarationComponent = () => {
   // STATES: TABLE 2 - KHAI BÁO THEO PO LINE & NHÀ CUNG CẤP
   // -------------------------------------------------------
   const [declarationRows, setDeclarationRows] = useState([]);
+  const [vendorFilterCode, setVendorFilterCode] = useState(undefined);
   const [noPoBoqs, setNoPoBoqs] = useState([]);
   const [selectedDeclarationRowKeys, setSelectedDeclarationRowKeys] = useState([]);
   const [bulkAreaId, setBulkAreaId] = useState(undefined);
@@ -259,6 +277,33 @@ const CreateDeclarationComponent = () => {
   const [importFileList, setImportFileList] = useState([]);
   const [importAnalysis, setImportAnalysis] = useState(null);
   const [importLoading, setImportLoading] = useState(false);
+
+  const vendorFilterOptions = useMemo(() => {
+    const vendors = new Map();
+    declarationRows.forEach((row) => {
+      const code = String(row?.supplierCode || '').trim();
+      if (code && !vendors.has(code)) {
+        vendors.set(code, {
+          value: code,
+          label: row.vendorName && row.vendorName !== '-' ? row.vendorName : code,
+        });
+      }
+    });
+    return [...vendors.values()].sort((a, b) => a.label.localeCompare(b.label, 'vi'));
+  }, [declarationRows]);
+
+  const visibleDeclarationRows = useMemo(
+    () => vendorFilterCode
+      ? declarationRows.filter((row) => String(row?.supplierCode || '').trim() === vendorFilterCode)
+      : declarationRows,
+    [declarationRows, vendorFilterCode]
+  );
+
+  useEffect(() => {
+    if (vendorFilterCode && !vendorFilterOptions.some((option) => option.value === vendorFilterCode)) {
+      setVendorFilterCode(undefined);
+    }
+  }, [vendorFilterCode, vendorFilterOptions]);
 
   // Đọc giá trị khởi tạo từ ctx?.form nếu có sẵn
   useEffect(() => {
@@ -277,9 +322,8 @@ const CreateDeclarationComponent = () => {
   // 1. LOAD DỰ ÁN (MD_Project - Phân trang & Infinite Scroll)
   // =======================================================
   const loadProjects = useCallback(async (page = 1, search = '', append = false) => {
+    if (!rolesLoaded) return;
     try {
-      const roles = await getCurrentUserRoles();
-      const isPunSM = hasCurrentUserRole(roles, 'punSM');
       const currentUser = getCurrentUser();
       setProjectLoading(true);
       if (isPunSM && !currentUser?.phone) {
@@ -370,11 +414,12 @@ const CreateDeclarationComponent = () => {
     } finally {
       setProjectLoading(false);
     }
-  }, []);
+  }, [isPunSM, rolesLoaded]);
 
   useEffect(() => {
+    if (!rolesLoaded) return;
     loadProjects(1, '', false);
-  }, [loadProjects]);
+  }, [loadProjects, rolesLoaded]);
 
   const loadSubGroups = useCallback(async (projectCode) => {
     const requestId = ++subGroupRequestRef.current;
@@ -735,6 +780,7 @@ const CreateDeclarationComponent = () => {
     setSelectedBoqKeys([]);
     setSelectedBoqRows([]);
     setDeclarationRows([]);
+    setVendorFilterCode(undefined);
     setNoPoBoqs([]);
     setSelectedDeclarationRowKeys([]);
     setBulkAreaId(undefined);
@@ -863,7 +909,7 @@ const CreateDeclarationComponent = () => {
             vendorName: displayVendorName,
             orderQuantity: orderQty,
             orderUnit: rawItem.orderUnit,
-            currencyBoq,
+            currencyBoq: currencyBoq || 'VND',
             currency,
             totalPoValue,
             installedQuantity: installedQty,
@@ -1381,7 +1427,12 @@ const CreateDeclarationComponent = () => {
   const handleSaveAllDeclarations = async () => {
     try {
       // 1. Kiểm tra tính hợp lệ bằng Ant Design Form / ctx?.form validation
-      const values = await form.validateFields();
+      const fieldsToValidate = ['projectId', 'declarationDate', ...visibleDeclarationRows.flatMap((row) => [
+        ['declarations', row.rowKey, 'areaId'],
+        ['declarations', row.rowKey, 'declaredQuantity'],
+        ['declarations', row.rowKey, 'note'],
+      ])];
+      const values = await form.validateFields(fieldsToValidate);
       const selectedDate = values.declarationDate || declarationDate;
 
       if (!selectedDate) {
@@ -1389,7 +1440,8 @@ const CreateDeclarationComponent = () => {
         return;
       }
 
-      const declarationRowsHasRemainingQuantity = declarationRows.filter(d => d.remainingQuantity > 0);
+      // Chỉ validate và tạo khai báo cho NCC đang được chọn trong bộ lọc.
+      const declarationRowsHasRemainingQuantity = visibleDeclarationRows.filter(d => d.remainingQuantity > 0);
 
       // 2. Kiểm tra Table 2 có dữ liệu không
       if (declarationRowsHasRemainingQuantity.length === 0) {
@@ -1695,7 +1747,7 @@ const CreateDeclarationComponent = () => {
       align: 'right',
       render: (v, r) => `${formatNumber(v)} ${r.baseUnitOfMeasure || ''}`,
     },
-    {
+    ...(isPunSM ? [] : [{
       title: 'Trị giá BOQ',
       dataIndex: 'totalBoqValue',
       key: 'totalBoqValue',
@@ -1709,7 +1761,7 @@ const CreateDeclarationComponent = () => {
           </Flex>
         )
       },
-    },
+    }]),
     {
       title: 'SL Đặt hàng PO',
       dataIndex: 'orderQuantity',
@@ -1859,7 +1911,7 @@ const CreateDeclarationComponent = () => {
 
       ),
     },
-  ], [rowAreaStates]);
+  ], [rowAreaStates, isPunSM]);
 
   // =======================================================
   // 10. DISABLE DATE: CHỈ HÔM NAY VÀ 2 NGÀY TRƯỚC ĐÓ
@@ -1990,6 +2042,7 @@ const CreateDeclarationComponent = () => {
                     showSearch
                     optionFilterProp="label"
                     loading={subGroupLoading}
+                    popupMatchSelectWidth={400}
                     placeholder="Lọc theo WBS cấp 3"
                     style={{ width: 220 }}
                     value={boqSubGroupFilter}
@@ -2065,23 +2118,40 @@ const CreateDeclarationComponent = () => {
               title={
                 <Flex justify="space-between" align="center" style={{ margin: '10px 0' }}>
                   <span>Khai báo theo PO Line & Nhà Cung Cấp</span>
-                  <Tag color="blue">{declarationRows.length} dòng khai báo</Tag>
+                  <Tag color="blue">{visibleDeclarationRows.length} / {declarationRows.length} dòng khai báo</Tag>
                 </Flex>
               }
               extra={(
-                <Dropdown
-                  trigger={['click']}
-                  menu={{
-                    items: [
-                      { key: 'template', label: 'Tải mẫu', icon: <DownloadOutlined /> },
-                      { key: 'import', label: 'Upload', icon: <UploadOutlined /> },
-                    ],
-                    onClick: ({ key }) => key === 'template' ? downloadImportTemplate() : openImportModal(),
-                  }}
-                >
-                  <Button color="green"
-                    variant="solid" icon={<FileExcelOutlined />}>Import Excel</Button>
-                </Dropdown>
+                <Flex align="center" gap={8}>
+                  <Select
+                    allowClear
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="Lọc nhà cung cấp"
+                    popupMatchSelectWidth={400}
+                    style={{ width: 220 }}
+                    value={vendorFilterCode}
+                    options={vendorFilterOptions}
+                    disabled={vendorFilterOptions.length === 0}
+                    onChange={(value) => {
+                      setVendorFilterCode(value);
+                      setSelectedDeclarationRowKeys([]);
+                    }}
+                  />
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        { key: 'template', label: 'Tải mẫu', icon: <DownloadOutlined /> },
+                        { key: 'import', label: 'Upload', icon: <UploadOutlined /> },
+                      ],
+                      onClick: ({ key }) => key === 'template' ? downloadImportTemplate() : openImportModal(),
+                    }}
+                  >
+                    <Button color="green"
+                      variant="solid" icon={<FileExcelOutlined />}>Import Excel</Button>
+                  </Dropdown>
+                </Flex>
               )}
             >
               {declarationRows.length > 0 && (
@@ -2095,6 +2165,7 @@ const CreateDeclarationComponent = () => {
                     filterOption={false}
                     placeholder="Chọn khu vực để áp dụng"
                     style={{ width: 280 }}
+                    popupMatchSelectWidth={400}
                     value={bulkAreaId}
                     options={rowAreaStates.get('__bulk_area__')?.options || []}
                     loading={rowAreaStates.get('__bulk_area__')?.loading || false}
@@ -2145,7 +2216,7 @@ const CreateDeclarationComponent = () => {
                 rowKey="rowKey"
                 loading={declarationLoading}
                 columns={declarationColumns}
-                dataSource={declarationRows}
+                dataSource={visibleDeclarationRows}
                 rowSelection={{
                   selectedRowKeys: selectedDeclarationRowKeys,
                   onChange: (keys) => setSelectedDeclarationRowKeys(keys),
