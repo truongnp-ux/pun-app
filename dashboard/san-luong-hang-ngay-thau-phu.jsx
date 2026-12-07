@@ -50,7 +50,7 @@ const getDefaultDateRange = () => {
 };
 
 const formatCurrency = (value) => `${Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} VNĐ`;
-const formatQuantity = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+const formatQuantity = (value) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const idKey = (value) => value === null || value === undefined ? '' : String(value);
 
 const fetchAll = async (collection, params = {}) => {

@@ -51,6 +51,7 @@ const { useState, useEffect, useCallback, useMemo, useRef } = React;
 
 const UID = ctx.model?.uid;
 const WORKFLOW_KEY = "2td011p4o14";
+const MAX_PLUS_PERCENT = 1.3;
 
 // =========================================================
 // EVENT BUS CHO FILTER & STATE MANAGEMENT
@@ -170,7 +171,10 @@ const formatNumber = (value) => {
   if (value === null || value === undefined || value === '' || isNaN(Number(value))) {
     return '0';
   }
-  return Number(value).toLocaleString('vi-VN');
+  return Number(value).toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 };
 
 const formatDate = (dateValue, formatPattern = 'YYYY-MM-DD') => {
@@ -920,18 +924,19 @@ const Component = () => {
       title: 'SL Đặt hàng PO(Luỹ kế)',
       dataIndex: 'orderQuantity',
       key: 'orderQuantity',
-      width: 150,
+      width: 200,
       align: 'right',
       render: (v, r) => {
         const orderId = r.orderId;
         const ordeType = r.orderType;
         const installedQtyCal = r.declarationItem.constructionDeclarations?.filter(d => orderId == d.orderId && d.orderType == ordeType).reduce((sum, d) => sum + Number(d.quantity || 0), 0);
         const installedQty = r.installedQuantity || installedQtyCal;
-        const remainingQtyCal = r.orderQuantity - installedQty;
-        const remainingQty = r.remainingQuantity || remainingQtyCal;
+        const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * MAX_PLUS_PERCENT - Number(installedQty || 0));
+        const remainingQty = remainingQtyCal;
         return (
           <Flex vertical gap={4}>
-            <Typography.Text strong>{`SL tổng: ${v} ${r.orderUnit}`}</Typography.Text>
+            <Typography.Text>{`SL Đặt hàng PO: ${formatNumber(Number(v || 0))} ${r.orderUnit}`}</Typography.Text>
+            <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+30%</span>):{`${formatNumber(Number(v || 0) * MAX_PLUS_PERCENT)} ${r.orderUnit}`}</Typography.Text>
             <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã lắp: ${`${formatNumber(installedQty)} ${r.orderUnit}`}`}</Typography.Text>
             <Typography.Text style={{ color: '#0047e0ff' }}>{`SL còn lại: ${`${formatNumber(remainingQty)} ${r.orderUnit}`}`}</Typography.Text>
           </Flex>
@@ -1185,8 +1190,8 @@ const Component = () => {
             .filter((d) => orderId == d.orderId && d.orderType == orderType)
             .reduce((sum, d) => sum + Number(d.quantity || 0), 0);
           const installedQty = r.installedQuantity ?? installedQtyCal;
-          const remainingQtyCal = Number(r.orderQuantity || 0) - installedQty;
-          const remainingQty = r.remainingQuantity ?? remainingQtyCal;
+          const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * MAX_PLUS_PERCENT - Number(installedQty || 0));
+          const remainingQty = remainingQtyCal;
 
           excelRows.push([
             `${mainIndex + 1}.${subIndex + 1}`,

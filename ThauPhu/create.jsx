@@ -65,6 +65,7 @@ const {
 
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
 const dayjs = ctxDayjs || window.dayjs;
+const MAX_PLUS_PERCENT = 1.3;
 
 // =========================================================
 // COLLECTIONS & CONFIGURATION
@@ -174,7 +175,10 @@ const formatNumber = (value) => {
   if (value === null || value === undefined || value === '' || isNaN(Number(value))) {
     return '0';
   }
-  return Number(value).toLocaleString('vi-VN');
+  return Number(value).toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 };
 
 const parseExcelQuantity = (value) => {
@@ -191,6 +195,11 @@ const parseExcelQuantity = (value) => {
   const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : null;
 };
+
+const getDeclaredQuantityLimit = (row) => Math.min(
+  Math.max(0, Number(row?.orderQuantity || 0) * MAX_PLUS_PERCENT),
+  Math.max(0, Number(row?.remainingQuantity || 0)),
+);
 
 
 // =========================================================
@@ -889,7 +898,9 @@ const CreateDeclarationComponent = () => {
 
           // SL đã lắp đặt = tổng quantity từ constructionDeclarations của reportBoqId này
           const installedQty = declarations?.length > 0 ? declarations?.reduce((sum, d) => sum + Number(d.quantity || 0), 0) : 0;
-          const remainingQty = Math.max(0, orderQty - installedQty);
+          const actualRemainingQty = Math.max(0, orderQty - installedQty);
+          // Cho phép tổng khai báo lũy kế đến orderQuantity + 30%.
+          const remainingQty = Math.max(0, orderQty * MAX_PLUS_PERCENT - installedQty);
           console.log('data:', orderQty, installedQty, remainingQty);
 
           return {
@@ -913,6 +924,7 @@ const CreateDeclarationComponent = () => {
             currency,
             totalPoValue,
             installedQuantity: installedQty,
+            actualRemainingQuantity: actualRemainingQty,
             remainingQuantity: remainingQty,
             areaId: null,
             declaredQuantity: 0,
@@ -1259,11 +1271,11 @@ const CreateDeclarationComponent = () => {
         const quantity = parseExcelQuantity(excelRow[IMPORT_EXCEL_HEADERS[11]]);
         if (quantity === null || quantity <= 0) {
           errors.push(`Dòng ${lineNumber}: Số lượng lắp đặt phải là số lớn hơn 0.`);
-        } else if (quantity > Number(currentRow.remainingQuantity)) {
-          errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt số lượng còn lại ${currentRow.remainingQuantity}.`);
+        } else if (quantity > getDeclaredQuantityLimit(currentRow)) {
+          errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt giới hạn orderQuantity + 30% (${formatNumber(getDeclaredQuantityLimit(currentRow))}).`);
         }
 
-        if (area && quantity !== null && quantity > 0 && quantity <= Number(currentRow.remainingQuantity)) {
+        if (area && quantity !== null && quantity > 0 && quantity <= getDeclaredQuantityLimit(currentRow)) {
           importedRows.push({
             rowKey: currentRow.rowKey,
             areaId: area.id,
@@ -1294,15 +1306,15 @@ const CreateDeclarationComponent = () => {
         const group = groupedQuantities.get(key) || {
           po: row.currentRow.po,
           poLine: row.currentRow.poLine,
-          remainingQuantity: Number(row.currentRow.remainingQuantity),
+          maxQuantity: Number(row.currentRow.remainingQuantity),
           quantity: 0,
         };
         group.quantity += row.declaredQuantity;
         groupedQuantities.set(key, group);
       });
       groupedQuantities.forEach((group) => {
-        if (group.quantity > group.remainingQuantity) {
-          errors.push(`PO ${group.po} / Line ${group.poLine}: tổng số lượng ${group.quantity} vượt số lượng còn lại ${group.remainingQuantity}.`);
+        if (group.quantity > group.maxQuantity) {
+          errors.push(`PO ${group.po} / Line ${group.poLine}: tổng số lượng ${group.quantity} vượt orderQuantity + 30% (${group.maxQuantity}).`);
         }
       });
 
@@ -1452,13 +1464,14 @@ const CreateDeclarationComponent = () => {
       // 3. Kiểm tra các dòng hợp lệ (số lượng > 0 và đã chọn khu vực)
       const invalidDeclaredQuantity = declarationRowsHasRemainingQuantity.find((r) => {
         const quantity = Number(r.declaredQuantity);
-        return !Number.isFinite(quantity) || quantity <= 0 || quantity > Number(r.remainingQuantity);
+        return !Number.isFinite(quantity) || quantity <= 0 || quantity > getDeclaredQuantityLimit(r);
       });
       if (invalidDeclaredQuantity) {
         const quantity = Number(invalidDeclaredQuantity.declaredQuantity);
+        const maxQuantity = getDeclaredQuantityLimit(invalidDeclaredQuantity);
         const messageText = !Number.isFinite(quantity) || quantity <= 0
           ? 'Vui lòng nhập "Số lượng lắp đặt" lớn hơn 0!'
-          : `Số lượng lắp đặt không được vượt quá số lượng còn lại (${formatNumber(invalidDeclaredQuantity.remainingQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
+          : `Số lượng lắp đặt không được vượt quá orderQuantity + 30% (${formatNumber(maxQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
         message.error(messageText);
         return;
       }
@@ -1470,7 +1483,7 @@ const CreateDeclarationComponent = () => {
       }
 
       // 4. Validate tổng số lượng khai báo theo cặp (po, poLine)
-      //    Nhiều dòng cùng PO/Line (ví dụ nhân bản) phải có tổng declaredQuantity <= remainingQuantity
+      //    Nhiều dòng cùng PO/Line (ví dụ nhân bản) phải nằm trong số lượng còn được khai báo.
       const poLineGroups = new Map(); // key: "po|poLine", value: { rows, remainingQuantity }
       declarationRowsHasRemainingQuantity.forEach((r) => {
         const key = `${r.po}|${r.poLine}`;
@@ -1487,8 +1500,8 @@ const CreateDeclarationComponent = () => {
             content: (
               <span>
                 PO <strong>{grp.po}</strong> / Line <strong>{grp.poLine}</strong>:{' '}
-                Tổng số lượng khai báo <strong>{totalDeclared} {grp.orderUnit}</strong>{' '}
-                vượt quá số lượng còn lại <strong>{grp.remainingQuantity} {grp.orderUnit}</strong>.
+                Tổng số lượng khai báo <strong>{formatNumber(totalDeclared)} {grp.orderUnit}</strong>{' '}
+                vượt số lượng được phép khai báo còn lại <strong>{formatNumber(grp.remainingQuantity)} {grp.orderUnit}</strong>.
                 {grp.rows.length > 1 && ` (${grp.rows.length} dòng cộng lại)`}
               </span>
             ),
@@ -1799,12 +1812,17 @@ const CreateDeclarationComponent = () => {
       title: 'SL còn lại',
       dataIndex: 'remainingQuantity',
       key: 'remainingQuantity',
-      width: 100,
+      width: 130,
       align: 'right',
       render: (v, r) => (
-        <span style={{ color: v > 0 ? '#1f00e8ff' : '#cf1322', fontWeight: 600 }}>
-          {`${formatNumber(v)} ${r.orderUnit || r.baseUnitOfMeasure}`}
-        </span>
+        <Flex vertical gap={2}>
+          <Typography.Text type="secondary">
+            Thực tế: {formatNumber(r.actualRemainingQuantity)} {r.orderUnit || r.baseUnitOfMeasure}
+          </Typography.Text>
+          <Typography.Text strong style={{ color: v > 0 ? '#1f00e8ff' : '#cf1322', fontWeight: 600 }}>
+            +30%: {formatNumber(v)} {r.orderUnit || r.baseUnitOfMeasure}
+          </Typography.Text>
+        </Flex>
       ),
     },
     {
@@ -1819,9 +1837,9 @@ const CreateDeclarationComponent = () => {
             { required: true, message: 'Bắt buộc nhập số lượng lắp đặt' },
             { type: 'number', min: Number.MIN_VALUE, message: 'Số lượng phải lớn hơn 0' },
             {
-              validator: (_, value) => value == null || Number(value) <= Number(record.remainingQuantity)
+              validator: (_, value) => value == null || Number(value) <= getDeclaredQuantityLimit(record)
                 ? Promise.resolve()
-                : Promise.reject(new Error(`Tối đa ${formatNumber(record.remainingQuantity)}`)),
+                : Promise.reject(new Error(`Tối đa orderQuantity + 30%: ${formatNumber(getDeclaredQuantityLimit(record))}`)),
             },
           ] : []}
           style={{ marginBottom: 0 }}
@@ -1829,9 +1847,10 @@ const CreateDeclarationComponent = () => {
           <InputNumber
             style={{ width: '100%' }}
             min={0}
-            max={record.remainingQuantity > 0 ? record.remainingQuantity : undefined}
+            max={record.remainingQuantity > 0 ? getDeclaredQuantityLimit(record) : undefined}
             onChange={(val) => updateDeclarationRow(record.rowKey, 'declaredQuantity', val)}
             suffix={record.orderUnit}
+            precision={2}
           />
         </Form.Item>
       ),

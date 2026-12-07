@@ -25,8 +25,8 @@ const getDefaultDateRange = () => {
   return [today.startOf('month').startOf('day'), today.endOf('month').endOf('day')];
 };
 const number = (value) => Number(value) || 0;
-const money = (value) => `${number(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} ₫`;
-const quantity = (value) => number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+const money = (value) => `${number(value).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} VNĐ`;
+const quantity = (value) => number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const getRows = (response) => response?.data?.data || [];
 const getHasNext = (meta, page, rowCount, pageSize = PAGE_SIZE) => {
   if (typeof meta?.hasNext === 'boolean') return meta.hasNext;
