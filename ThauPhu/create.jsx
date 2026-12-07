@@ -271,6 +271,7 @@ const CreateDeclarationComponent = () => {
   const [declarationRows, setDeclarationRows] = useState([]);
   const [vendorFilterCode, setVendorFilterCode] = useState(undefined);
   const [noPoBoqs, setNoPoBoqs] = useState([]);
+  const [negativeRemainingRows, setNegativeRemainingRows] = useState([]);
   const [selectedDeclarationRowKeys, setSelectedDeclarationRowKeys] = useState([]);
   const [bulkAreaId, setBulkAreaId] = useState(undefined);
   const [declarationLoading, setDeclarationLoading] = useState(false);
@@ -791,6 +792,7 @@ const CreateDeclarationComponent = () => {
     setDeclarationRows([]);
     setVendorFilterCode(undefined);
     setNoPoBoqs([]);
+    setNegativeRemainingRows([]);
     setSelectedDeclarationRowKeys([]);
     setBulkAreaId(undefined);
     setBoqSearch('');
@@ -900,7 +902,7 @@ const CreateDeclarationComponent = () => {
           const installedQty = declarations?.length > 0 ? declarations?.reduce((sum, d) => sum + Number(d.quantity || 0), 0) : 0;
           const actualRemainingQty = Math.max(0, orderQty - installedQty);
           // Cho phép tổng khai báo lũy kế đến orderQuantity + 30%.
-          const remainingQty = Math.max(0, orderQty * MAX_PLUS_PERCENT - installedQty);
+          const remainingQty = Number((orderQty * MAX_PLUS_PERCENT - installedQty).toFixed(10));
           console.log('data:', orderQty, installedQty, remainingQty);
 
           return {
@@ -955,6 +957,7 @@ const CreateDeclarationComponent = () => {
       const existingBoqIdsInTable2 = new Set([
         ...declarationRows.map((r) => r.reportBoqId),
         ...noPoBoqs.map((boq) => boq.id),
+        ...negativeRemainingRows.map((row) => row.reportBoqId),
       ]);
       const removedBoqIds = new Set(
         [...existingBoqIdsInTable2].filter((id) => !newSelectedKeys.includes(id))
@@ -969,22 +972,28 @@ const CreateDeclarationComponent = () => {
 
       let updatedRows = declarationRows.filter((r) => !removedBoqIds.has(r.reportBoqId));
       let updatedNoPoBoqs = noPoBoqs.filter((boq) => newSelectedKeys.includes(boq.id));
+      let updatedNegativeRows = negativeRemainingRows.filter((row) => newSelectedKeys.includes(row.reportBoqId));
 
       // Lấy chi tiết cho những BOQ mới được tick
       const boqsToAdd = selectedRows.filter((r) => !existingBoqIdsInTable2.has(r.id));
 
       for (const boq of boqsToAdd) {
         const newDetails = await fetchPoDetailsForBoq(boq);
+        console.log('newDetails:', newDetails)
         if (newDetails.length === 0) {
           updatedNoPoBoqs = [...updatedNoPoBoqs, boq];
         }
-        // Khởi tạo area state riêng cho từng row mới
-        newDetails.forEach((row) => initRowAreaState(row.rowKey, selectedProjectId));
-        updatedRows = [...updatedRows, ...newDetails];
+        const availableRows = newDetails.filter((row) => row.remainingQuantity > 0);
+        const negativeRows = newDetails.filter((row) => row.remainingQuantity <= 0);
+        // Khởi tạo area state riêng cho các dòng còn trong hạn mức khai báo.
+        availableRows.forEach((row) => initRowAreaState(row.rowKey, selectedProjectId));
+        updatedRows = [...updatedRows, ...availableRows];
+        updatedNegativeRows = [...updatedNegativeRows, ...negativeRows];
       }
 
       setDeclarationRows(updatedRows);
       setNoPoBoqs(updatedNoPoBoqs);
+      setNegativeRemainingRows(updatedNegativeRows);
     } finally {
       setDeclarationLoading(false);
     }
@@ -996,6 +1005,7 @@ const CreateDeclarationComponent = () => {
     setSelectedBoqRows([]);
     setDeclarationRows([]);
     setNoPoBoqs([]);
+    setNegativeRemainingRows([]);
     setSelectedDeclarationRowKeys([]);
     setBulkAreaId(undefined);
   };
@@ -2213,7 +2223,7 @@ const CreateDeclarationComponent = () => {
                 <Card
                   size="small"
                   style={{ marginBottom: 12, background: '#fffbe6', borderColor: '#ffe58f' }}
-                  title={<Typography.Text strong>Hạng mục chưa lên PO ({noPoBoqs.length})</Typography.Text>}
+                  title={<Typography.Text strong>Hạng mục chưa lên PO/Đã hoàn thành ({noPoBoqs.length})</Typography.Text>}
                 >
                   <Flex vertical gap={8}>
                     {noPoBoqs.map((boq) => (
@@ -2224,6 +2234,29 @@ const CreateDeclarationComponent = () => {
                           <Typography.Text> — {boq.serviceDescription || 'Chưa có tên hạng mục'}</Typography.Text>
                         </span>
                         <Typography.Text type="secondary">Chưa tìm thấy PO/Nhà cung cấp</Typography.Text>
+                      </Flex>
+                    ))}
+                  </Flex>
+                </Card>
+              )}
+              {negativeRemainingRows.length > 0 && (
+                <Card
+                  size="small"
+                  style={{ marginBottom: 12, background: '#f0fff4ff', borderColor: '#c7ffc7ff' }}
+                  title={<Typography.Text strong>PO đã hoàn thành ({negativeRemainingRows.length})</Typography.Text>}
+                >
+                  <Flex vertical gap={8}>
+                    {negativeRemainingRows.map((row) => (
+                      <Flex key={row.rowKey} justify="space-between" align="center" wrap="wrap" gap={8}>
+                        <span>
+                          <Tag color={row.categorize === 'TPFO' ? 'blue' : (row.categorize === 'MNVT' ? 'green' : 'default')}>{row.categorize}</Tag>
+                          <Typography.Text strong>{row.serviceNumber || 'Chưa có mã BOQ'}</Typography.Text>
+                          <Typography.Text> — {row.serviceDescription || 'Chưa có tên hạng mục'}</Typography.Text>
+                          <Typography.Text type="secondary"> — NCC: {row.vendorName || row.supplierCode || '-'}</Typography.Text>
+                        </span>
+                        <Typography.Text>
+                          PO  <Tag color="blue">{row.po}</Tag> / Line {row.poLine}: <Typography.Text type="success">SL đã lắp {formatNumber(Math.abs(row.installedQuantity))} {row.orderUnit}</Typography.Text>
+                        </Typography.Text>
                       </Flex>
                     ))}
                   </Flex>
