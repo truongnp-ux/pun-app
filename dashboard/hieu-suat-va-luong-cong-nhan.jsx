@@ -2160,7 +2160,7 @@ function TopWorkersTable({
         size="small"
         bordered
         rowKey="id"
-        scroll={{ x: "max-content" }}
+        scroll={{ x: "max-content", y: 512 }}
       />
       <WorkerDetailModal
         worker={detailWorker}
@@ -2416,7 +2416,7 @@ function WorkerDetailModal({ worker, period, projectId, onClose }) {
               loading={loading}
               size="small"
               bordered
-              scroll={{ x: 750 }}
+              scroll={{ x: 750, y: 512 }}
               pagination={{ defaultPageSize: 10, showSizeChanger: true }}
               expandable={{ defaultExpandAllRows: false }}
               onRow={(record) => ({

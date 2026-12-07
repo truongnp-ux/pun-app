@@ -2127,7 +2127,7 @@ function ProjectAreaDetailModal({
         title: "Khu Vực Thi Công",
         dataIndex: "areaName",
         key: "areaName",
-        minWidth: 150,
+        width: 250,
         render: (val, record) =>
           record.isParent ? (
             <Tag
@@ -2154,7 +2154,7 @@ function ProjectAreaDetailModal({
         title: "Hạng Mục/Công Đoạn",
         dataIndex: "itemName",
         key: "itemName",
-        minWidth: 150,
+        width: 250,
         fixed: "left",
         render: (_, record) =>
           record.isParent ? (
@@ -2477,7 +2477,7 @@ function ProjectAreaDetailModal({
         }}
         size="small"
         bordered
-        scroll={{ x: 900 }}
+        scroll={{ x: 900, y: 512 }}
         style={{ marginTop: 16 }}
       />
     </Modal>

@@ -49,6 +49,8 @@ const EMPLOYEE_PROJECT_COLLECTION = "PUN_Employee_MDProjects";
 
 const EXECUTION_PLANS_COLLECTION = "PUN_Execution_Plans";
 
+const NON_BOQ_PLANS_COLLECTION = "PUN_Execution_Non_Boq_Plans";
+
 const PROCESS_TYPE_COLLECTION = "PUN_Process_Types";
 
 const PAGE_SIZE = 200;
@@ -316,7 +318,55 @@ const App = () => {
         isCurrent,
       );
 
-      return response;
+      // Non-BOQ plans use separate item/participant collections. Normalize their
+      // relations to the shape consumed by the dashboard cards, charts and table.
+      const nonBoqConditions = [
+        { $or: dateStrings.map((dateStr) => ({ startDate: { $dateOn: dateStr } })) },
+      ];
+      if (projectId) nonBoqConditions.push({ projectId: { $eq: Number(projectId) } });
+      if (areaId) nonBoqConditions.push({ areaId: { $eq: Number(areaId) } });
+      const nonBoqPlans = masterDataId
+        ? []
+        : await fetchAllPages(
+          {
+            url: `${NON_BOQ_PLANS_COLLECTION}:list`,
+            method: "get",
+            params: {
+              sort: ["-id"],
+              fields: ["id", "projectId", "areaId", "startDate", "endDate", "status"],
+              appends: [
+                "project", "area", "executionPlanItems", "executionPlanItems.processType",
+                "executionPlanItems.constructionCode", "executionPlanItems.executionPlanParticipants",
+                "executionPlanItems.executionPlanParticipants.employee", "executionPlanItems.executionPlanParticipants.employee.skillLevel",
+                "planAssignees", "planAssignees.employee", "planAssignees.employee.skillLevel",
+              ],
+              filter: JSON.stringify({ $and: nonBoqConditions }),
+            },
+          },
+          isCurrent,
+        );
+      if (!isCurrent()) return [];
+      const normalizedNonBoqPlans = nonBoqPlans.map((plan) => ({
+        ...plan,
+        idProject: plan.projectId,
+        idArea: plan.areaId,
+        executionPlanItems: (plan.executionPlanItems || []).map((item) => ({
+          ...item,
+          quantity: item.quantity ?? item.plannedQuantity,
+          unit: item.unit || "CÔNG",
+          totalAmount: (item.executionPlanParticipants || []).reduce(
+            (sum, participant) => sum + Number(participant.actualTotalAmount || 0),
+            0,
+          ),
+          idProcessType: item.processTypeId,
+          processType: item.processType,
+          constructionCode: item.constructionCode,
+          executionPlanParticipants: item.executionPlanParticipants || [],
+        })),
+        planAssignees: plan.planAssignees || [],
+        isNonBoq: true,
+      }));
+      return [...response, ...normalizedNonBoqPlans];
     },
     [],
   );
@@ -394,10 +444,7 @@ const App = () => {
         method: "get",
         params: {
           sort: ["id"],
-          fields: ["id", "name", "code", "type"],
-          filter: JSON.stringify({
-            $and: [{ type: { $eq: "main" } }],
-          }),
+          fields: ["id", "type", "name"],
         },
       });
       setProcessTypes(response);
@@ -1043,6 +1090,7 @@ const App = () => {
     };
 
     const isSelectedMasterData = (masterDataId) => {
+      if (!selectedMasterDataId) return true;
       const id = normalizeId(masterDataId);
       if (id === null || isNaN(id)) return false;
       return !selectedMasterDataId || id === selectedMasterDataId;
@@ -1086,9 +1134,9 @@ const App = () => {
       return items.some((item) =>
         isSelectedMasterData(
           item.idMasterDataApp ||
-            item.masterDataApp?.id ||
-            p.idBoqAreaMapping ||
-            p.boqAreaMapping?.idMasterDataApp,
+          item.masterDataApp?.id ||
+          p.idBoqAreaMapping ||
+          p.boqAreaMapping?.idMasterDataApp,
         ),
       );
     };
@@ -1131,9 +1179,9 @@ const App = () => {
         if (planMatchesEmployee(p) && planMatchesMasterData(p)) {
           const areaId = normalizeId(
             p.idArea ||
-              p.area?.id ||
-              p.boqAreaMapping?.idArea ||
-              p.boqAreaMapping?.area?.id,
+            p.area?.id ||
+            p.boqAreaMapping?.idArea ||
+            p.boqAreaMapping?.area?.id,
           );
           if (areaId !== null && !isNaN(areaId)) ids.add(areaId);
         }
@@ -1151,16 +1199,15 @@ const App = () => {
       planList.forEach((p) => {
         const items = p.executionPlanItems || p.items || [];
         if (items.length > 0) {
-          items.forEach((item) => {
+          items.forEach((item, itemIndex) => {
             const itemId = normalizeId(
               item.idMasterDataApp ||
-                item.masterDataApp?.id ||
-                p.idBoqAreaMapping ||
-                p.boqAreaMapping?.idMasterDataApp,
+              item.masterDataApp?.id ||
+              p.idBoqAreaMapping ||
+              p.boqAreaMapping?.idMasterDataApp,
             );
             if (
-              itemId !== null &&
-              !isNaN(itemId) &&
+              ((itemId !== null && !isNaN(itemId)) || item.id || p.isNonBoq) &&
               isSelectedMasterData(itemId)
             ) {
               let matchesEmp = !selectedEmployeeId;
@@ -1191,15 +1238,15 @@ const App = () => {
               }
 
               if (matchesEmp) {
-                itemSet.add(itemId);
+                itemSet.add(itemId ?? `${p.id}-item-${item.id ?? itemIndex}`);
               }
             }
           });
         } else if (planMatchesEmployee(p) && planMatchesMasterData(p)) {
           const itemId = normalizeId(
             p.idBoqAreaMapping ||
-              p.boqAreaMapping?.idMasterDataApp ||
-              p.boqAreaMapping?.masterDataApp?.id,
+            p.boqAreaMapping?.idMasterDataApp ||
+            p.boqAreaMapping?.masterDataApp?.id,
           );
           if (itemId !== null && !isNaN(itemId)) itemSet.add(itemId);
         }
@@ -1255,8 +1302,8 @@ const App = () => {
               const qty = Number(boq.quantity || 0);
               const rate = Number(
                 boq.consumptionRatePerUnit ||
-                  boq.masterDataApp?.consumptionRatePerUnit ||
-                  1,
+                boq.masterDataApp?.consumptionRatePerUnit ||
+                1,
               );
               const price = Number(
                 boq.unitPrice || boq.masterDataApp?.unitPrice || 0,
@@ -1710,20 +1757,13 @@ function ProcessDistributionChart({
     };
 
     const isSelectedMasterData = (masterDataId) => {
+      if (!selectedMasterDataId) return true;
       const id = normalizeId(masterDataId);
       if (id === null || isNaN(id)) return false;
       return !selectedMasterDataId || id === selectedMasterDataId;
     };
 
-    const list =
-      processTypes && processTypes.length > 0
-        ? processTypes
-        : [
-            { id: 1, name: "Mộc" },
-            { id: 2, name: "PU" },
-            { id: 3, name: "PK" },
-            { id: 4, name: "Đá" },
-          ];
+    const list = processTypes || [];
 
     const categories = list.map((p) => (p.name || "").toUpperCase());
     const thoValues = [];
@@ -1745,13 +1785,13 @@ function ProcessDistributionChart({
           if (isSelectedMasterData(itemId)) {
             const itemProcId = normalizeId(
               item.idProcessType ||
-                item.processType?.id ||
-                item.masterDataApp?.idProcessType ||
-                item.masterDataApp?.processType?.id ||
-                p.idProcessType ||
-                p.boqAreaMapping?.idProcessType ||
-                p.boqAreaMapping?.masterDataApp?.idProcessType ||
-                p.boqAreaMapping?.masterDataApp?.processType?.id,
+              item.processType?.id ||
+              item.masterDataApp?.idProcessType ||
+              item.masterDataApp?.processType?.id ||
+              p.idProcessType ||
+              p.boqAreaMapping?.idProcessType ||
+              p.boqAreaMapping?.masterDataApp?.idProcessType ||
+              p.boqAreaMapping?.masterDataApp?.processType?.id,
             );
 
             if (itemProcId === Number(proc.id)) {
@@ -1764,8 +1804,8 @@ function ProcessDistributionChart({
                 if (empId !== null && !isNaN(empId) && isSelectedEmp(empId)) {
                   const skillId = normalizeId(
                     emp?.skillLevel?.id ||
-                      emp?.idSkillLevel ||
-                      part.idSkillLevel,
+                    emp?.idSkillLevel ||
+                    part.idSkillLevel,
                   );
                   if (skillId === 1) {
                     thoSet.add(empId);
@@ -1846,11 +1886,14 @@ function ProcessDistributionChart({
           type: "category",
           data: categories,
           axisLine: { lineStyle: { color: "#e8e8e8" } },
-          axisTick: { show: false },
+          axisTick: { alignWithLabel: true },
           axisLabel: {
             color: "#262626",
             fontWeight: "bold",
             fontSize: 12,
+            interval: 0,
+            rotate: 45,
+            hideOverlap: false
           },
         },
         yAxis: {
@@ -1991,6 +2034,7 @@ function MobilizationTrendChart({
     };
 
     const isSelectedMasterData = (masterDataId) => {
+      if (!selectedMasterDataId) return true;
       const id = normalizeId(masterDataId);
       if (id === null || isNaN(id)) return false;
       return !selectedMasterDataId || id === selectedMasterDataId;
@@ -2029,9 +2073,9 @@ function MobilizationTrendChart({
       return items.some((item) =>
         isSelectedMasterData(
           item.idMasterDataApp ||
-            item.masterDataApp?.id ||
-            p.idBoqAreaMapping ||
-            p.boqAreaMapping?.idMasterDataApp,
+          item.masterDataApp?.id ||
+          p.idBoqAreaMapping ||
+          p.boqAreaMapping?.idMasterDataApp,
         ),
       );
     };
@@ -2237,6 +2281,7 @@ function InstallationPlanDetailCard({
     };
 
     const isSelectedMasterData = (masterDataId) => {
+      if (!selectedMasterDataId) return true;
       const id = normalizeId(masterDataId);
       if (id === null || isNaN(id)) return false;
       return !selectedMasterDataId || id === selectedMasterDataId;
@@ -2290,6 +2335,7 @@ function InstallationPlanDetailCard({
       const mainQty =
         plan.boqAreaMapping?.quantity ||
         validItems[0]?.quantity ||
+        validItems[0]?.plannedQuantity ||
         validItems[0]?.masterDataApp?.quantity ||
         "";
       const mainUnit =
@@ -2315,17 +2361,10 @@ function InstallationPlanDetailCard({
 
         const itemUnitPrice = Number(
           item.unitPrice ||
-            item.masterDataApp?.unitPrice ||
-            plan.boqAreaMapping?.unitPrice ||
-            0,
+          item.masterDataApp?.unitPrice ||
+          plan.boqAreaMapping?.unitPrice ||
+          0,
         );
-        const itemTotalAmt =
-          item.totalAmount != null
-            ? Number(item.totalAmount)
-            : Number(itemQty || 0) * itemUnitPrice;
-
-        mainTotalAmount += itemTotalAmt;
-
         const participants = (item.executionPlanParticipants || []).filter(
           (part) => {
             const empId = normalizeId(
@@ -2334,6 +2373,17 @@ function InstallationPlanDetailCard({
             return isSelectedEmp(empId);
           },
         );
+
+        const itemTotalAmt = plan.isNonBoq
+          ? participants.reduce(
+            (sum, part) => sum + Number(part.actualTotalAmount || 0),
+            0,
+          )
+          : item.totalAmount != null
+            ? Number(item.totalAmount)
+            : Number(itemQty || 0) * itemUnitPrice;
+
+        mainTotalAmount += itemTotalAmt;
 
         const thoWorkers = [];
         const phuWorkers = [];
@@ -2392,6 +2442,8 @@ function InstallationPlanDetailCard({
         return {
           id: item.id || Math.random(),
           subItemName,
+          constructionCodeName:
+            item.constructionCode?.code || item.constructionCode?.name || "",
           processTypeName: processTypeName.toUpperCase(),
           quantity: itemQty,
           unit: itemUnit,
@@ -2404,6 +2456,7 @@ function InstallationPlanDetailCard({
 
       result.push({
         id: plan.id || planIdx,
+        planType: plan.isNonBoq ? "Non BOQ" : "BOQ",
         stt,
         projectName,
         projectCode,
@@ -2427,6 +2480,7 @@ function InstallationPlanDetailCard({
       key: `main-${group.id}`,
       isParent: true,
       stt: group.stt,
+      planType: group.planType,
       projectName: group.projectName,
       projectCode: group.projectCode,
       areaName: group.areaName,
@@ -2438,19 +2492,20 @@ function InstallationPlanDetailCard({
       children:
         group.subItems.length > 0
           ? group.subItems.map((sub) => ({
-              key: `sub-${group.id}-${sub.id}`,
-              isParent: false,
-              projectCode: group.projectCode,
-              areaName: group.areaName,
-              subItemName: sub.subItemName,
-              processTypeName: sub.processTypeName,
-              quantity: sub.quantity,
-              unit: sub.unit,
-              totalAmount: sub.totalAmount,
-              workerCount: sub.workerCount,
-              thoList: sub.thoList,
-              phuList: sub.phuList,
-            }))
+            key: `sub-${group.id}-${sub.id}`,
+            isParent: false,
+            projectCode: group.projectCode,
+            areaName: group.areaName,
+            subItemName: sub.subItemName,
+            constructionCodeName: sub.constructionCodeName,
+            processTypeName: sub.processTypeName,
+            quantity: sub.quantity,
+            unit: sub.unit,
+            totalAmount: sub.totalAmount,
+            workerCount: sub.workerCount,
+            thoList: sub.thoList,
+            phuList: sub.phuList,
+          }))
           : undefined, // không có con thì không hiện nút mở
     }));
   }, [groupedData]);
@@ -2460,7 +2515,7 @@ function InstallationPlanDetailCard({
       title: "STT",
       dataIndex: "stt",
       key: "stt",
-      width: 50,
+      width: 80,
       align: "center",
       render: (_, record) =>
         record.isParent ? (
@@ -2510,6 +2565,16 @@ function InstallationPlanDetailCard({
         ),
     },
     {
+      title: "Phân loại",
+      dataIndex: "planType",
+      key: "planType",
+      width: 100,
+      align: "center",
+      render: (_, record) => record.isParent
+        ? <Tag color={record.planType === "Non BOQ" ? "orange" : "blue"}>{record.planType}</Tag>
+        : null,
+    },
+    {
       title: "Hạng Mục/Công Đoạn",
       dataIndex: "mainItemName",
       key: "mainItemName",
@@ -2550,6 +2615,16 @@ function InstallationPlanDetailCard({
             {record.processTypeName}
           </Tag>
         ),
+    },
+    {
+      title: "Phân loại công việc",
+      dataIndex: "constructionCodeName",
+      key: "constructionCodeName",
+      width: 150,
+      align: "center",
+      render: (_, record) => record.isParent || !record.constructionCodeName
+        ? null
+        : <Tag color="geekblue">{record.constructionCodeName}</Tag>,
     },
     {
       title: "Khối Lượng",
@@ -2605,9 +2680,10 @@ function InstallationPlanDetailCard({
         ),
     },
     {
-      title: "Nhân viên thực hiện",
+      title: "CN thi công",
       dataIndex: "workers",
       key: "workers",
+      width: 200,
       render: (_, record) => {
         if (record.isParent) {
           return null;
@@ -2621,7 +2697,7 @@ function InstallationPlanDetailCard({
                 color="blue"
                 size="small"
                 style={{
-                  padding: 4,
+                  padding: '1px 4px',
                   margin: 0,
                   display: "inline-flex",
                   alignItems: "center",
@@ -2684,6 +2760,17 @@ function InstallationPlanDetailCard({
     );
   }, [tableDataSource]);
 
+  const expandableRowKeys = tableDataSource
+    .filter((row) => row.children && row.children.length > 0)
+    .map((row) => row.key);
+  const allRowsExpanded =
+    expandableRowKeys.length > 0 &&
+    expandableRowKeys.every((key) => expandedRowKeys.includes(key));
+
+  const toggleExpandAll = () => {
+    setExpandedRowKeys(allRowsExpanded ? [] : expandableRowKeys);
+  };
+
   const handleExportExcel = async () => {
     try {
       setExportLoading(true);
@@ -2700,10 +2787,12 @@ function InstallationPlanDetailCard({
         [],
         [
           "STT",
+          "Phân loại",
           "Dự Án",
           "Khu Vực Thi Công",
           "Hạng Mục / Công Đoạn",
           "Công Đoạn",
+          "Phân loại công việc",
           "Khối Lượng",
           "Trị Giá Lắp Đặt (VNĐ)",
           "SL Nhân Viên",
@@ -2714,9 +2803,11 @@ function InstallationPlanDetailCard({
       groupedData.forEach((group) => {
         excelRows.push([
           group.stt,
+          group.planType,
           group.projectName,
           group.areaName,
           group.mainItemName,
+          "",
           "",
           `${group.mainQty} ${group.mainUnit}`,
           group.mainTotalAmount,
@@ -2741,10 +2832,12 @@ function InstallationPlanDetailCard({
 
           excelRows.push([
             "",
+            group.planType,
             group.projectCode,
             group.areaName,
             `${sub.subItemName} - ${sub.processTypeName}`,
             sub.processTypeName,
+            sub.constructionCodeName,
             `${sub.quantity} ${sub.unit}`,
             sub.totalAmount,
             `${sub.workerCount} người`,
@@ -2757,10 +2850,12 @@ function InstallationPlanDetailCard({
 
       worksheet["!cols"] = [
         { wch: 6 },
-        { wch: 20 },
-        { wch: 30 },
-        { wch: 40 },
+        { wch: 14 },
+        { wch: 24 },
+        { wch: 28 },
+        { wch: 38 },
         { wch: 15 },
+        { wch: 24 },
         { wch: 15 },
         { wch: 22 },
         { wch: 15 },
@@ -2822,6 +2917,9 @@ function InstallationPlanDetailCard({
       }
       extra={
         <Flex align="center" gap={12}>
+          <Button onClick={toggleExpandAll} disabled={!expandableRowKeys.length}>
+            {allRowsExpanded ? "Đóng tất cả" : "Mở rộng tất cả"}
+          </Button>
           <Button
             icon={<CloudDownloadOutlined />}
             onClick={handleExportExcel}
@@ -2846,15 +2944,12 @@ function InstallationPlanDetailCard({
         pagination={{ pageSize: 10 }}
         size="small"
         bordered
-        scroll={{ x: 1100 }}
-        defaultExpandAllRows
-        // expandable={{
-        //     expandedRowKeys,
-        //     onExpandedRowsChange: (keys) => setExpandedRowKeys(keys),
-        //     expandRowByClick: true,          // bấm vào cả dòng cha để mở/đóng
-        //     indentSize: 0,                   // bỏ thụt lề để giữ layout cột như cũ
-        //     rowExpandable: (record) => record.isParent && record.children?.length > 0,
-        // }}
+        scroll={{ x: 1100, y: 512 }}
+        expandable={{
+          expandedRowKeys,
+          onExpandedRowsChange: (keys) => setExpandedRowKeys(keys),
+          rowExpandable: (record) => record.isParent && record.children?.length > 0,
+        }}
         onRow={(record) => ({
           style: {
             backgroundColor: record.isParent ? "#ffffff" : "#fafafa",
