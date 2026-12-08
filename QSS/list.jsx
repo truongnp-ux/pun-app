@@ -51,7 +51,6 @@ const { useState, useEffect, useCallback, useMemo, useRef } = React;
 
 const UID = ctx.model?.uid;
 const WORKFLOW_KEY = "mysj5aaqk4t";
-const MAX_PLUS_PERCENT = 1.3;
 
 // =========================================================
 // EVENT BUS CHO FILTER & STATE MANAGEMENT
@@ -95,6 +94,7 @@ if (typeof window !== 'undefined') {
 // CONSTANTS & CONFIGURATION
 // =========================================================
 const MAIN_COLLECTION = 'PUN_TP_QSS_Declaration_Items';
+const SYSTEM_CONFIG_COLLECTION = 'PUN_System_Configurations';
 const SM_PROJECT_COLLECTION = 'PUN_SM_MDProjects';
 const MATERIAL_DECLARATION_COLLECTION = 'PUN_TP_QSS_Material_Declaration';
 const SUB_RELATION = 'materialDeclarations';
@@ -519,6 +519,40 @@ const Component = () => {
   const [expandedRowKeys, setExpandedRowKeys] = useState([]);
   const [isPunQSS, setisPunQSS] = useState(false);
   const [rolesLoaded, setRolesLoaded] = useState(false);
+  const [maxPlusPercent, setMaxPlusPercent] = useState(1.3);
+
+  useEffect(() => {
+    let active = true;
+    const loadMaxPlusPercent = async () => {
+      try {
+        const response = await ctx.request({
+          url: `${SYSTEM_CONFIG_COLLECTION}:list`,
+          method: 'get',
+          params: {
+            page: 1,
+            pageSize: 100,
+            fields: ['id', 'code', 'value'],
+            filter: JSON.stringify({ code: { $eq: 'MAX_PLUS_PERCENT' } }),
+          },
+        });
+        const config = (response?.data?.data || []).find(
+          (item) => String(item?.code || '').trim().toUpperCase() === 'MAX_PLUS_PERCENT'
+        );
+        const configuredValue = Number(config?.value);
+        if (Number.isFinite(configuredValue) && configuredValue > 0 && active) {
+          setMaxPlusPercent(configuredValue);
+        } else {
+          console.warn('Cấu hình MAX_PLUS_PERCENT không tồn tại hoặc value không hợp lệ; sử dụng mặc định 1.3.');
+        }
+      } catch (error) {
+        console.error('Load MAX_PLUS_PERCENT configuration error:', error);
+      }
+    };
+    loadMaxPlusPercent();
+    return () => { active = false; };
+  }, []);
+
+  const maxPlusPercentLabel = `${formatNumber((maxPlusPercent - 1) * 100)}%`;
 
   useEffect(() => {
     let active = true;
@@ -931,12 +965,12 @@ const Component = () => {
         const ordeType = r.orderType;
         const installedQtyCal = r.declarationItem.materialDeclarations?.filter(d => orderId == d.orderId && d.orderType == ordeType).reduce((sum, d) => sum + Number(d.quantity || 0), 0);
         const installedQty = r.installedQuantity || installedQtyCal;
-        const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * MAX_PLUS_PERCENT - Number(installedQty || 0));
+        const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * maxPlusPercent - Number(installedQty || 0));
         const remainingQty = remainingQtyCal;
         return (
           <Flex vertical gap={4}>
             <Typography.Text>{`SL Đặt hàng PO: ${formatNumber(Number(v || 0))} ${r.orderUnit}`}</Typography.Text>
-            <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+30%</span>):{`${formatNumber(Number(v || 0) * MAX_PLUS_PERCENT)} ${r.orderUnit}`}</Typography.Text>
+            <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+{maxPlusPercentLabel}</span>):{`${formatNumber(Number(v || 0) * maxPlusPercent)} ${r.orderUnit}`}</Typography.Text>
             <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã khai báo: ${`${formatNumber(installedQty)} ${r.orderUnit}`}`}</Typography.Text>
             <Typography.Text style={{ color: '#0047e0ff' }}>{`SL còn lại: ${`${formatNumber(remainingQty)} ${r.orderUnit}`}`}</Typography.Text>
           </Flex>
@@ -1193,7 +1227,7 @@ const Component = () => {
             .filter((d) => orderId == d.orderId && d.orderType == orderType)
             .reduce((sum, d) => sum + Number(d.quantity || 0), 0);
           const installedQty = r.installedQuantity ?? installedQtyCal;
-          const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * MAX_PLUS_PERCENT - Number(installedQty || 0));
+          const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * maxPlusPercent - Number(installedQty || 0));
           const remainingQty = remainingQtyCal;
 
           excelRows.push([

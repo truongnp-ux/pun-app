@@ -65,7 +65,6 @@ const {
 
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
 const dayjs = ctxDayjs || window.dayjs;
-const MAX_PLUS_PERCENT = 1.3;
 
 // =========================================================
 // COLLECTIONS & CONFIGURATION
@@ -78,6 +77,7 @@ const VENDOR_COLLECTION = 'MD_Vendor';
 const DECLARATION_ITEMS_COLLECTION = 'PUN_TP_QSS_Declaration_Items';
 const MATERIAL_DECLARATION_COLLECTION = 'PUN_TP_QSS_Material_Declaration';
 const ATTACHMENT_COLLECTION = 'PUN_Attachments';
+const SYSTEM_CONFIG_COLLECTION = 'PUN_System_Configurations';
 // TODO: thay bằng key workflow thực tế. Workflow nhận actionType và tham số trong data.
 const THAU_PHU_QUERY_WORKFLOW_KEY = 'xuzoz37208z';
 const THAU_PHU_QUERY_WORKFLOW_TRIGGER = 'workflows';
@@ -195,12 +195,6 @@ const parseExcelQuantity = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-const getDeclaredQuantityLimit = (row) => Math.min(
-  Math.max(0, Number(row?.orderQuantity || 0) * MAX_PLUS_PERCENT),
-  Math.max(0, Number(row?.remainingQuantity || 0)),
-);
-
-
 // =========================================================
 // COMPONENT CHÍNH
 // =========================================================
@@ -222,6 +216,44 @@ const CreateDeclarationComponent = () => {
   const projectSearchTimeoutRef = useRef(null);
   const [isPunQSS, setIsPunQSS] = useState(false);
   const [rolesLoaded, setRolesLoaded] = useState(false);
+  const [maxPlusPercent, setMaxPlusPercent] = useState(1.3);
+
+  useEffect(() => {
+    let active = true;
+    const loadMaxPlusPercent = async () => {
+      try {
+        const response = await ctx.request({
+          url: `${SYSTEM_CONFIG_COLLECTION}:list`,
+          method: 'get',
+          params: {
+            page: 1,
+            pageSize: 100,
+            fields: ['id', 'code', 'value'],
+            filter: JSON.stringify({ code: { $eq: 'MAX_PLUS_PERCENT' } }),
+          },
+        });
+        const config = (response?.data?.data || []).find(
+          (item) => String(item?.code || '').trim().toUpperCase() === 'MAX_PLUS_PERCENT'
+        );
+        const configuredValue = Number(config?.value);
+        if (Number.isFinite(configuredValue) && configuredValue > 0 && active) {
+          setMaxPlusPercent(configuredValue);
+        } else {
+          console.warn('Cấu hình MAX_PLUS_PERCENT không tồn tại hoặc value không hợp lệ; sử dụng mặc định 1.3.');
+        }
+      } catch (error) {
+        console.error('Load MAX_PLUS_PERCENT configuration error:', error);
+      }
+    };
+    loadMaxPlusPercent();
+    return () => { active = false; };
+  }, []);
+
+  const getDeclaredQuantityLimit = (row) => Math.min(
+    Math.max(0, Number(row?.orderQuantity || 0) * maxPlusPercent),
+    Math.max(0, Number(row?.remainingQuantity || 0)),
+  );
+  const maxPlusPercentLabel = `${formatNumber((maxPlusPercent - 1) * 100)}%`;
 
   useEffect(() => {
     let active = true;
@@ -872,8 +904,8 @@ const CreateDeclarationComponent = () => {
           // SL đã khai báo = tổng quantity từ materialDeclarations của reportBoqId này
           const installedQty = declarations?.length > 0 ? declarations?.reduce((sum, d) => sum + Number(d.quantity || 0), 0) : 0;
           const actualRemainingQty = Math.max(0, orderQty - installedQty);
-          // Cho phép tổng khai báo lũy kế đến orderQuantity + 30%.
-          const remainingQty = Number((orderQty * MAX_PLUS_PERCENT - installedQty).toFixed(10));
+          // Cho phép tổng khai báo lũy kế theo cấu hình MAX_PLUS_PERCENT.
+          const remainingQty = Number((orderQty * maxPlusPercent - installedQty).toFixed(10));
           console.log('data:', orderQty, installedQty, remainingQty);
 
           return {
@@ -1253,7 +1285,7 @@ const CreateDeclarationComponent = () => {
         if (quantity === null || quantity <= 0) {
           errors.push(`Dòng ${lineNumber}: Số lượng lắp đặt phải là số lớn hơn 0.`);
         } else if (quantity > getDeclaredQuantityLimit(currentRow)) {
-          errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt giới hạn orderQuantity + 30% (${formatNumber(getDeclaredQuantityLimit(currentRow))}).`);
+          errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt giới hạn orderQuantity + ${maxPlusPercentLabel} (${formatNumber(getDeclaredQuantityLimit(currentRow))}).`);
         }
 
         if (area && quantity !== null && quantity > 0 && quantity <= getDeclaredQuantityLimit(currentRow)) {
@@ -1295,7 +1327,7 @@ const CreateDeclarationComponent = () => {
       });
       groupedQuantities.forEach((group) => {
         if (group.quantity > group.maxQuantity) {
-          errors.push(`PO ${group.po} / Line ${group.poLine}: tổng số lượng ${group.quantity} vượt orderQuantity + 30% (${group.maxQuantity}).`);
+          errors.push(`PO ${group.po} / Line ${group.poLine}: tổng số lượng ${group.quantity} vượt orderQuantity + ${maxPlusPercentLabel} (${group.maxQuantity}).`);
         }
       });
 
@@ -1452,7 +1484,7 @@ const CreateDeclarationComponent = () => {
         const maxQuantity = getDeclaredQuantityLimit(invalidDeclaredQuantity);
         const messageText = !Number.isFinite(quantity) || quantity <= 0
           ? 'Vui lòng nhập "Số lượng lắp đặt" lớn hơn 0!'
-          : `Số lượng lắp đặt không được vượt quá orderQuantity + 30% (${formatNumber(maxQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
+          : `Số lượng lắp đặt không được vượt quá orderQuantity + ${maxPlusPercentLabel} (${formatNumber(maxQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
         message.error(messageText);
         return;
       }
@@ -1801,7 +1833,7 @@ const CreateDeclarationComponent = () => {
             Thực tế: {formatNumber(r.actualRemainingQuantity)} {r.orderUnit || r.baseUnitOfMeasure}
           </Typography.Text>
           <Typography.Text strong style={{ color: v > 0 ? '#1f00e8ff' : '#cf1322', fontWeight: 600 }}>
-            +30%: {formatNumber(v)} {r.orderUnit || r.baseUnitOfMeasure}
+            +{maxPlusPercentLabel}: {formatNumber(v)} {r.orderUnit || r.baseUnitOfMeasure}
           </Typography.Text>
         </Flex>
       ),
@@ -1820,7 +1852,7 @@ const CreateDeclarationComponent = () => {
             {
               validator: (_, value) => value == null || Number(value) <= getDeclaredQuantityLimit(record)
                 ? Promise.resolve()
-                : Promise.reject(new Error(`Tối đa orderQuantity + 30%: ${formatNumber(getDeclaredQuantityLimit(record))}`)),
+                : Promise.reject(new Error(`Tối đa orderQuantity + ${maxPlusPercentLabel}: ${formatNumber(getDeclaredQuantityLimit(record))}`)),
             },
           ] : []}
           style={{ marginBottom: 0 }}
