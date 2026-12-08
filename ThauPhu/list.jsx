@@ -978,7 +978,7 @@ const Component = () => {
       dataIndex: 'createdBy',
       key: 'createdBy',
       width: 150,
-      render: (creator) => {
+      render: (creator, record) => {
         const nickname = creator?.nickname;
         if (!nickname) {
           return null;
@@ -988,7 +988,10 @@ const Component = () => {
         return (
           <Flex gap={4} justify="start" align="center">
             <Avatar style={{ backgroundColor: creatorColor }}>{<UserOutlined />}</Avatar>
-            <Typography.Text style={{ flex: 1 }}>{nickname}</Typography.Text>
+            <Flex vertical gap={2} style={{ flex: 1 }}>
+              <Typography.Text style={{ flex: 1 }}>{nickname}</Typography.Text>
+              {isPunSM && isCurrentUserCreator(record) && <Tag color="green" style={{ width: 'fit-content' }}>SM</Tag>}
+            </Flex>
           </Flex>
         );
       },
@@ -1399,13 +1402,16 @@ const Component = () => {
       dataIndex: 'createdBy',
       key: 'createdBy',
       width: 160,
-      render: (creator) => {
+      render: (creator, record) => {
         const name = creator?.nickname || creator?.username;
         if (!name) return <Typography.Text type="secondary">-</Typography.Text>;
         return (
           <Flex gap={6} align="center">
-            <Avatar size="small" style={{ backgroundColor: getColorByString(name) }}><UserOutlined /></Avatar>
-            <Typography.Text>{name}</Typography.Text>
+            <Avatar style={{ backgroundColor: getColorByString(name) }}><UserOutlined /></Avatar>
+            <Flex vertical gap={2} style={{ flex: 1 }}>
+              <Typography.Text style={{ flex: 1 }}>{name}</Typography.Text>
+              {isPunSM && isCurrentUserCreator(record) && <Tag color="green" style={{ width: 'fit-content' }}>SM</Tag>}
+            </Flex>
           </Flex>
         );
       },
