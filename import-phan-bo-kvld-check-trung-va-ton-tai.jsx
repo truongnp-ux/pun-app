@@ -1092,11 +1092,11 @@ function MasterItemPicker({ open, onClose }) {
             filter: JSON.stringify(
               search
                 ? {
-                    $or: [
-                      { Name: { $includes: search } },
-                      { Project_definition: { $includes: search } },
-                    ],
-                  }
+                  $or: [
+                    { Name: { $includes: search } },
+                    { Project_definition: { $includes: search } },
+                  ],
+                }
                 : {},
             ),
           });
@@ -1159,9 +1159,9 @@ function MasterItemPicker({ open, onClose }) {
           setRecords(rows);
           setTotal(
             response?.data?.meta?.count ??
-              response?.data?.meta?.total ??
-              response?.data?.total ??
-              rows.length,
+            response?.data?.meta?.total ??
+            response?.data?.total ??
+            rows.length,
           );
         } catch (error) {
           if (!cancelled) message.error("Không thể tải danh sách hạng mục.");

@@ -192,7 +192,9 @@ const parseExcelQuantity = (value) => {
       ? text.replace(/\./g, '').replace(',', '.')
       : text.replace(/,/g, '');
   } else if (text.includes(',')) {
-    text = text.replace(',', '.');
+    // formatNumber writes en-US thousands separators (for example, "1,234").
+    // Keep support for decimal-comma input such as "1,5".
+    text = /^-?\d{1,3}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text.replace(',', '.');
   }
   const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : null;
@@ -1191,10 +1193,10 @@ const CreateDeclarationComponent = () => {
         [IMPORT_EXCEL_HEADERS[5]]: row.po || '',
         [IMPORT_EXCEL_HEADERS[6]]: row.poLine || '',
         [IMPORT_EXCEL_HEADERS[7]]: 'Đã có PO',
-        [IMPORT_EXCEL_HEADERS[8]]: Number(row.orderQuantity || 0),
-        [IMPORT_EXCEL_HEADERS[9]]: Number(row.remainingQuantity || 0),
+        [IMPORT_EXCEL_HEADERS[8]]: formatNumber(row.orderQuantity),
+        [IMPORT_EXCEL_HEADERS[9]]: formatNumber(row.remainingQuantity),
         [IMPORT_EXCEL_HEADERS[10]]: areaById.get(String(row.areaId)) || '',
-        [IMPORT_EXCEL_HEADERS[11]]: row.remainingQuantity > 0 && Number(row.declaredQuantity) > 0 ? Number(row.declaredQuantity) : '',
+        [IMPORT_EXCEL_HEADERS[11]]: row.remainingQuantity > 0 && Number(row.declaredQuantity) > 0 ? formatNumber(row.declaredQuantity) : '',
         [IMPORT_EXCEL_HEADERS[12]]: row.note || '',
       }));
       noPoBoqs.forEach((boq) => dataRows.push({

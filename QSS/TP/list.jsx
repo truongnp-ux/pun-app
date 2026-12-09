@@ -94,6 +94,8 @@ if (typeof window !== 'undefined') {
 // CONSTANTS & CONFIGURATION
 // =========================================================
 const MAIN_COLLECTION = 'PUN_TP_QSS_Declaration_Items';
+const TP_DECLARATION_ITEMS_COLLECTION = 'PUN_TP_Declaration_Items';
+const TP_CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_TP_Construction_Declaration';
 const SYSTEM_CONFIG_COLLECTION = 'PUN_System_Configurations';
 const MATERIAL_DECLARATION_COLLECTION = 'PUN_TP_QSS_Material_Declaration';
 const SUB_RELATION = 'materialDeclarations';
@@ -778,6 +780,24 @@ const Component = () => {
     }
 
     try {
+      const reportBoqId = record?.reportBoqId ?? record?.reportBoq?.id;
+      if (reportBoqId != null) {
+        const productionItemsResponse = await ctx.request({
+          url: `${TP_DECLARATION_ITEMS_COLLECTION}:list`,
+          method: 'get',
+          params: {
+            page: 1,
+            pageSize: 1,
+            fields: ['id', 'reportBoqId'],
+            filter: JSON.stringify({ reportBoqId: { $eq: reportBoqId } }),
+          },
+        });
+        if ((productionItemsResponse?.data?.data || []).length > 0) {
+          message.error('Hạng mục đã được khai báo sản lượng. Không thể xoá.');
+          return;
+        }
+      }
+
       await ctx.request({
         url: `${MAIN_COLLECTION}:destroy?filterByTk=${recordId}`,
         method: 'post',
@@ -836,6 +856,40 @@ const Component = () => {
     }
 
     try {
+      if (record?.orderId != null && record?.orderType) {
+        const productionDeclarationsResponse = await ctx.request({
+          url: `${TP_CONSTRUCTION_DECLARATION_COLLECTION}:list`,
+          method: 'get',
+          params: {
+            page: 1,
+            pageSize: 1,
+            fields: ['id', 'installedQuantity'],
+            filter: JSON.stringify({
+              $and: [
+                { orderId: { $eq: record.orderId } },
+                { orderType: { $eq: record.orderType } },
+              ],
+            }),
+          },
+        });
+        const productionDeclaration = productionDeclarationsResponse?.data?.data?.[0];
+        if (productionDeclaration) {
+          const currentCumulativeMaterialQuantity = Number(record?.installedQuantity) || 0;
+          const deletingQuantity = Number(record?.quantity) || 0;
+          const remainingMaterialQuantity = currentCumulativeMaterialQuantity - deletingQuantity;
+          const productionQuantity = Number(productionDeclaration.installedQuantity) || 0;
+
+          if (remainingMaterialQuantity < productionQuantity) {
+            const orderUnit = record?.orderUnit || '';
+            message.error(
+              `Không thể xoá: tổng số lượng vật tư sau khi xoá (${formatNumber(remainingMaterialQuantity)} ${orderUnit}) `
+              + `thấp hơn số lượng đã khai báo sản lượng (${formatNumber(productionQuantity)} ${orderUnit}).`
+            );
+            return;
+          }
+        }
+      }
+
       const url =
         `${MATERIAL_DECLARATION_COLLECTION}:trigger?` +
         `filterByTk=${recordId}` +

@@ -1,0 +1,2097 @@
+const { React, antd, antdIcons } = ctx.libs;
+
+const {
+  Alert,
+  Select,
+  Input,
+  Button,
+  Upload,
+  Typography,
+  Space,
+  Card,
+  Tag,
+  Table,
+  Modal,
+  Flex,
+  message,
+} = antd;
+
+const {
+  InboxOutlined,
+  DownloadOutlined,
+  FileExcelOutlined,
+  DeleteOutlined,
+  UploadOutlined,
+  SearchOutlined,
+  CheckCircleOutlined,
+} = antdIcons;
+
+const { Dragger } = Upload;
+const { Text } = Typography;
+
+/* =========================================================
+ * CONFIG
+ * ========================================================= */
+
+const CONFIG = {
+  MASTER_COLLECTION: "PUN_Master_Data_App",
+
+  AREA_COLLECTION: "PUN_Areas",
+
+  MAPPING_COLLECTION: "PUN_BOQ_Area_Mapping",
+
+  EXCEL_HEADERS: [
+    "Tên hạng mục",
+    "Mã BOQ",
+    "Khu vực/Tên đầy đủ",
+    "Số lượng gốc",
+    "Số lượng tổng",
+    "Đơn vị",
+    "Số lượng đã phân bổ",
+    "Số lượng còn lại",
+  ],
+};
+
+/* =========================================================
+ * HELPERS
+ * ========================================================= */
+
+const toNumber = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return 0;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : 0;
+};
+
+const formatNumber = (value) => {
+  const number = toNumber(value);
+
+  return number.toLocaleString("vi-VN", {
+    maximumFractionDigits: 2,
+  });
+};
+
+const normalize = (value) => {
+  return String(value ?? "");
+};
+
+const normalizeKey = (value) => {
+  return normalize(value).toLowerCase();
+};
+
+/* =========================================================
+ * PARSE QUANTITY
+ * ========================================================= */
+
+const parseQuantity = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  let text = String(value);
+
+  if (text.includes(",") && text.includes(".")) {
+    if (text.lastIndexOf(",") > text.lastIndexOf(".")) {
+      text = text.replace(/\./g, "").replace(",", ".");
+    } else {
+      text = text.replace(/,/g, "");
+    }
+  } else if (text.includes(",")) {
+    text = text.replace(",", ".");
+  }
+
+  const number = Number(text);
+
+  return Number.isFinite(number) ? number : null;
+};
+
+/* =========================================================
+ * BUILD $INCLUDES FILTER
+ * ========================================================= */
+
+const buildIncludesFilter = (field, values) => {
+  const uniqueValues = [...new Set(values.filter(Boolean))];
+
+  if (uniqueValues.length === 0) {
+    return null;
+  }
+
+  if (uniqueValues.length === 1) {
+    return {
+      $and: [
+        {
+          [field]: {
+            $includes: uniqueValues[0],
+          },
+        },
+      ],
+    };
+  }
+
+  return {
+    $or: uniqueValues.map((value) => ({
+      $and: [
+        {
+          [field]: {
+            $includes: value,
+          },
+        },
+      ],
+    })),
+  };
+};
+
+/* =========================================================
+ * LOAD XLSX
+ * ========================================================= */
+
+const loadXLSX = async () => {
+  const mod = await ctx.importAsync("xlsx@0.18.5");
+
+  return mod?.default || mod;
+};
+
+/* =========================================================
+ * API - LIST
+ * ========================================================= */
+
+const listRecords = async (collection, params = {}) => {
+  const response = await ctx.request({
+    url: `${collection}:list`,
+
+    method: "get",
+
+    params: {
+      page: 1,
+      pageSize: 1000,
+      ...params,
+    },
+  });
+
+  return response?.data?.data || [];
+};
+
+/* =========================================================
+ * API - CREATE
+ * ========================================================= */
+
+const createMapping = async (data) => {
+  const response = await ctx.request({
+    url: `${CONFIG.MAPPING_COLLECTION}:create`,
+
+    method: "post",
+
+    data,
+  });
+
+  return response?.data?.data || response?.data;
+};
+
+/* =========================================================
+ * READ EXCEL
+ * ========================================================= */
+
+const readExcelFile = async (file) => {
+  const XLSX = await loadXLSX();
+
+  const arrayBuffer = await file.arrayBuffer();
+
+  const data = new Uint8Array(arrayBuffer);
+
+  const workbook = XLSX.read(data, {
+    type: "array",
+  });
+
+  if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+    throw new Error("File Excel không có Sheet.");
+  }
+
+  const sheetName = workbook.SheetNames[0];
+
+  const sheet = workbook.Sheets[sheetName];
+
+  if (!sheet) {
+    throw new Error("Không đọc được Sheet đầu tiên.");
+  }
+
+  const rows = XLSX.utils.sheet_to_json(sheet, {
+    defval: "",
+    raw: true,
+  });
+
+  return rows;
+};
+
+/* =========================================================
+ * VALIDATE EXCEL HEADERS
+ * ========================================================= */
+
+const validateExcelHeaders = (rows) => {
+  if (!rows || rows.length === 0) {
+    throw new Error("File Excel không có dữ liệu.");
+  }
+
+  const firstRow = rows[0];
+
+  const actualHeaders = Object.keys(firstRow);
+
+  const missingHeaders = CONFIG.EXCEL_HEADERS.filter(
+    (header) =>
+      header !== "Mã BOQ" &&
+      !actualHeaders.includes(header) &&
+      !(
+        header === "Tên hạng mục" &&
+        actualHeaders.includes("Master data app/Tên hạng mục")
+      ),
+  );
+
+  if (missingHeaders.length > 0) {
+    throw new Error(`File Excel thiếu cột: ${missingHeaders.join(", ")}`);
+  }
+};
+
+/* =========================================================
+ * PREPARE ROWS
+ * ========================================================= */
+
+const prepareRows = (rows) => {
+  return rows.map((row, index) => {
+    const itemName = normalize(
+      row["Tên hạng mục"] || row["Master data app/Tên hạng mục"],
+    );
+
+    const areaName = normalize(row["Khu vực/Tên đầy đủ"]);
+
+    const quantity = parseQuantity(row["Số lượng gốc"]);
+    const unit = row["Đơn vị"];
+    const allocatedQuantity = parseQuantity(row["Số lượng đã phân bổ"]);
+    const remainingQuantity = parseQuantity(row["Số lượng còn lại"]);
+
+    return {
+      excelRow: index + 2,
+
+      itemName,
+
+      boqCode: normalize(row["Mã BOQ"]).trim(),
+
+      areaName,
+
+      quantity,
+
+      unit,
+
+      allocatedQuantity,
+
+      remainingQuantity,
+
+      /* Master */
+
+      idMasterDataApp: null,
+
+      masterProjectId: null,
+
+      masterProjectName: null,
+
+      masterQuantity: null,
+
+      allocatedQuantity: null,
+
+      remainingQuantity: null,
+
+      /* Area */
+
+      idArea: null,
+
+      areaProjectId: null,
+
+      areaProjectName: null,
+
+      /* Group quantity */
+
+      groupTotalQuantity: null,
+
+      groupExceededQuantity: null,
+
+      /* Status */
+
+      status: "PENDING",
+
+      message: "",
+    };
+  });
+};
+
+/* =========================================================
+ * RESOLVE MASTER DATA
+ * ========================================================= */
+
+const resolveMasterData = async (rows) => {
+  const names = [
+    ...new Set(
+      rows
+        .filter((row) => row.status !== "DUPLICATE")
+        .map((row) => row.itemName)
+        .filter(Boolean),
+    ),
+  ];
+
+  if (names.length === 0) {
+    return rows;
+  }
+
+  const textFilter = buildIncludesFilter("itemName", names);
+
+  const filter = {
+    $and: [
+      textFilter,
+      {
+        parentId: {
+          $eq: null,
+        },
+      },
+    ],
+  };
+
+  console.log("[IMPORT] Master Data filter:", filter);
+
+  const masters = await listRecords(CONFIG.MASTER_COLLECTION, {
+    fields: [
+      "id",
+      "itemName",
+      "boqCode",
+      "idProject",
+      "parentId",
+      'quantity',
+      "totalQuantityV2",
+      "installedQuantityV2",
+      "remainingQuantityV2",
+      "sourceType",
+      "projectName",
+    ],
+
+    appends: ["Project"],
+
+    filter: JSON.stringify(filter),
+  });
+
+  console.log("[IMPORT] Master Data result:", masters);
+
+  const masterMap = new Map();
+
+  masters.forEach((item) => {
+    const key = normalizeKey(item.itemName);
+
+    if (item.parentId !== null && item.parentId !== undefined) {
+      return;
+    }
+
+    if (!masterMap.has(key)) masterMap.set(key, []);
+    masterMap.get(key).push(item);
+  });
+
+  return rows.map((row) => {
+    if (row.status === "DUPLICATE") {
+      return row;
+    }
+
+    const sameName = masterMap.get(normalizeKey(row.itemName)) || [];
+    const boqCode = normalize(row.boqCode).trim();
+    const candidates = boqCode
+      ? sameName.filter(item => normalize(item.boqCode).trim() === boqCode)
+      : sameName;
+
+    if (candidates.length > 1) {
+      return {
+        ...row,
+        status: "ERROR",
+        message: boqCode
+          ? "Có nhiều hạng mục cùng tên và Mã BOQ. Không thể xác định hạng mục duy nhất."
+          : "Có nhiều hạng mục trùng tên. Vui lòng bổ sung Mã BOQ để phân biệt.",
+      };
+    }
+    const master = candidates[0];
+
+    if (!master) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message:
+          boqCode
+            ? "Không tìm thấy hạng mục cha khớp Tên hạng mục và Mã BOQ."
+            : "Không tìm thấy hạng mục cha trong Master Data (parentId = null).",
+      };
+    }
+
+    const masterProjectName =
+      master.projectName || master.Project?.Name || master.project?.Name || "";
+
+    if (
+      master.idProject === null ||
+      master.idProject === undefined ||
+      master.idProject === ""
+    ) {
+      return {
+        ...row,
+
+        idMasterDataApp: master.id,
+
+        masterProjectId: null,
+
+        masterProjectName: masterProjectName,
+
+        masterQuantity: parseQuantity(master.totalQuantityV2),
+
+        allocatedQuantity: parseQuantity(master.installedQuantityV2),
+
+        remainingQuantity: parseQuantity(master.remainingQuantityV2),
+
+        status: "ERROR",
+
+        message: "Hạng mục chưa được gán dự án (idProject).",
+      };
+    }
+
+    let masterQuantity = parseQuantity(master.totalQuantityV2);
+
+    let allocatedQuantity = parseQuantity(master.installedQuantityV2);
+
+    let remainingQuantity = parseQuantity(master.remainingQuantityV2);
+
+    if (remainingQuantity === null && masterQuantity !== null) {
+      allocatedQuantity = allocatedQuantity || 0;
+
+      remainingQuantity = masterQuantity - allocatedQuantity;
+    }
+
+    return {
+      ...row,
+
+      idMasterDataApp: master.id,
+
+      masterProjectId: Number(master.idProject),
+
+      masterProjectName: masterProjectName,
+
+      masterQuantity,
+
+      allocatedQuantity,
+
+      remainingQuantity,
+    };
+  });
+};
+
+/* =========================================================
+ * RESOLVE AREA
+ *
+ * QUAN TRỌNG:
+ *
+ * Một tên khu vực có thể tồn tại ở nhiều dự án.
+ *
+ * Ví dụ:
+ *
+ * Block 3 Tầng 3 Căn 301
+ *
+ * có thể tồn tại ở:
+ *
+ * 1. PASSENGER CABIN - TÀU KHÁCH SỐ 3...
+ * 2. TÀU KHÁCH SỐ 3 (CREW PUBLIC)
+ *
+ * Vì vậy KHÔNG được Map:
+ *
+ *     areaName -> area
+ *
+ * vì sẽ chỉ giữ bản ghi đầu tiên.
+ *
+ * Phải:
+ *
+ *     areaName -> Area[]
+ *
+ * rồi chọn Area có:
+ *
+ *     area.f_IDProject === row.masterProjectId
+ *
+ * ========================================================= */
+
+const resolveAreas = async (rows) => {
+  const names = [
+    ...new Set(
+      rows
+        .filter((row) => row.status !== "DUPLICATE" && row.status !== "ERROR")
+        .map((row) => row.areaName)
+        .filter(Boolean),
+    ),
+  ];
+
+  if (names.length === 0) {
+    return rows;
+  }
+
+  const filter = buildIncludesFilter("fullName", names);
+
+  console.log("[IMPORT] Area filter:", filter);
+
+  /*
+   * Không loại trừ khu vực đã từng
+   * được mapping.
+   */
+
+  const areas = await listRecords(CONFIG.AREA_COLLECTION, {
+    fields: ["id", "fullName", "f_IDProject"],
+
+    appends: ["Project"],
+
+    filter: JSON.stringify(filter),
+  });
+
+  console.log("[IMPORT] Area result:", areas);
+
+  /*
+   * =====================================================
+   * GROUP ALL AREAS BY NAME
+   * =====================================================
+   */
+
+  const areasByName = new Map();
+
+  areas.forEach((area) => {
+    const key = normalizeKey(area.fullName);
+
+    if (!areasByName.has(key)) {
+      areasByName.set(key, []);
+    }
+
+    areasByName.get(key).push(area);
+  });
+
+  console.log("[IMPORT] Area grouped by name:", areasByName);
+
+  /*
+   * =====================================================
+   * RESOLVE TỪNG DÒNG
+   * =====================================================
+   */
+
+  return rows.map((row) => {
+    if (row.status === "DUPLICATE" || row.status === "ERROR") {
+      return row;
+    }
+
+    const candidates = areasByName.get(normalizeKey(row.areaName)) || [];
+
+    console.log("[IMPORT] Area candidates:", {
+      areaName: row.areaName,
+
+      masterProjectId: row.masterProjectId,
+
+      candidates,
+    });
+
+    /*
+     * Không tìm thấy khu vực
+     */
+
+    if (candidates.length === 0) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Không tìm thấy khu vực trong danh sách Khu vực.",
+      };
+    }
+
+    /*
+     * =================================================
+     * TÌM AREA CÙNG PROJECT VỚI MASTER
+     * =================================================
+     *
+     * Đây là phần sửa lỗi chính.
+     */
+
+    const matchedArea = candidates.find((area) => {
+      if (
+        area.f_IDProject === null ||
+        area.f_IDProject === undefined ||
+        area.f_IDProject === ""
+      ) {
+        return false;
+      }
+
+      return Number(area.f_IDProject) === Number(row.masterProjectId);
+    });
+
+    /*
+     * Nếu tìm thấy đúng project:
+     *
+     *     dùng matchedArea
+     *
+     * Nếu không:
+     *
+     *     lấy candidate đầu tiên
+     *
+     * để validateProject() vẫn có thể
+     * báo chính xác dự án đang bị lệch.
+     */
+
+    const area = matchedArea || candidates[0];
+
+    console.log("[IMPORT] Area selected:", {
+      areaName: row.areaName,
+
+      masterProjectId: row.masterProjectId,
+
+      matchedByProject: Boolean(matchedArea),
+
+      areaId: area?.id,
+
+      areaProjectId: area?.f_IDProject,
+    });
+
+    if (!area) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Không tìm thấy khu vực trong danh sách Khu vực.",
+      };
+    }
+
+    /*
+     * Project Name
+     */
+
+    const areaProjectName =
+      area.Project?.Name || area.project?.Name || area.projectName || "";
+
+    /*
+     * Khu vực chưa có project
+     */
+
+    if (
+      area.f_IDProject === null ||
+      area.f_IDProject === undefined ||
+      area.f_IDProject === ""
+    ) {
+      return {
+        ...row,
+
+        idArea: area.id,
+
+        areaProjectId: null,
+
+        areaProjectName: areaProjectName,
+
+        status: "ERROR",
+
+        message: "Khu vực chưa được gán dự án (f_IDProject).",
+      };
+    }
+
+    return {
+      ...row,
+
+      idArea: area.id,
+
+      areaProjectId: Number(area.f_IDProject),
+
+      areaProjectName: areaProjectName,
+    };
+  });
+};
+
+/* =========================================================
+ * VALIDATE PROJECT
+ * ========================================================= */
+
+const validateProject = (rows) => {
+  return rows.map((row) => {
+    if (row.status === "DUPLICATE" || row.status === "ERROR") {
+      return row;
+    }
+
+    const masterProjectId = row.masterProjectId;
+
+    const areaProjectId = row.areaProjectId;
+
+    const masterProjectName =
+      row.masterProjectName || `Dự án ${masterProjectId}`;
+
+    const areaProjectName = row.areaProjectName || `Dự án ${areaProjectId}`;
+
+    if (masterProjectId === null || masterProjectId === undefined) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Không xác định được dự án của hạng mục.",
+      };
+    }
+
+    if (areaProjectId === null || areaProjectId === undefined) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Không xác định được dự án của khu vực.",
+      };
+    }
+
+    if (Number(masterProjectId) !== Number(areaProjectId)) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: `Hạng mục "${row.itemName}" thuộc dự án "${masterProjectName}", nhưng khu vực thuộc dự án "${areaProjectName}". Không thể import.`,
+      };
+    }
+
+    return row;
+  });
+};
+
+/* =========================================================
+ * VALIDATE MASTER TOTAL QUANTITY
+ * ========================================================= */
+
+const validateMasterTotalQuantity = (rows) => {
+  const grouped = new Map();
+
+  rows.forEach((row) => {
+    if (row.status !== "NEW") {
+      return;
+    }
+
+    if (row.idMasterDataApp === null || row.idMasterDataApp === undefined) {
+      return;
+    }
+
+    const key = String(row.idMasterDataApp);
+
+    if (!grouped.has(key)) {
+      grouped.set(key, []);
+    }
+
+    grouped.get(key).push(row);
+  });
+
+  grouped.forEach((groupRows) => {
+    if (groupRows.length === 0) {
+      return;
+    }
+
+    const firstRow = groupRows[0];
+
+    const remainingQuantity = parseQuantity(firstRow.remainingQuantity);
+
+    const totalQuantity = groupRows.reduce(
+      (sum, row) => sum + (parseQuantity(row.quantity) || 0),
+      0,
+    );
+
+    groupRows.forEach((row) => {
+      row.groupTotalQuantity = totalQuantity;
+
+      if (remainingQuantity !== null && totalQuantity > remainingQuantity) {
+        row.groupExceededQuantity = totalQuantity - remainingQuantity;
+
+        row.status = "ERROR";
+
+        row.message = `Tổng số lượng import cho hạng mục "${row.itemName}" là ${totalQuantity}, vượt số lượng còn lại ${remainingQuantity}.`;
+      }
+    });
+  });
+
+  return rows;
+};
+
+/* =========================================================
+ * BASIC VALIDATE
+ * ========================================================= */
+
+const validateBasicRows = (rows) => {
+  return rows.map((row) => {
+    if (!row.itemName || !row.itemName.trim()) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Thiếu tên hạng mục.",
+      };
+    }
+
+    if (!row.areaName || !row.areaName.trim()) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Thiếu tên khu vực.",
+      };
+    }
+
+    if (
+      row.quantity === null ||
+      row.quantity === undefined ||
+      !Number.isFinite(Number(row.quantity))
+    ) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Số lượng không hợp lệ.",
+      };
+    }
+
+    if (Number(row.quantity) <= 0) {
+      return {
+        ...row,
+
+        status: "ERROR",
+
+        message: "Số lượng phải lớn hơn 0.",
+      };
+    }
+
+    return row;
+  });
+};
+
+/* =========================================================
+ * DUPLICATE IN EXCEL
+ * ========================================================= */
+
+const markExcelDuplicates = (rows) => {
+  const seen = new Map();
+
+  return rows.map((row) => {
+    if (row.status === "ERROR") {
+      return row;
+    }
+
+    const key = JSON.stringify([
+      normalizeKey(row.itemName),
+      normalize(row.boqCode).trim(),
+      normalizeKey(row.areaName),
+    ]);
+
+    if (seen.has(key)) {
+      return {
+        ...row,
+
+        status: "DUPLICATE",
+
+        message: `Trùng dữ liệu với dòng Excel ${seen.get(key)}.`,
+      };
+    }
+
+    seen.set(key, row.excelRow);
+
+    return row;
+  });
+};
+
+/* =========================================================
+ * VALIDATE ALL
+ * ========================================================= */
+
+const validateRows = async (excelRows) => {
+  let rows = prepareRows(excelRows);
+
+  /*
+   * Duplicate trong chính Excel
+   */
+
+  rows = markExcelDuplicates(rows);
+
+  /*
+   * Basic validation
+   */
+
+  rows = validateBasicRows(rows);
+
+  /*
+   * Resolve Master
+   */
+
+  rows = await resolveMasterData(rows);
+
+  /*
+   * Resolve Area
+   *
+   * Quan trọng:
+   * Master đã được resolve trước Area.
+   *
+   * Vì vậy resolveAreas() có thể dùng:
+   *
+   *     row.masterProjectId
+   *
+   * để chọn Area đúng Project.
+   */
+
+  rows = await resolveAreas(rows);
+
+  /*
+   * Validate Project
+   */
+
+  rows = validateProject(rows);
+
+  /*
+   * Các dòng hợp lệ trở thành NEW
+   */
+
+  rows = rows.map((row) => {
+    if (row.status === "PENDING") {
+      return {
+        ...row,
+
+        status: "NEW",
+      };
+    }
+
+    return row;
+  });
+
+  /*
+   * Validate tổng quantity
+   */
+
+  rows = validateMasterTotalQuantity(rows);
+
+  return rows;
+};
+
+/* =========================================================
+ * IMPORT ROWS
+ * ========================================================= */
+
+const importRows = async (rows, onProgress) => {
+  const newRows = rows.filter((row) => row.status === "NEW");
+
+  if (newRows.length === 0) {
+    throw new Error("Không có dòng hợp lệ để import.");
+  }
+
+  let successCount = 0;
+
+  let errorCount = 0;
+
+  const errors = [];
+
+  for (let index = 0; index < newRows.length; index++) {
+    const row = newRows[index];
+
+    try {
+      /*
+       * Safety check lần cuối
+       */
+
+      if (Number(row.masterProjectId) !== Number(row.areaProjectId)) {
+        throw new Error(
+          `Hạng mục "${row.itemName}" thuộc dự án "${row.masterProjectName}", nhưng khu vực thuộc dự án "${row.areaProjectName}". Không thể import.`,
+        );
+      }
+
+      if (!row.idMasterDataApp) {
+        throw new Error("Thiếu idMasterDataApp.");
+      }
+
+      if (!row.idArea) {
+        throw new Error("Thiếu idArea.");
+      }
+
+      const quantity = parseQuantity(row.quantity);
+
+      if (quantity === null || quantity <= 0) {
+        throw new Error("Số lượng không hợp lệ.");
+      }
+
+      /*
+       * Create Mapping
+       */
+
+      await createMapping({
+        idMasterDataApp: row.idMasterDataApp,
+
+        idArea: row.idArea,
+
+        quantity: quantity,
+      });
+
+      successCount++;
+    } catch (error) {
+      errorCount++;
+
+      errors.push({
+        excelRow: row.excelRow,
+
+        itemName: row.itemName,
+
+        areaName: row.areaName,
+
+        message: error?.message || "Import thất bại.",
+      });
+    }
+
+    if (typeof onProgress === "function") {
+      onProgress(Math.round(((index + 1) / newRows.length) * 100));
+    }
+  }
+
+  return {
+    successCount,
+    errorCount,
+    errors,
+  };
+};
+
+/* =========================================================
+ * APP
+ * ========================================================= */
+
+function MasterItemPicker({ open, onClose }) {
+  const { useState, useEffect } = React;
+  const [projects, setProjects] = useState([]);
+  const [projectSearch, setProjectSearch] = useState("");
+  const [project, setProject] = useState(null);
+  const [projectLoading, setProjectLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(1);
+  const [records, setRecords] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setProjectLoading(true);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const search = projectSearch.trim();
+          const rows = await listRecords("PUN_Projects", {
+            pageSize: 200,
+            fields: ["id", "Name", "Project_definition"],
+            sort: ["Project_definition"],
+            filter: JSON.stringify(
+              search
+                ? {
+                  $or: [
+                    { Name: { $includes: search } },
+                    { Project_definition: { $includes: search } },
+                  ],
+                }
+                : {},
+            ),
+          });
+          if (!cancelled) setProjects(rows);
+        } catch (error) {
+          if (!cancelled) message.error("Không thể tải danh sách dự án.");
+        } finally {
+          if (!cancelled) setProjectLoading(false);
+        }
+      },
+      projectSearch ? 500 : 0,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, projectSearch]);
+
+  useEffect(() => {
+    if (!open || !project) return;
+    let cancelled = false;
+    setLoading(true);
+    setRecords([]);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const conditions = [
+            { idProject: { $eq: project.value } },
+            { parentId: { $empty: true } },
+            { totalQuantityV2: { $gt: 0 } }
+          ];
+          const search = keyword.trim();
+          if (search)
+            conditions.push({
+              $or: ["itemName", "itemCode", "boqCode"].map((field) => ({
+                [field]: { $includes: search },
+              })),
+            });
+          const response = await ctx.request({
+            url: `${CONFIG.MASTER_COLLECTION}:list`,
+            method: "get",
+            params: {
+              page,
+              pageSize: 20,
+              sort: ["-id"],
+              fields: [
+                "id",
+                "itemName",
+                "itemCode",
+                "boqCode",
+                "totalQuantityV2",
+                "unit",
+                "installedQuantityV2",
+                "remainingQuantityV2",
+              ],
+              filter: JSON.stringify({ $and: conditions }),
+            },
+          });
+          if (cancelled) return;
+          const rows = response?.data?.data || [];
+          setRecords(rows);
+          setTotal(
+            response?.data?.meta?.count ??
+            response?.data?.meta?.total ??
+            response?.data?.total ??
+            rows.length,
+          );
+        } catch (error) {
+          if (!cancelled) message.error("Không thể tải danh sách hạng mục.");
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      },
+      keyword ? 500 : 0,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, project, keyword, page]);
+
+  const exportItems = async () => {
+    if (!project || !selected.length || exporting) return;
+    setExporting(true);
+    try {
+      const areas = [];
+      for (let areaPage = 1; ; areaPage++) {
+        const batch = await listRecords(CONFIG.AREA_COLLECTION, {
+          page: areaPage,
+          pageSize: 200,
+          sort: ["id"],
+          fields: ["id", "fullName", "f_IDProject"],
+          filter: JSON.stringify({ f_IDProject: { $eq: project.value } }),
+        });
+        areas.push(...batch);
+        if (!batch.length) break;
+      }
+      const XLSX = await loadXLSX();
+      const workbook = XLSX.utils.book_new();
+      const itemsSheet = XLSX.utils.aoa_to_sheet([
+        CONFIG.EXCEL_HEADERS,
+        ...selected.map((item) => [
+          item.itemName || "",
+          String(item.boqCode ?? ""),
+          "",
+          "",
+          item.unit ?? "",
+          parseQuantity(item.installedQuantityV2) ?? "",
+          parseQuantity(item.remainingQuantityV2) ?? "",
+        ]),
+      ]);
+      itemsSheet["!cols"] = [
+        { wch: 60 },
+        { wch: 24 },
+        { wch: 60 },
+        { wch: 15 },
+        { wch: 15 },
+        { wch: 24 },
+        { wch: 24 },
+      ];
+      XLSX.utils.book_append_sheet(
+        workbook,
+        itemsSheet,
+        "Phan bo hang muc - khu vuc",
+      );
+      const areasSheet = XLSX.utils.aoa_to_sheet([
+        ["Khu vực/Tên đầy đủ", "Dự án"],
+        ...areas.map((area) => [area.fullName || "", project.label]),
+      ]);
+      areasSheet["!cols"] = [
+        { wch: 20 },
+        { wch: 60 },
+        { wch: 20 },
+        { wch: 50 },
+      ];
+      XLSX.utils.book_append_sheet(workbook, areasSheet, "Khu vuc du an");
+      XLSX.writeFile(workbook, `phan-bo-hang-muc-du-an-${project.value}.xlsx`);
+      message.success("Đã xuất hạng mục và khu vực của dự án.");
+    } catch (error) {
+      console.error("Export project items error:", error);
+      message.error("Không thể xuất Excel. Vui lòng thử lại.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const columnItems = [
+    {
+      title: "Dự án",
+      key: "project",
+      width: 200,
+      render: () => (
+        <Text style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
+          {project?.label}
+        </Text>
+      ),
+    },
+    {
+      title: "Hạng mục",
+      key: "item",
+      width: 200,
+      render: (_, item) => (
+        <Flex
+          vertical
+          style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
+        >
+          <Text>{item.itemName}</Text>
+          <Text type="secondary">{item.itemCode || "-"}</Text>
+        </Flex>
+      ),
+    },
+    { title: "Mã BOQ", dataIndex: "boqCode", width: 180 },
+    {
+      title: "Số lượng gốc",
+      key: "quantity",
+      width: 120,
+      render: (_, item) => (
+        <Text>
+          {formatNumber(item.quantity)} {item.unit}
+        </Text>
+      ),
+    },
+    {
+      title: "Số lượng tổng",
+      key: "totalQuantity",
+      width: 120,
+      render: (_, item) => (
+        <Text>
+          {formatNumber(item.totalQuantityV2)} {item.unit}
+        </Text>
+      ),
+    },
+    {
+      title: "Đã phân bổ",
+      key: "allocated",
+      width: 120,
+      render: (_, item) => (
+        <Text>
+          {formatNumber(item.installedQuantityV2)} {item.unit}
+        </Text>
+      ),
+    },
+    {
+      title: "Còn lại",
+      key: "remaining",
+      width: 120,
+      render: (_, item) => (
+        <Text>
+          {formatNumber(item.remainingQuantityV2)} {item.unit}
+        </Text>
+      ),
+    },
+  ];
+
+  const options = projects.map((item) => ({
+    value: item.id,
+    label: [item.Project_definition, item.Name].filter(Boolean).join(" - "),
+  }));
+  if (project && !options.some((item) => item.value === project.value))
+    options.unshift(project);
+
+  return (
+    <Modal
+      title="Chọn hạng mục phân bổ"
+      open={open}
+      onCancel={onClose}
+      width={1200}
+      footer={null}
+    >
+      <Card
+        size="small"
+        title="Danh sách hạng mục theo dự án"
+        extra={
+          <Flex style={{ padding: "12px 0" }}>
+            <Button
+              icon={<DownloadOutlined />}
+              onClick={exportItems}
+              loading={exporting}
+              disabled={!project || !selected.length || loading}
+            >
+              Xuất Excel
+            </Button>
+          </Flex>
+        }
+      >
+        <Flex
+          align="center"
+          justify="space-between"
+          gap={10}
+          style={{ marginBottom: 12 }}
+        >
+          <Flex align="center" gap={10}>
+            <Select
+              showSearch
+              allowClear
+              placeholder="Chọn một dự án"
+              filterOption={false}
+              style={{ width: 300 }}
+              loading={projectLoading}
+              popupMatchSelectWidth={400}
+              disabled={exporting}
+              options={options}
+              value={project?.value}
+              onSearch={setProjectSearch}
+              onChange={(value, option) => {
+                setProject(
+                  value == null ? null : { value, label: option.label },
+                );
+                setProjectSearch("");
+                setSelected([]);
+                setRecords([]);
+                setTotal(0);
+                setKeyword("");
+                setPage(1);
+                setLoading(false);
+              }}
+            />
+            <Input
+              allowClear
+              placeholder="Tìm tên, mã hạng mục, mã BOQ..."
+              value={keyword}
+              prefix={<SearchOutlined />}
+              disabled={!project || exporting}
+              style={{ width: 300 }}
+              onChange={(event) => {
+                setKeyword(event.target.value);
+                setPage(1);
+              }}
+            />
+          </Flex>
+          <Tag color="blue">Đã chọn: {selected.length}</Tag>
+        </Flex>
+        <Table
+          rowKey="id"
+          size="small"
+          bordered
+          dataSource={records}
+          loading={loading}
+          locale={{
+            emptyText: project
+              ? "Không có hạng mục"
+              : "Vui lòng chọn một dự án để tải hạng mục",
+          }}
+          rowSelection={{
+            selectedRowKeys: selected.map((item) => item.id),
+            preserveSelectedRowKeys: true,
+            onChange: (_, rows) => setSelected(rows),
+            getCheckboxProps: () => ({ disabled: exporting }),
+          }}
+          columns={columnItems}
+          pagination={{
+            current: page,
+            pageSize: 20,
+            total,
+            showSizeChanger: false,
+            onChange: setPage,
+            showTotal: (count) => `Tổng ${count} hạng mục`,
+          }}
+          scroll={{ x: 1000, y: 500 }}
+        />
+      </Card>
+    </Modal>
+  );
+}
+
+const App = () => {
+  const { useState, useMemo } = React;
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+
+  const handleDownloadTemplate = async () => {
+    setDownloadingTemplate(true);
+    try {
+      const XLSX = await loadXLSX();
+      const column = CONFIG.EXCEL_HEADERS;
+      const worksheet = XLSX.utils.aoa_to_sheet([column]);
+      worksheet["!cols"] = [60, 24, 60, 15, 18, 15, 24, 24].map(wch => ({ wch }));
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        workbook,
+        worksheet,
+        "Phan bo hang muc - khu vuc",
+      );
+      XLSX.writeFile(workbook, "mau-phan-bo-hang-muc-khu-vuc.xlsx");
+    } catch (error) {
+      console.error("Download template error:", error);
+      message.error("Không thể tải file mẫu. Vui lòng thử lại.");
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
+  const [fileList, setFileList] = useState([]);
+
+  const [rows, setRows] = useState([]);
+
+  const [loading, setLoading] = useState(false);
+
+  const [importing, setImporting] = useState(false);
+
+  const [progress, setProgress] = useState(0);
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const [importResult, setImportResult] = useState(null);
+
+  /*
+   * =====================================================
+   * COUNTS
+   * =====================================================
+   */
+
+  const counts = useMemo(() => {
+    return {
+      total: rows.length,
+
+      newCount: rows.filter((row) => row.status === "NEW").length,
+
+      errorCount: rows.filter((row) => row.status === "ERROR").length,
+
+      duplicateCount: rows.filter((row) => row.status === "DUPLICATE").length,
+    };
+  }, [rows]);
+
+  /* =====================================================
+   * UPLOAD
+   * ===================================================== */
+
+  const handleBeforeUpload = async (file) => {
+    try {
+      setLoading(true);
+
+      setPreviewOpen(false);
+
+      setRows([]);
+
+      setImportResult(null);
+
+      const excelRows = await readExcelFile(file);
+
+      validateExcelHeaders(excelRows);
+
+      const validatedRows = await validateRows(excelRows);
+
+      setRows(validatedRows);
+
+      setFileList([
+        {
+          uid: file.uid || String(Date.now()),
+
+          name: file.name,
+
+          status: "done",
+
+          originFileObj: file,
+        },
+      ]);
+
+      const allValid = validatedRows.length > 0 && validatedRows.every(
+        (row) => row.status === "NEW",
+      );
+      setPreviewOpen(!allValid);
+
+      const errorCount = validatedRows.filter(
+        (row) => row.status === "ERROR",
+      ).length;
+
+      if (errorCount > 0) {
+        message.warning(
+          `Đã đọc ${validatedRows.length} dòng, có ${errorCount} dòng lỗi.`,
+        );
+      } else {
+        message.success(`Đã kiểm tra ${validatedRows.length} dòng.`);
+      }
+    } catch (error) {
+      console.error("[IMPORT] Excel error:", error);
+
+      message.error(error?.message || "Không thể đọc file Excel.");
+    } finally {
+      setLoading(false);
+    }
+
+    return false;
+  };
+
+  /* =====================================================
+   * CLEAR
+   * ===================================================== */
+
+  const handleClear = () => {
+    setFileList([]);
+
+    setRows([]);
+
+    setProgress(0);
+
+    setImportResult(null);
+  };
+
+  /* =====================================================
+   * IMPORT
+   * ===================================================== */
+
+  const handleImport = async () => {
+    if (rows.length === 0) {
+      message.warning("Chưa có dữ liệu để import.");
+
+      return;
+    }
+
+    const errorCount = rows.filter((row) => row.status === "ERROR").length;
+
+    if (errorCount > 0) {
+      message.error(`Không thể import vì còn ${errorCount} dòng lỗi.`);
+
+      return;
+    }
+
+    const newRows = rows.filter((row) => row.status === "NEW");
+
+    if (newRows.length === 0) {
+      message.warning("Không có dòng hợp lệ để import.");
+
+      return;
+    }
+
+    Modal.confirm({
+      title: "Xác nhận import",
+
+      content: `Bạn có chắc muốn import ${newRows.length} dòng dữ liệu?`,
+
+      okText: "Import",
+
+      cancelText: "Hủy",
+
+      onOk: async () => {
+        try {
+          setImporting(true);
+
+          setProgress(0);
+
+          const result = await importRows(rows, (value) => {
+            setProgress(value);
+          });
+
+          setImportResult(result);
+
+          if (result.errorCount === 0) {
+            setPreviewOpen(false);
+            message.success(`Import thành công ${result.successCount} dòng.`);
+          } else {
+            message.warning(
+              `Import thành công ${result.successCount} dòng, lỗi ${result.errorCount} dòng.`,
+            );
+          }
+
+          /*
+           * Refresh resource hiện tại
+           */
+
+          try {
+            await ctx.resource?.refresh?.();
+          } catch (refreshError) {
+            console.warn("[IMPORT] Refresh error:", refreshError);
+          }
+
+          if (result.errorCount === 0 && result.successCount > 0) {
+            try {
+              await ctx.view.close();
+            } catch (closeError) {
+              console.warn("[IMPORT] Close view error:", closeError);
+            }
+          }
+        } catch (error) {
+          console.error("[IMPORT] Import error:", error);
+
+          message.error(error?.message || "Import thất bại.");
+        } finally {
+          setImporting(false);
+        }
+      },
+    });
+  };
+
+  /* =====================================================
+   * TABLE DATA
+   * ===================================================== */
+
+  const tableData = useMemo(() => {
+    return rows.map((row, index) => ({
+      ...row,
+
+      key: `${row.excelRow}-${index}`,
+    }));
+  }, [rows]);
+
+  /* =====================================================
+   * STATUS RENDER
+   * ===================================================== */
+
+  const renderStatus = (status) => {
+    if (status === "NEW") {
+      return (
+        <Tag icon={<CheckCircleOutlined />} color="success">
+          Hợp lệ
+        </Tag>
+      );
+    }
+
+    if (status === "ERROR") {
+      return <Tag color="error">Lỗi</Tag>;
+    }
+
+    if (status === "DUPLICATE") {
+      return <Tag color="warning">Trùng</Tag>;
+    }
+
+    return <Tag>{status}</Tag>;
+  };
+
+  /* =====================================================
+   * TABLE COLUMNS
+   * ===================================================== */
+
+  const columns = [
+    {
+      title: "Dòng Excel",
+
+      dataIndex: "excelRow",
+
+      width: 90,
+
+      align: "center",
+    },
+
+    {
+      title: "Tên hạng mục",
+
+      dataIndex: "itemName",
+
+      width: 320,
+
+      render: (value) => <Text>{value}</Text>,
+    },
+
+    { title: "Mã BOQ", dataIndex: "boqCode", width: 180 },
+
+    {
+      title: "Dự án hạng mục",
+
+      dataIndex: "masterProjectName",
+
+      width: 280,
+
+      render: (value) => value || "-",
+    },
+
+    {
+      title: "Khu vực",
+
+      dataIndex: "areaName",
+
+      width: 280,
+
+      render: (value) => <Text>{value}</Text>,
+    },
+
+    {
+      title: "Dự án khu vực",
+
+      dataIndex: "areaProjectName",
+
+      width: 280,
+
+      render: (value) => value || "-",
+    },
+
+    {
+      title: "Số lượng gốc",
+
+      dataIndex: "quantity",
+
+      width: 110,
+
+      align: "right",
+
+      render: (value) => value ?? "-",
+    },
+
+    {
+      title: "Số lượng tổng",
+
+      dataIndex: "masterQuantity",
+
+      width: 130,
+
+      align: "right",
+
+      render: (value, record) => value == null ? "-" : `${formatNumber(value)} ${record.unit || ''}`,
+    },
+
+    {
+      title: "Còn lại",
+
+      dataIndex: "remainingQuantity",
+
+      width: 110,
+
+      align: "right",
+
+      render: (value) => value ?? "-",
+    },
+
+    {
+      title: "Trạng thái",
+
+      dataIndex: "status",
+
+      width: 110,
+
+      align: "center",
+
+      render: renderStatus,
+    },
+
+    {
+      title: "Thông báo",
+
+      dataIndex: "message",
+
+      width: 450,
+
+      render: (value) => {
+        if (!value) {
+          return <Text type="secondary">-</Text>;
+        }
+
+        return <Text type="danger">{value}</Text>;
+      },
+    },
+  ];
+
+  /* =====================================================
+   * RENDER
+   * ===================================================== */
+
+  return (
+    <div
+      style={{
+        width: "100%",
+      }}
+    >
+      <Card
+        title={
+          <Space>
+            <FileExcelOutlined />
+
+            <span>Import phân bổ hạng mục - khu vực</span>
+          </Space>
+        }
+        extra={
+          <Space style={{ padding: "12px 0" }}>
+            <Button
+              icon={<DownloadOutlined />}
+              loading={downloadingTemplate}
+              onClick={handleDownloadTemplate}
+            >
+              Tải mẫu
+            </Button>
+            <Button onClick={() => setPickerOpen(true)}>
+              Chọn hạng mục phân bổ
+            </Button>
+          </Space>
+        }
+      >
+        <Space
+          direction="vertical"
+          size={16}
+          style={{
+            width: "100%",
+          }}
+        >
+          <Alert
+            type="info"
+            showIcon
+            message="Định dạng Excel"
+            description={
+              <div>
+                File Excel phải có đúng các cột:
+                <br />
+                <b>Tên hạng mục</b>
+                {" - "}
+                <b>Khu vực/Tên đầy đủ</b>
+                {" - "}
+                <b>Số lượng</b>
+                <br />
+                <br />
+                Nếu một tên khu vực tồn tại ở nhiều dự án, hệ thống sẽ tự động
+                chọn khu vực thuộc cùng dự án với hạng mục.
+              </div>
+            }
+          />
+
+          <Dragger
+            accept=".xlsx,.xls"
+            multiple={false}
+            maxCount={1}
+            fileList={fileList}
+            beforeUpload={handleBeforeUpload}
+            onRemove={() => {
+              handleClear();
+
+              return true;
+            }}
+            disabled={loading || importing}
+            style={{
+              padding: "20px",
+            }}
+          >
+            <p className="ant-upload-drag-icon">
+              <InboxOutlined />
+            </p>
+
+            <p className="ant-upload-text">
+              Kéo thả file Excel vào đây hoặc click để chọn file
+            </p>
+
+            <p className="ant-upload-hint">
+              Hệ thống sẽ tự động kiểm tra hạng mục, khu vực, dự án và số lượng.
+            </p>
+          </Dragger>
+
+          {loading && (
+            <Alert
+              type="info"
+              showIcon
+              message={"Đang đọc và kiểm tra file Excel..."}
+            />
+          )}
+
+          {rows.length > 0 && (
+            <Card size="small">
+              <Space wrap>
+                <Tag>Tổng: {counts.total}</Tag>
+
+                <Tag color="success">Hợp lệ: {counts.newCount}</Tag>
+
+                <Tag color="error">Lỗi: {counts.errorCount}</Tag>
+
+                <Tag color="warning">Trùng: {counts.duplicateCount}</Tag>
+              </Space>
+            </Card>
+          )}
+
+          {importing && (
+            <Alert
+              type="info"
+              showIcon
+              message={`Đang import... ${progress}%`}
+            />
+          )}
+
+          <Flex
+            justify="flex-end"
+            align="center"
+            gap={8}
+            wrap="wrap"
+            style={{
+              margin: "12px 0",
+            }}
+          >
+            <Button
+              icon={<DeleteOutlined />}
+              onClick={handleClear}
+              disabled={importing && loading}
+            >
+              Xóa dữ liệu
+            </Button>
+
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={handleImport}
+              loading={importing}
+              disabled={
+                rows.length === 0 ||
+                counts.errorCount > 0 ||
+                counts.newCount === 0
+              }
+            >
+              Import
+            </Button>
+          </Flex>
+        </Space>
+      </Card>
+
+      {importResult && (
+        <Card
+          title="Kết quả import"
+          size="small"
+          style={{
+            marginTop: "16px",
+          }}
+        >
+          <Space wrap>
+            <Tag color="success">Thành công: {importResult.successCount}</Tag>
+
+            <Tag color="error">Thất bại: {importResult.errorCount}</Tag>
+          </Space>
+
+          {importResult.errors?.length > 0 && (
+            <Table
+              style={{
+                marginTop: "12px",
+              }}
+              size="small"
+              bordered
+              pagination={{
+                pageSize: 10,
+              }}
+              dataSource={importResult.errors.map((item, index) => ({
+                ...item,
+
+                key: index,
+              }))}
+              columns={[
+                {
+                  title: "Dòng Excel",
+
+                  dataIndex: "excelRow",
+
+                  width: 100,
+                },
+
+                {
+                  title: "Hạng mục",
+
+                  dataIndex: "itemName",
+
+                  width: 300,
+                },
+
+                {
+                  title: "Khu vực",
+
+                  dataIndex: "areaName",
+
+                  width: 300,
+                },
+
+                {
+                  title: "Lỗi",
+
+                  dataIndex: "message",
+
+                  render: (value) => <Text type="danger">{value}</Text>,
+                },
+              ]}
+            />
+          )}
+        </Card>
+      )}
+
+      <Modal
+        open={previewOpen}
+        onCancel={() => {
+          setPreviewOpen(false);
+        }}
+        title={
+          <Space>
+            <FileExcelOutlined />
+
+            <span>Preview dữ liệu import</span>
+          </Space>
+        }
+        width={"95vw"}
+        footer={
+          <Space>
+            <Button
+              onClick={() => {
+                setPreviewOpen(false);
+              }}
+            >
+              Đóng
+            </Button>
+
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              loading={importing}
+              disabled={counts.errorCount > 0 || counts.newCount === 0}
+              onClick={handleImport}
+            >
+              Import {counts.newCount} dòng
+            </Button>
+          </Space>
+        }
+      >
+        <Table
+          rowKey="key"
+          dataSource={tableData}
+          columns={columns}
+          size="small"
+          bordered
+          scroll={{
+            x: 1800,
+
+            y: 560,
+          }}
+          pagination={{
+            pageSize: 5,
+
+            showSizeChanger: false,
+
+            showQuickJumper: true,
+
+            showTotal: (total) => `Tổng ${total} dòng`,
+          }}
+        />
+      </Modal>
+
+      <MasterItemPicker
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+      />
+    </div>
+  );
+};
+
+/* =========================================================
+ * RENDER
+ * ========================================================= */
+
+ctx.render(<App />);

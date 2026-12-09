@@ -1173,10 +1173,10 @@ const CreateDeclarationComponent = () => {
         [IMPORT_EXCEL_HEADERS[5]]: row.po || '',
         [IMPORT_EXCEL_HEADERS[6]]: row.poLine || '',
         [IMPORT_EXCEL_HEADERS[7]]: 'Đã có PO',
-        [IMPORT_EXCEL_HEADERS[8]]: Number(row.orderQuantity || 0),
-        [IMPORT_EXCEL_HEADERS[9]]: Number(row.remainingQuantity || 0),
+        [IMPORT_EXCEL_HEADERS[8]]: formatNumber(row.orderQuantity || 0),
+        [IMPORT_EXCEL_HEADERS[9]]: formatNumber(row.remainingQuantity || 0),
         [IMPORT_EXCEL_HEADERS[10]]: areaById.get(String(row.areaId)) || '',
-        [IMPORT_EXCEL_HEADERS[11]]: row.remainingQuantity > 0 && Number(row.declaredQuantity) > 0 ? Number(row.declaredQuantity) : '',
+        [IMPORT_EXCEL_HEADERS[11]]: row.remainingQuantity > 0 && Number(row.declaredQuantity) > 0 ? formatNumber(row.declaredQuantity) : '',
         [IMPORT_EXCEL_HEADERS[12]]: row.note || '',
       }));
       noPoBoqs.forEach((boq) => dataRows.push({
@@ -1242,10 +1242,8 @@ const CreateDeclarationComponent = () => {
       });
       const importableRows = declarationRows.filter((row) => Number(row.remainingQuantity) > 0);
       if (importableRows.length === 0) throw new Error('Không có dòng PO nào còn số lượng để import.');
-      const seenKeyCounts = new Map();
       const seenAreaKeys = new Set();
       const assignedRowKeys = new Set();
-      const reportedMissingKeys = new Set();
       const importedRows = [];
       const errors = [];
 
@@ -1271,8 +1269,6 @@ const CreateDeclarationComponent = () => {
           errors.push(`Dòng ${lineNumber}: không khớp hạng mục BOQ/PO/Line PO/Nhà cung cấp trong danh sách hiện tại.`);
           return;
         }
-        const seenCount = seenKeyCounts.get(importKey) || 0;
-
         const areaName = String(excelRow[IMPORT_EXCEL_HEADERS[10]] ?? '').trim();
         const duplicateKey = `${importKey}|${normalizeImportKeyPart(areaName)}`;
         if (areaName && seenAreaKeys.has(duplicateKey)) {
@@ -1299,8 +1295,6 @@ const CreateDeclarationComponent = () => {
           }
           : matchedRow;
         assignedRowKeys.add(currentRow.rowKey);
-        seenKeyCounts.set(importKey, seenCount + 1);
-
         const quantity = parseExcelQuantity(excelRow[IMPORT_EXCEL_HEADERS[11]]);
         if (quantity === null || quantity <= 0) {
           errors.push(`Dòng ${lineNumber}: Số lượng lắp đặt phải là số lớn hơn 0.`);
@@ -1323,14 +1317,9 @@ const CreateDeclarationComponent = () => {
         }
       });
 
-      importableRows.forEach((row) => {
-        const key = buildImportMatchKey(row);
-        const requiredCount = importableRows.filter((candidate) => buildImportMatchKey(candidate) === key).length;
-        if ((seenKeyCounts.get(key) || 0) < requiredCount && !reportedMissingKeys.has(key)) {
-          errors.push(`Thiếu dòng PO ${row.po} / Line ${row.poLine} (Mã BOQ ${row.serviceNumber}) trong file.`);
-          reportedMissingKeys.add(key);
-        }
-      });
+      if (importedRows.length === 0 && errors.length === 0) {
+        errors.push('File không có dòng khai báo hợp lệ để nhập.');
+      }
 
       const importedByKey = new Map(importedRows.map((row) => [row.rowKey, row]));
       const groupedQuantities = new Map();
@@ -1361,32 +1350,19 @@ const CreateDeclarationComponent = () => {
 
   const applyImportedRows = () => {
     if (!importAnalysis || importAnalysis.errors.length > 0) return;
-    const importedByKey = new Map(importAnalysis.importedRows.map((row) => [row.rowKey, row]));
-    setDeclarationRows((prev) => {
-      const updatedRows = prev.map((row) => {
-        const imported = importedByKey.get(String(row.rowKey));
-        if (!imported) return row;
-        return {
-          ...row,
-          areaId: imported.areaId,
-          declaredQuantity: imported.declaredQuantity,
-          amount: imported.declaredQuantity * Number(row.price || 0),
-          note: imported.note,
-        };
-      });
-      const newRows = importAnalysis.importedRows
-        .filter((row) => row.isNewRow)
-        .map((row) => ({
-          ...row.currentRow,
-          areaId: row.areaId,
-          declaredQuantity: row.declaredQuantity,
-          amount: row.declaredQuantity * Number(row.currentRow.price || 0),
-          note: row.note,
-        }));
-      return [...updatedRows, ...newRows];
-    });
+    const importedRows = importAnalysis.importedRows.map((row) => ({
+      ...row.currentRow,
+      rowKey: row.rowKey,
+      areaId: row.areaId,
+      declaredQuantity: row.declaredQuantity,
+      amount: row.declaredQuantity * Number(row.currentRow.price || 0),
+      note: row.note,
+    }));
+    const importedRowKeys = new Set(importedRows.map((row) => String(row.rowKey)));
+    setDeclarationRows(importedRows);
+    setSelectedDeclarationRowKeys([]);
     setRowAreaStates((prev) => {
-      const next = new Map(prev);
+      const next = new Map([...prev].filter(([key]) => importedRowKeys.has(String(key)) || key === '__bulk_area__'));
       importAnalysis.importedRows.forEach((row) => {
         const state = next.get(row.rowKey) || { options: [], loading: false, page: 1, hasMore: true, search: '' };
         if (!state.options.some((option) => String(option.value) === String(row.areaId))) {
@@ -1399,14 +1375,17 @@ const CreateDeclarationComponent = () => {
       return next;
     });
     form.setFieldsValue({
-      declarations: Object.fromEntries(importAnalysis.importedRows.map((row) => [row.rowKey, {
+      declarations: Object.fromEntries([
+        ...declarationRows.map((row) => [row.rowKey, undefined]),
+        ...importAnalysis.importedRows.map((row) => [row.rowKey, {
         areaId: row.areaId,
         declaredQuantity: row.declaredQuantity,
         note: row.note,
-      }])),
+        }]),
+      ]),
     });
     setImportModalVisible(false);
-    message.success(`Đã nhập hợp lệ ${importAnalysis.importedRows.length} dòng vào danh sách. Bấm Lưu khai báo để ghi dữ liệu.`);
+    message.success(`Đã thay danh sách bằng ${importedRows.length} dòng từ file. Bấm Lưu khai báo để ghi dữ liệu.`);
   };
 
   const openImportModal = () => {
@@ -2162,7 +2141,7 @@ const CreateDeclarationComponent = () => {
               size="small"
               title={
                 <Flex justify="space-between" align="center" style={{ margin: '10px 0' }}>
-                  <span>Khai báo theo PO Line & Nhà Cung Cấp</span>
+                  <span>Khai báo vạt tư theo PO Line & Nhà Cung Cấp</span>
                   <Tag color="blue">{visibleDeclarationRows.length} / {declarationRows.length} dòng khai báo</Tag>
                 </Flex>
               }
