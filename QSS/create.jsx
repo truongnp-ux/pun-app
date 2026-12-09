@@ -145,6 +145,8 @@ const IMPORT_EXCEL_HEADERS = [
 ];
 
 const normalizeImportKeyPart = (value) => String(value ?? '').trim().toLocaleLowerCase();
+const buildOrderDeclarationKey = (orderId, orderType) =>
+  `${String(orderId ?? '').trim()}|${String(orderType ?? '').trim().toUpperCase()}`;
 const buildImportMatchKey = (row) => [
   row.serviceNumber,
   row.categorize,
@@ -711,10 +713,10 @@ const CreateDeclarationComponent = () => {
         conditions.push({ subGroup: { $eq: subGroupFilter } });
       }
 
-      const completedReportBoqIds = await loadCompletedReportBoqIds(projectCode);
-      if (completedReportBoqIds.length > 0) {
-        conditions.push({ id: { $notIn: completedReportBoqIds } });
-      }
+      // const completedReportBoqIds = await loadCompletedReportBoqIds(projectCode);
+      // if (completedReportBoqIds.length > 0) {
+      //   conditions.push({ id: { $notIn: completedReportBoqIds } });
+      // }
 
       if (search && search.trim()) {
         const kw = search.trim();
@@ -897,7 +899,10 @@ const CreateDeclarationComponent = () => {
           const orderQty = Number(rawItem.orderQuantity || 0);
           const price = Number(costTenderPrice || 0);
           const totalPoValue = Number(rawItem.netOrderValue ?? rawItem.netOrdervalue ?? 0);
-          const declarations = existingItem?.materialDeclarations?.filter(d => rawItem.id == d.orderId && d.orderType == categorize);
+          const orderDeclarationKey = buildOrderDeclarationKey(rawItem.id, categorize);
+          const declarations = (existingItem?.materialDeclarations || []).filter((declaration) =>
+            buildOrderDeclarationKey(declaration.orderId, declaration.orderType) === orderDeclarationKey
+          );
 
           const quantityFields = ['installedQuantity', 'remainingQuantity', 'totalQuantity'];
           const quantityFieldsAvailable = (declarations || []).some((declaration) =>
@@ -908,14 +913,10 @@ const CreateDeclarationComponent = () => {
           let remainingQty;
           let rowMaxPlusPercent = maxPlusPercent;
           if (quantityFieldsAvailable) {
-            const totals = (declarations || []).reduce((sum, declaration) => ({
-              installed: sum.installed + Number(declaration.installedQuantity || 0),
-              remaining: sum.remaining + Number(declaration.remainingQuantity || 0),
-              total: sum.total + Number(declaration.totalQuantity || 0),
-            }), { installed: 0, remaining: 0, total: 0 });
-            installedQty = totals.installed;
-            actualRemainingQty = totals.remaining;
-            remainingQty = totals.total;
+            const declaration = declarations[0];
+            installedQty = declaration.installedQuantity;
+            actualRemainingQty = Math.max(0, orderQty - installedQty);
+            remainingQty = declaration.remainingQuantity;
           } else {
             const configuredMaxPlusPercent = await loadMaxPlusPercent();
             rowMaxPlusPercent = configuredMaxPlusPercent;
@@ -926,7 +927,7 @@ const CreateDeclarationComponent = () => {
           console.log('data:', orderQty, installedQty, remainingQty);
 
           return {
-            rowKey: `${reportBoqId}_${rawItem.id || idx}_${po}_${poLine}`,
+            rowKey: `${reportBoqId}_${orderDeclarationKey || idx}`,
             reportBoqId,
             serviceDescription,
             serviceNumber,
@@ -2270,7 +2271,7 @@ const CreateDeclarationComponent = () => {
                           <Typography.Text type="secondary"> — NCC: {row.vendorName || row.supplierCode || '-'}</Typography.Text>
                         </span>
                         <Typography.Text>
-                          PO  <Tag color="blue">{row.po}</Tag> / Line {row.poLine}: <Typography.Text type="success">SL đã lắp {formatNumber(Math.abs(row.installedQuantity))} {row.orderUnit}</Typography.Text>
+                          PO  <Tag color="blue">{row.po}</Tag> / Line {row.poLine}: <Typography.Text type="success">SL đã khai báo {formatNumber(Math.abs(row.installedQuantity))} {row.orderUnit}</Typography.Text>
                         </Typography.Text>
                       </Flex>
                     ))}

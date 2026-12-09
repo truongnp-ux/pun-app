@@ -710,10 +710,10 @@ const CreateDeclarationComponent = () => {
         conditions.push({ subGroup: { $eq: subGroupFilter } });
       }
 
-      const completedReportBoqIds = await loadCompletedReportBoqIds(projectCode);
-      if (completedReportBoqIds.length > 0) {
-        conditions.push({ id: { $notIn: completedReportBoqIds } });
-      }
+      // const completedReportBoqIds = await loadCompletedReportBoqIds(projectCode);
+      // if (completedReportBoqIds.length > 0) {
+      //   conditions.push({ id: { $notIn: completedReportBoqIds } });
+      // }
 
       if (search && search.trim()) {
         const kw = search.trim();
@@ -934,7 +934,7 @@ const CreateDeclarationComponent = () => {
                 buildOrderDeclarationKey(declaration.orderId, declaration.orderType) === orderDeclarationKey
               );
             installedQty = 0;
-            materialQty = Math.max(0, qssDeclarations.reduce((sum, declaration) => sum + Number(declaration.installedQuantity || 0), 0));
+            materialQty = Math.max(0, qssDeclarations.reduce((sum, declaration) => sum + Number(declaration.quantity || 0), 0));
             remainingQty = Math.max(0, materialQty - installedQty);
           }
 
@@ -2253,7 +2253,7 @@ const CreateDeclarationComponent = () => {
                 <Card
                   size="small"
                   style={{ marginBottom: 12, background: '#fffbe6', borderColor: '#ffe58f' }}
-                  title={<Typography.Text strong>Hạng mục chưa lên PO/Đã hoàn thành ({noPoBoqs.length})</Typography.Text>}
+                  title={<Typography.Text strong>Hạng mục chưa lên PO ({noPoBoqs.length})</Typography.Text>}
                 >
                   <Flex vertical gap={8}>
                     {noPoBoqs.map((boq) => (
