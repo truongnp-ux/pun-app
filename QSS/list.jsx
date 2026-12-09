@@ -95,7 +95,6 @@ if (typeof window !== 'undefined') {
 // =========================================================
 const MAIN_COLLECTION = 'PUN_TP_QSS_Declaration_Items';
 const SYSTEM_CONFIG_COLLECTION = 'PUN_System_Configurations';
-const SM_PROJECT_COLLECTION = 'PUN_SM_MDProjects';
 const MATERIAL_DECLARATION_COLLECTION = 'PUN_TP_QSS_Material_Declaration';
 const SUB_RELATION = 'materialDeclarations';
 const RELATED_COLLECTIONS = ['createdBy', 'reportBoq', 'materialDeclarations.declarationItem.reportBoq', 'materialDeclarations.declarationItem.materialDeclarations', 'materialDeclarations.attachments', 'materialDeclarations.createdBy', 'materialDeclarations.vendor', 'materialDeclarations.area'];
@@ -114,6 +113,13 @@ const getCurrentUserRoles = async () => {
     .filter(Boolean);
 };
 const hasCurrentUserRole = (roles, roleName) => roles.includes(roleName);
+const getMaterialQuantitySummary = (record) => {
+  return {
+    installed: Number(record?.installedQuantity || 0),
+    remaining: Number(record?.remainingQuantity || 0),
+    total: Number(record?.totalQuantity || 0),
+  };
+};
 
 // =========================================================
 // HELPER FUNCTIONS (FORMATTERS & SAFE UTILITIES)
@@ -572,7 +578,6 @@ const Component = () => {
   const pageSizeRef = useRef(DEFAULT_PAGE_SIZE);
   const currentPageRef = useRef(1);
   const lastProcessedVersionRef = useRef(null);
-  const smProjectCodesRef = useRef(null);
   const fetchDataRef = useRef(null);
 
   // =========================================================
@@ -587,7 +592,6 @@ const Component = () => {
     if (!rolesLoaded) return;
     setLoading(true);
     try {
-      const currentUser = getCurrentUser();
       let rows = [];
       let totalCount = 0;
 
@@ -598,64 +602,8 @@ const Component = () => {
         appends: [SUB_RELATION, ...RELATED_COLLECTIONS],
       };
 
-      // Vai trò punQSS chỉ xem hạng mục BOQ thuộc các dự án được gán trong
-      // PUN_SM_MDProjects (cùng nguồn dữ liệu với bộ lọc dự án ở create.jsx).
-      if (isPunQSS) {
-        if (!currentUser?.phone) {
-          setData([]);
-          setTotal(0);
-          setCurrentPage(page);
-          setPageSize(size);
-          currentPageRef.current = page;
-          pageSizeRef.current = size;
-          return;
-        }
-        if (!smProjectCodesRef.current) {
-          smProjectCodesRef.current = (async () => {
-            const codes = new Set();
-            for (let projectPage = 1; ; projectPage += 1) {
-              const response = await ctx.request({
-                url: `${SM_PROJECT_COLLECTION}:list`,
-                method: 'get',
-                params: {
-                  page: projectPage,
-                  pageSize: 200,
-                  sort: ['-id'],
-                  fields: ['id'],
-                  appends: ['project', 'employee'],
-                  filter: JSON.stringify({ 'employee.phoneNumber': { $eq: currentUser.phone } }),
-                },
-              });
-              const projects = response?.data?.data || [];
-              projects.forEach((row) => {
-                const code = row?.project?.Project_definition;
-                if (code != null && String(code).trim()) codes.add(String(code));
-              });
-              const meta = response?.data?.meta || {};
-              const total = Number(meta.count ?? meta.total);
-              if (projects.length < 200 || (Number.isFinite(total) && projectPage * 200 >= total)) break;
-            }
-            return [...codes];
-          })();
-        }
-        const projectCodes = await smProjectCodesRef.current;
-        if (!projectCodes.length) {
-          setData([]);
-          setTotal(0);
-          setCurrentPage(page);
-          setPageSize(size);
-          currentPageRef.current = page;
-          pageSizeRef.current = size;
-          return;
-        }
-        const projectCondition = { 'reportBoq.ID_Project_Definition': { $in: projectCodes } };
-        params.filter = JSON.stringify(filterPayload && Object.keys(filterPayload).length
-          ? { $and: [filterPayload, projectCondition] }
-          : projectCondition);
-      }
-
       // Đính kèm filter từ bus nếu có
-      if (!isPunQSS && filterPayload && Object.keys(filterPayload).length > 0) {
+      if (filterPayload && Object.keys(filterPayload).length > 0) {
         params.filter = JSON.stringify(filterPayload);
       }
 
@@ -705,7 +653,7 @@ const Component = () => {
     } finally {
       setLoading(false);
     }
-  }, [isPunQSS, rolesLoaded]);
+  }, [rolesLoaded]);
 
   // Giữ callback mới nhất mà không cần đăng ký lại bus khi fetchData đổi identity.
   fetchDataRef.current = fetchData;
@@ -933,6 +881,7 @@ const Component = () => {
       key: 'areaName',
       width: 120,
       render: (val, r) => {
+        if (!r?.area) return;
         return (
           <Flex gap={4} align="start">
             <EnvironmentOutlined style={{ color: '#006affff' }} />
@@ -955,24 +904,30 @@ const Component = () => {
       },
     },
     {
-      title: 'SL Đặt hàng PO(Luỹ kế)',
+      title: 'SL Đặt hàng PO',
       dataIndex: 'orderQuantity',
       key: 'orderQuantity',
+      width: 120,
+      align: 'right',
+      render: (v, r) => {
+        return (
+          <Typography.Text>{`${formatNumber(Number(v || 0))} ${r.orderUnit}`}</Typography.Text>
+        )
+      },
+    },
+    {
+      title: 'Số lượng(Luỹ kế)',
+      dataIndex: '_orderQuantity',
+      key: '_orderQuantity',
       width: 200,
       align: 'right',
       render: (v, r) => {
-        const orderId = r.orderId;
-        const ordeType = r.orderType;
-        const installedQtyCal = r.declarationItem.materialDeclarations?.filter(d => orderId == d.orderId && d.orderType == ordeType).reduce((sum, d) => sum + Number(d.quantity || 0), 0);
-        const installedQty = r.installedQuantity || installedQtyCal;
-        const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * maxPlusPercent - Number(installedQty || 0));
-        const remainingQty = remainingQtyCal;
+        const quantitySummary = getMaterialQuantitySummary(r);
         return (
           <Flex vertical gap={4}>
-            <Typography.Text>{`SL Đặt hàng PO: ${formatNumber(Number(v || 0))} ${r.orderUnit}`}</Typography.Text>
-            <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+{maxPlusPercentLabel}</span>):{`${formatNumber(Number(v || 0) * maxPlusPercent)} ${r.orderUnit}`}</Typography.Text>
-            <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã khai báo: ${`${formatNumber(installedQty)} ${r.orderUnit}`}`}</Typography.Text>
-            <Typography.Text style={{ color: '#0047e0ff' }}>{`SL còn lại: ${`${formatNumber(remainingQty)} ${r.orderUnit}`}`}</Typography.Text>
+            <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+{maxPlusPercentLabel}</span>):{`${formatNumber(quantitySummary.total)} ${r.orderUnit}`}</Typography.Text>
+            <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã khai báo: ${formatNumber(quantitySummary.installed)} ${r.orderUnit}`}</Typography.Text>
+            <Typography.Text style={{ color: '#0047e0ff' }}>{`SL còn lại: ${formatNumber(quantitySummary.remaining)} ${r.orderUnit}`}</Typography.Text>
           </Flex>
         )
       },
@@ -1221,14 +1176,7 @@ const Component = () => {
 
         // Các dòng con (Sub rows)
         filteredSubRows.forEach((r, subIndex) => {
-          const orderId = r.orderId;
-          const orderType = r.orderType;
-          const installedQtyCal = (r?.declarationItem?.materialDeclarations || [])
-            .filter((d) => orderId == d.orderId && d.orderType == orderType)
-            .reduce((sum, d) => sum + Number(d.quantity || 0), 0);
-          const installedQty = r.installedQuantity ?? installedQtyCal;
-          const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * maxPlusPercent - Number(installedQty || 0));
-          const remainingQty = remainingQtyCal;
+          const quantitySummary = getMaterialQuantitySummary(r);
 
           excelRows.push([
             `${mainIndex + 1}.${subIndex + 1}`,
@@ -1240,8 +1188,8 @@ const Component = () => {
             r?.po || '',
             r?.poLine || '',
             Number(r?.orderQuantity || 0),
-            Number(installedQty || 0),
-            Number(remainingQty || 0),
+            Number(quantitySummary.installed || 0),
+            Number(quantitySummary.remaining || 0),
             Number(r?.quantity || 0),
             r?.orderUnit || '',
             Number(r?.amount || 0),
@@ -1388,7 +1336,7 @@ const Component = () => {
         width: 130,
         align: 'right',
         render: (v, r) => {
-          const currency = r.reportBoq.currency;
+          const currency = r.reportBoq.currency || 'VND';
           const unit = r.reportBoq.baseUnitOfMeasure;
           const quantity = r.reportBoq.quantity;
           const price = r.reportBoq.costTenderPrice;

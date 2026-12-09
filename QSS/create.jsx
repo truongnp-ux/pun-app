@@ -217,42 +217,40 @@ const CreateDeclarationComponent = () => {
   const [isPunQSS, setIsPunQSS] = useState(false);
   const [rolesLoaded, setRolesLoaded] = useState(false);
   const [maxPlusPercent, setMaxPlusPercent] = useState(1.3);
-
-  useEffect(() => {
-    let active = true;
-    const loadMaxPlusPercent = async () => {
-      try {
-        const response = await ctx.request({
-          url: `${SYSTEM_CONFIG_COLLECTION}:list`,
-          method: 'get',
-          params: {
-            page: 1,
-            pageSize: 100,
-            fields: ['id', 'code', 'value'],
-            filter: JSON.stringify({ code: { $eq: 'MAX_PLUS_PERCENT' } }),
-          },
-        });
+  const maxPlusPercentPromiseRef = useRef(null);
+  const loadMaxPlusPercent = async () => {
+    if (!maxPlusPercentPromiseRef.current) {
+      maxPlusPercentPromiseRef.current = ctx.request({
+        url: `${SYSTEM_CONFIG_COLLECTION}:list`,
+        method: 'get',
+        params: {
+          page: 1,
+          pageSize: 100,
+          fields: ['id', 'code', 'value'],
+          filter: JSON.stringify({ code: { $eq: 'MAX_PLUS_PERCENT' } }),
+        },
+      }).then((response) => {
         const config = (response?.data?.data || []).find(
           (item) => String(item?.code || '').trim().toUpperCase() === 'MAX_PLUS_PERCENT'
         );
         const configuredValue = Number(config?.value);
-        if (Number.isFinite(configuredValue) && configuredValue > 0 && active) {
-          setMaxPlusPercent(configuredValue);
-        } else {
-          console.warn('Cấu hình MAX_PLUS_PERCENT không tồn tại hoặc value không hợp lệ; sử dụng mặc định 1.3.');
-        }
-      } catch (error) {
+        return Number.isFinite(configuredValue) && configuredValue > 0 ? configuredValue : 1.3;
+      }).catch((error) => {
         console.error('Load MAX_PLUS_PERCENT configuration error:', error);
-      }
-    };
-    loadMaxPlusPercent();
-    return () => { active = false; };
-  }, []);
+        return 1.3;
+      });
+    }
+    const value = await maxPlusPercentPromiseRef.current;
+    setMaxPlusPercent(value);
+    return value;
+  };
 
-  const getDeclaredQuantityLimit = (row) => Math.min(
-    Math.max(0, Number(row?.orderQuantity || 0) * maxPlusPercent),
-    Math.max(0, Number(row?.remainingQuantity || 0)),
-  );
+  const getDeclaredQuantityLimit = (row) => row?.quantityFieldsAvailable
+    ? Math.max(0, Number(row?.remainingQuantity || 0))
+    : Math.min(
+      Math.max(0, Number(row?.orderQuantity || 0) * Number(row?.maxPlusPercent || maxPlusPercent)),
+      Math.max(0, Number(row?.remainingQuantity || 0)),
+    );
   const maxPlusPercentLabel = `${formatNumber((maxPlusPercent - 1) * 100)}%`;
 
   useEffect(() => {
@@ -863,8 +861,8 @@ const CreateDeclarationComponent = () => {
       });
 
       // -----------------------------------------------------------------
-      // Tính tổng SL đã khai báo: query PUN_TP_Declaration_Items một lần
-      // theo reportBoqId, lấy materialDeclarations rồi tổng quantity.
+      // Ưu tiên số lượng đã được lưu trên materialDeclarations; chỉ dùng cấu hình
+      // MAX_PLUS_PERCENT khi các record cũ chưa có cả ba field số lượng.
       // -----------------------------------------------------------------
       let existingItem = null;
       try {
@@ -901,11 +899,30 @@ const CreateDeclarationComponent = () => {
           const totalPoValue = Number(rawItem.netOrderValue ?? rawItem.netOrdervalue ?? 0);
           const declarations = existingItem?.materialDeclarations?.filter(d => rawItem.id == d.orderId && d.orderType == categorize);
 
-          // SL đã khai báo = tổng quantity từ materialDeclarations của reportBoqId này
-          const installedQty = declarations?.length > 0 ? declarations?.reduce((sum, d) => sum + Number(d.quantity || 0), 0) : 0;
-          const actualRemainingQty = Math.max(0, orderQty - installedQty);
-          // Cho phép tổng khai báo lũy kế theo cấu hình MAX_PLUS_PERCENT.
-          const remainingQty = Number((orderQty * maxPlusPercent - installedQty).toFixed(10));
+          const quantityFields = ['installedQuantity', 'remainingQuantity', 'totalQuantity'];
+          const quantityFieldsAvailable = (declarations || []).some((declaration) =>
+            quantityFields.some((field) => declaration?.[field] !== null && declaration?.[field] !== undefined && declaration?.[field] !== '')
+          );
+          let installedQty;
+          let actualRemainingQty;
+          let remainingQty;
+          let rowMaxPlusPercent = maxPlusPercent;
+          if (quantityFieldsAvailable) {
+            const totals = (declarations || []).reduce((sum, declaration) => ({
+              installed: sum.installed + Number(declaration.installedQuantity || 0),
+              remaining: sum.remaining + Number(declaration.remainingQuantity || 0),
+              total: sum.total + Number(declaration.totalQuantity || 0),
+            }), { installed: 0, remaining: 0, total: 0 });
+            installedQty = totals.installed;
+            actualRemainingQty = totals.remaining;
+            remainingQty = totals.total;
+          } else {
+            const configuredMaxPlusPercent = await loadMaxPlusPercent();
+            rowMaxPlusPercent = configuredMaxPlusPercent;
+            installedQty = (declarations || []).reduce((sum, declaration) => sum + Number(declaration.quantity || 0), 0);
+            actualRemainingQty = Math.max(0, orderQty - installedQty);
+            remainingQty = Number((orderQty * configuredMaxPlusPercent - installedQty).toFixed(10));
+          }
           console.log('data:', orderQty, installedQty, remainingQty);
 
           return {
@@ -931,6 +948,8 @@ const CreateDeclarationComponent = () => {
             installedQuantity: installedQty,
             actualRemainingQuantity: actualRemainingQty,
             remainingQuantity: remainingQty,
+            quantityFieldsAvailable,
+            maxPlusPercent: rowMaxPlusPercent,
             areaId: null,
             declaredQuantity: 0,
             amount: 0,
@@ -1453,7 +1472,6 @@ const CreateDeclarationComponent = () => {
     try {
       // 1. Kiểm tra tính hợp lệ bằng Ant Design Form / ctx?.form validation
       const fieldsToValidate = ['projectId', 'declarationDate', ...visibleDeclarationRows.flatMap((row) => [
-        ['declarations', row.rowKey, 'areaId'],
         ['declarations', row.rowKey, 'declaredQuantity'],
         ['declarations', row.rowKey, 'note'],
       ])];
@@ -1486,12 +1504,6 @@ const CreateDeclarationComponent = () => {
           ? 'Vui lòng nhập "Số lượng lắp đặt" lớn hơn 0!'
           : `Số lượng lắp đặt không được vượt quá orderQuantity + ${maxPlusPercentLabel} (${formatNumber(maxQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
         message.error(messageText);
-        return;
-      }
-
-      const missingArea = declarationRowsHasRemainingQuantity.find((r) => !r.areaId);
-      if (missingArea) {
-        message.error(`Dòng PO "${missingArea.po} / ${missingArea.poLine}" chưa được chọn Khu khai báo đặt!`);
         return;
       }
 
@@ -1737,7 +1749,7 @@ const CreateDeclarationComponent = () => {
       },
     },
     {
-      title: <span><span style={{ color: '#f00000ff' }}>{'* '}</span>Khu khai báo</span>,
+      title: 'Khu vực',
       key: 'areaId',
       width: 180,
       render: (_, record) => {
@@ -1746,7 +1758,7 @@ const CreateDeclarationComponent = () => {
           <Form.Item
             name={['declarations', record.rowKey, 'areaId']}
             initialValue={record.areaId}
-            rules={record.remainingQuantity > 0 ? [{ required: true, message: 'Vui lòng chọn KHU VỰC KHAI BÁO đặt' }] : []}
+            rules={[]}
             style={{ marginBottom: 0 }}
           >
             <Select

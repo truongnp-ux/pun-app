@@ -65,7 +65,6 @@ const {
 
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
 const dayjs = ctxDayjs || window.dayjs;
-const MAX_PLUS_PERCENT = 1.3;
 
 // =========================================================
 // COLLECTIONS & CONFIGURATION
@@ -77,6 +76,7 @@ const PUN_REPORT_BOQ_IMPORTED_COLLECTION = "PUN_Report_BOQ_Imported";
 const AREA_COLLECTION = 'PUN_Areas';
 const VENDOR_COLLECTION = 'MD_Vendor';
 const DECLARATION_ITEMS_COLLECTION = 'PUN_TP_Declaration_Items';
+const QSS_DECLARATION_ITEMS_COLLECTION = 'PUN_TP_QSS_Declaration_Items';
 const CONSTRUCTION_DECLARATION_COLLECTION = 'PUN_TP_Construction_Declaration';
 const ATTACHMENT_COLLECTION = 'PUN_Attachments';
 // TODO: thay bằng key workflow thực tế. Workflow nhận actionType và tham số trong data.
@@ -146,6 +146,8 @@ const IMPORT_EXCEL_HEADERS = [
 ];
 
 const normalizeImportKeyPart = (value) => String(value ?? '').trim().toLocaleLowerCase();
+const buildOrderDeclarationKey = (orderId, orderType) =>
+  `${String(orderId ?? '').trim()}|${String(orderType ?? '').trim().toUpperCase()}`;
 const buildImportMatchKey = (row) => [
   row.serviceNumber,
   row.categorize,
@@ -196,10 +198,7 @@ const parseExcelQuantity = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-const getDeclaredQuantityLimit = (row) => Math.min(
-  Math.max(0, Number(row?.orderQuantity || 0) * MAX_PLUS_PERCENT),
-  Math.max(0, Number(row?.remainingQuantity || 0)),
-);
+const getDeclaredQuantityLimit = (row) => Math.max(0, Number(row?.remainingQuantity || 0));
 
 
 // =========================================================
@@ -272,6 +271,7 @@ const CreateDeclarationComponent = () => {
   const [vendorFilterCode, setVendorFilterCode] = useState(undefined);
   const [noPoBoqs, setNoPoBoqs] = useState([]);
   const [negativeRemainingRows, setNegativeRemainingRows] = useState([]);
+  const [noMaterialRows, setNoMaterialRows] = useState([]);
   const [selectedDeclarationRowKeys, setSelectedDeclarationRowKeys] = useState([]);
   const [bulkAreaId, setBulkAreaId] = useState(undefined);
   const [declarationLoading, setDeclarationLoading] = useState(false);
@@ -793,6 +793,7 @@ const CreateDeclarationComponent = () => {
     setVendorFilterCode(undefined);
     setNoPoBoqs([]);
     setNegativeRemainingRows([]);
+    setNoMaterialRows([]);
     setSelectedDeclarationRowKeys([]);
     setBulkAreaId(undefined);
     setBoqSearch('');
@@ -860,10 +861,10 @@ const CreateDeclarationComponent = () => {
       });
 
       // -----------------------------------------------------------------
-      // Tính tổng SL đã lắp đặt: query PUN_TP_Declaration_Items một lần
-      // theo reportBoqId, lấy constructionDeclarations rồi tổng quantity.
+      // Lấy các số lượng đã được tính/lưu trên constructionDeclarations.
       // -----------------------------------------------------------------
       let existingItem = null;
+      let qssExistingItemPromise = null;
       try {
         const existingRes = await ctx.request({
           url: `${DECLARATION_ITEMS_COLLECTION}:list`,
@@ -878,6 +879,23 @@ const CreateDeclarationComponent = () => {
       } catch (e) {
         console.warn('Không thể tải constructionDeclarations cho BOQ', reportBoqId, e);
       }
+      const loadQssExistingItem = async () => {
+        if (!qssExistingItemPromise) {
+          qssExistingItemPromise = ctx.request({
+            url: `${QSS_DECLARATION_ITEMS_COLLECTION}:list`,
+            method: 'get',
+            params: {
+              filter: JSON.stringify({ reportBoqId: { $eq: reportBoqId } }),
+              appends: ['materialDeclarations'],
+              pageSize: 1,
+            },
+          }).then((response) => response?.data?.data?.[0] || null).catch((error) => {
+            console.warn('Không thể tải materialDeclarations QSS cho BOQ', reportBoqId, error);
+            return null;
+          });
+        }
+        return qssExistingItemPromise;
+      };
 
       // Xử lý chuẩn hóa và tìm nạp vendor
       const formattedRows = await Promise.all(
@@ -896,17 +914,32 @@ const CreateDeclarationComponent = () => {
           const orderQty = Number(rawItem.orderQuantity || 0);
           const price = Number(costTenderPrice || 0);
           const totalPoValue = Number(rawItem.netOrderValue ?? rawItem.netOrdervalue ?? 0);
-          const declarations = existingItem?.constructionDeclarations?.filter(d => rawItem.id == d.orderId && d.orderType == categorize);
+          const orderDeclarationKey = buildOrderDeclarationKey(rawItem.id, categorize);
+          const declarations = (existingItem?.constructionDeclarations || []).filter((declaration) =>
+            buildOrderDeclarationKey(declaration.orderId, declaration.orderType) === orderDeclarationKey
+          );
 
-          // SL đã lắp đặt = tổng quantity từ constructionDeclarations của reportBoqId này
-          const installedQty = declarations?.length > 0 ? declarations?.reduce((sum, d) => sum + Number(d.quantity || 0), 0) : 0;
-          const actualRemainingQty = Math.max(0, orderQty - installedQty);
-          // Cho phép tổng khai báo lũy kế đến orderQuantity + 30%.
-          const remainingQty = Number((orderQty * MAX_PLUS_PERCENT - installedQty).toFixed(10));
-          console.log('data:', orderQty, installedQty, remainingQty);
+          let installedQty;
+          let remainingQty;
+          let materialQty;
+          if (declarations.length > 0) {
+            const declaration = declarations[0];
+            installedQty = declaration.installedQuantity;
+            remainingQty = declaration.remainingQuantity;
+            materialQty = declaration.materialQuantity;
+          } else {
+            const qssExistingItem = await loadQssExistingItem();
+            const qssDeclarations = (qssExistingItem?.materialDeclarations || [])
+              .filter((declaration) =>
+                buildOrderDeclarationKey(declaration.orderId, declaration.orderType) === orderDeclarationKey
+              );
+            installedQty = 0;
+            materialQty = Math.max(0, qssDeclarations.reduce((sum, declaration) => sum + Number(declaration.installedQuantity || 0), 0));
+            remainingQty = Math.max(0, materialQty - installedQty);
+          }
 
           return {
-            rowKey: `${reportBoqId}_${rawItem.id || idx}_${po}_${poLine}`,
+            rowKey: `${reportBoqId}_${orderDeclarationKey || idx}`,
             reportBoqId,
             serviceDescription,
             serviceNumber,
@@ -926,8 +959,9 @@ const CreateDeclarationComponent = () => {
             currency,
             totalPoValue,
             installedQuantity: installedQty,
-            actualRemainingQuantity: actualRemainingQty,
             remainingQuantity: remainingQty,
+            materialQuantity: materialQty,
+            hasProductionDeclaration: declarations.length > 0,
             areaId: null,
             declaredQuantity: 0,
             amount: 0,
@@ -958,6 +992,7 @@ const CreateDeclarationComponent = () => {
         ...declarationRows.map((r) => r.reportBoqId),
         ...noPoBoqs.map((boq) => boq.id),
         ...negativeRemainingRows.map((row) => row.reportBoqId),
+        ...noMaterialRows.map((row) => row.reportBoqId),
       ]);
       const removedBoqIds = new Set(
         [...existingBoqIdsInTable2].filter((id) => !newSelectedKeys.includes(id))
@@ -973,6 +1008,7 @@ const CreateDeclarationComponent = () => {
       let updatedRows = declarationRows.filter((r) => !removedBoqIds.has(r.reportBoqId));
       let updatedNoPoBoqs = noPoBoqs.filter((boq) => newSelectedKeys.includes(boq.id));
       let updatedNegativeRows = negativeRemainingRows.filter((row) => newSelectedKeys.includes(row.reportBoqId));
+      let updatedNoMaterialRows = noMaterialRows.filter((row) => newSelectedKeys.includes(row.reportBoqId));
 
       // Lấy chi tiết cho những BOQ mới được tick
       const boqsToAdd = selectedRows.filter((r) => !existingBoqIdsInTable2.has(r.id));
@@ -984,16 +1020,20 @@ const CreateDeclarationComponent = () => {
           updatedNoPoBoqs = [...updatedNoPoBoqs, boq];
         }
         const availableRows = newDetails.filter((row) => row.remainingQuantity > 0);
-        const negativeRows = newDetails.filter((row) => row.remainingQuantity <= 0);
+        const negativeRows = newDetails.filter((row) => row.hasProductionDeclaration && row.remainingQuantity <= 0);
+        const noMaterial = newDetails.filter((row) => Number(row.materialQuantity || 0) <= 0
+          && !(row.hasProductionDeclaration && row.remainingQuantity <= 0));
         // Khởi tạo area state riêng cho các dòng còn trong hạn mức khai báo.
         availableRows.forEach((row) => initRowAreaState(row.rowKey, selectedProjectId));
         updatedRows = [...updatedRows, ...availableRows];
         updatedNegativeRows = [...updatedNegativeRows, ...negativeRows];
+        updatedNoMaterialRows = [...updatedNoMaterialRows, ...noMaterial];
       }
 
       setDeclarationRows(updatedRows);
       setNoPoBoqs(updatedNoPoBoqs);
       setNegativeRemainingRows(updatedNegativeRows);
+      setNoMaterialRows(updatedNoMaterialRows);
     } finally {
       setDeclarationLoading(false);
     }
@@ -1006,6 +1046,7 @@ const CreateDeclarationComponent = () => {
     setDeclarationRows([]);
     setNoPoBoqs([]);
     setNegativeRemainingRows([]);
+    setNoMaterialRows([]);
     setSelectedDeclarationRowKeys([]);
     setBulkAreaId(undefined);
   };
@@ -1282,7 +1323,7 @@ const CreateDeclarationComponent = () => {
         if (quantity === null || quantity <= 0) {
           errors.push(`Dòng ${lineNumber}: Số lượng lắp đặt phải là số lớn hơn 0.`);
         } else if (quantity > getDeclaredQuantityLimit(currentRow)) {
-          errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt giới hạn orderQuantity + 30% (${formatNumber(getDeclaredQuantityLimit(currentRow))}).`);
+          errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt số lượng còn được khai báo (${formatNumber(getDeclaredQuantityLimit(currentRow))}).`);
         }
 
         if (area && quantity !== null && quantity > 0 && quantity <= getDeclaredQuantityLimit(currentRow)) {
@@ -1324,7 +1365,7 @@ const CreateDeclarationComponent = () => {
       });
       groupedQuantities.forEach((group) => {
         if (group.quantity > group.maxQuantity) {
-          errors.push(`PO ${group.po} / Line ${group.poLine}: tổng số lượng ${group.quantity} vượt orderQuantity + 30% (${group.maxQuantity}).`);
+          errors.push(`PO ${group.po} / Line ${group.poLine}: tổng số lượng ${group.quantity} vượt số lượng còn được khai báo (${group.maxQuantity}).`);
         }
       });
 
@@ -1481,7 +1522,7 @@ const CreateDeclarationComponent = () => {
         const maxQuantity = getDeclaredQuantityLimit(invalidDeclaredQuantity);
         const messageText = !Number.isFinite(quantity) || quantity <= 0
           ? 'Vui lòng nhập "Số lượng lắp đặt" lớn hơn 0!'
-          : `Số lượng lắp đặt không được vượt quá orderQuantity + 30% (${formatNumber(maxQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
+          : `Số lượng lắp đặt không được vượt quá số lượng còn được khai báo (${formatNumber(maxQuantity)} ${invalidDeclaredQuantity.orderUnit || ''}).`;
         message.error(messageText);
         return;
       }
@@ -1734,7 +1775,7 @@ const CreateDeclarationComponent = () => {
       },
     },
     {
-      title: <span><span style={{ color: '#f00000ff' }}>{'* '}</span>Khu vực lắp</span>,
+      title: <span><span style={{ color: '#f00000ff' }}>{'* '}</span>Khu vực lắp đặt</span>,
       key: 'areaId',
       width: 180,
       render: (_, record) => {
@@ -1809,29 +1850,18 @@ const CreateDeclarationComponent = () => {
       },
     },
     {
-      title: 'SL đã lắp đặt',
-      dataIndex: 'installedQuantity',
-      key: 'installedQuantity',
-      width: 100,
-      align: 'right',
-      render: (v, r) => (
-        <span style={{ color: '#389e0d' }} >{`${formatNumber(v)} ${r.orderUnit || r.baseUnitOfMeasure}`}</span>
-      ),
-    },
-    {
-      title: 'SL còn lại',
+      title: 'Số lượng',
       dataIndex: 'remainingQuantity',
-      key: 'remainingQuantity',
-      width: 130,
+      key: 'poQuantities',
+      width: 190,
       align: 'right',
-      render: (v, r) => (
+      render: (_, r) => (
         <Flex vertical gap={2}>
-          <Typography.Text type="secondary">
-            Thực tế: {formatNumber(r.actualRemainingQuantity)} {r.orderUnit || r.baseUnitOfMeasure}
+          <Typography.Text strong >
+            Vật tư: <span>{formatNumber(r.materialQuantity)} {r.orderUnit || r.baseUnitOfMeasure}</span>
           </Typography.Text>
-          <Typography.Text strong style={{ color: v > 0 ? '#1f00e8ff' : '#cf1322', fontWeight: 600 }}>
-            +30%: {formatNumber(v)} {r.orderUnit || r.baseUnitOfMeasure}
-          </Typography.Text>
+          <Typography.Text >Đã lắp đặt: <span style={{ color: '#389e0d' }}>{formatNumber(r.installedQuantity)} {r.orderUnit || r.baseUnitOfMeasure}</span></Typography.Text>
+          <Typography.Text >Còn lại: <span style={{ color: r.remainingQuantity > 0 ? '#1f00e8ff' : '#cf1322', fontWeight: 600 }}>{formatNumber(r.remainingQuantity)} {r.orderUnit || r.baseUnitOfMeasure}</span></Typography.Text>
         </Flex>
       ),
     },
@@ -1849,7 +1879,7 @@ const CreateDeclarationComponent = () => {
             {
               validator: (_, value) => value == null || Number(value) <= getDeclaredQuantityLimit(record)
                 ? Promise.resolve()
-                : Promise.reject(new Error(`Tối đa orderQuantity + 30%: ${formatNumber(getDeclaredQuantityLimit(record))}`)),
+                : Promise.reject(new Error(`Vượt số lượng còn được khai báo: ${formatNumber(getDeclaredQuantityLimit(record))}`)),
             },
           ] : []}
           style={{ marginBottom: 0 }}
@@ -2255,7 +2285,30 @@ const CreateDeclarationComponent = () => {
                           <Typography.Text type="secondary"> — NCC: {row.vendorName || row.supplierCode || '-'}</Typography.Text>
                         </span>
                         <Typography.Text>
-                          PO  <Tag color="blue">{row.po}</Tag> / Line {row.poLine}: <Typography.Text type="success">SL đã lắp {formatNumber(Math.abs(row.installedQuantity))} {row.orderUnit}</Typography.Text>
+                          PO  <Tag color="blue">{row.po}</Tag> / Line {row.poLine}: <Typography.Text type="success">SL đã lắp {formatNumber(row.installedQuantity || 0)} {row.orderUnit}</Typography.Text>
+                        </Typography.Text>
+                      </Flex>
+                    ))}
+                  </Flex>
+                </Card>
+              )}
+              {noMaterialRows.length > 0 && (
+                <Card
+                  size="small"
+                  style={{ marginBottom: 12, background: '#fff7e6', borderColor: '#ffd591' }}
+                  title={<Typography.Text strong>PO chưa có vật tư ({noMaterialRows.length})</Typography.Text>}
+                >
+                  <Flex vertical gap={8}>
+                    {noMaterialRows.map((row) => (
+                      <Flex key={row.rowKey} justify="space-between" align="center" wrap="wrap" gap={8}>
+                        <span>
+                          <Tag color={row.categorize === 'TPFO' ? 'blue' : (row.categorize === 'MNVT' ? 'green' : 'default')}>{row.categorize}</Tag>
+                          <Typography.Text strong>{row.serviceNumber || 'Chưa có mã BOQ'}</Typography.Text>
+                          <Typography.Text> — {row.serviceDescription || 'Chưa có tên hạng mục'}</Typography.Text>
+                          <Typography.Text type="secondary"> — NCC: {row.vendorName || row.supplierCode || '-'}</Typography.Text>
+                        </span>
+                        <Typography.Text>
+                          PO <Tag color="blue">{row.po}</Tag> / Line {row.poLine}: <Typography.Text type="secondary">Chưa có khai báo vật tư</Typography.Text>
                         </Typography.Text>
                       </Flex>
                     ))}

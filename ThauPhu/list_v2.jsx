@@ -51,7 +51,6 @@ const { useState, useEffect, useCallback, useMemo, useRef } = React;
 
 const UID = ctx.model?.uid;
 const WORKFLOW_KEY = "2td011p4o14";
-const MAX_PLUS_PERCENT = 1.3;
 
 // =========================================================
 // EVENT BUS CHO FILTER & STATE MANAGEMENT
@@ -921,24 +920,29 @@ const Component = () => {
       },
     },
     {
-      title: 'SL Đặt hàng PO(Luỹ kế)',
+      title: 'SL Đặt hàng PO',
       dataIndex: 'orderQuantity',
       key: 'orderQuantity',
+      width: 120,
+      align: 'right',
+      render: (v, r) => {
+        return (
+          <Typography.Text>{`${formatNumber(Number(v || 0))} ${r.orderUnit}`}</Typography.Text>
+        )
+      },
+    },
+    {
+      title: 'Số lượng(Luỹ kế)',
+      dataIndex: '_orderQuantity',
+      key: '_orderQuantity',
       width: 200,
       align: 'right',
       render: (v, r) => {
-        const orderId = r.orderId;
-        const ordeType = r.orderType;
-        const installedQtyCal = r.declarationItem.constructionDeclarations?.filter(d => orderId == d.orderId && d.orderType == ordeType).reduce((sum, d) => sum + Number(d.quantity || 0), 0);
-        const installedQty = r.installedQuantity || installedQtyCal;
-        const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * MAX_PLUS_PERCENT - Number(installedQty || 0));
-        const remainingQty = remainingQtyCal;
         return (
           <Flex vertical gap={4}>
-            <Typography.Text>{`SL Đặt hàng PO: ${formatNumber(Number(v || 0))} ${r.orderUnit}`}</Typography.Text>
-            <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+30%</span>):{`${formatNumber(Number(v || 0) * MAX_PLUS_PERCENT)} ${r.orderUnit}`}</Typography.Text>
-            <Typography.Text style={{ color: '#009a1fff' }}>{`SL đã lắp: ${`${formatNumber(installedQty)} ${r.orderUnit}`}`}</Typography.Text>
-            <Typography.Text style={{ color: '#0047e0ff' }}>{`SL còn lại: ${`${formatNumber(remainingQty)} ${r.orderUnit}`}`}</Typography.Text>
+            <Typography.Text strong>Tổng SL vật tư: {formatNumber(r.materialQuantity)} {r.orderUnit}</Typography.Text>
+            <Typography.Text style={{ color: '#009a1fff' }}>SL đã lắp: {formatNumber(r.installedQuantity)} {r.orderUnit}</Typography.Text>
+            <Typography.Text style={{ color: '#0047e0ff' }}>SL còn lại: {formatNumber(r.remainingQuantity)} {r.orderUnit}</Typography.Text>
           </Flex>
         )
       },
@@ -1187,15 +1191,6 @@ const Component = () => {
 
         // Các dòng con (Sub rows)
         filteredSubRows.forEach((r, subIndex) => {
-          const orderId = r.orderId;
-          const orderType = r.orderType;
-          const installedQtyCal = (r?.declarationItem?.constructionDeclarations || [])
-            .filter((d) => orderId == d.orderId && d.orderType == orderType)
-            .reduce((sum, d) => sum + Number(d.quantity || 0), 0);
-          const installedQty = r.installedQuantity ?? installedQtyCal;
-          const remainingQtyCal = Math.max(0, Number(r.orderQuantity || 0) * MAX_PLUS_PERCENT - Number(installedQty || 0));
-          const remainingQty = remainingQtyCal;
-
           excelRows.push([
             `${mainIndex + 1}.${subIndex + 1}`,
             'Chi tiết khai báo (Sub)',
@@ -1205,9 +1200,9 @@ const Component = () => {
             r?.area?.fullName || '',
             r?.po || '',
             r?.poLine || '',
-            Number(r?.orderQuantity || 0),
-            Number(installedQty || 0),
-            Number(remainingQty || 0),
+            Number(r?.materialQuantity || 0),
+            Number(r?.installedQuantity || 0),
+            Number(r?.remainingQuantity || 0),
             Number(r?.quantity || 0),
             r?.orderUnit || '',
             Number(r?.amount || 0),
@@ -1354,7 +1349,7 @@ const Component = () => {
         width: 130,
         align: 'right',
         render: (v, r) => {
-          const currency = r.reportBoq.currency;
+          const currency = r.reportBoq.currency || 'VND';
           const unit = r.reportBoq.baseUnitOfMeasure;
           const quantity = r.reportBoq.quantity;
           const price = r.reportBoq.costTenderPrice;
