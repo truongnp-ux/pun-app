@@ -954,7 +954,7 @@ const Component = () => {
         return (
           <Flex vertical gap={4}>
             <Typography.Text strong>SL tổng(<span style={{ color: '#009a1fff' }}>+{maxPlusPercentLabel}</span>): {formatNumber(quantitySummary.total)} {r.unit || r.ipo?.Base_Unit || ''}</Typography.Text>
-            <Typography.Text style={{ color: '#009a1fff' }}>SL đã phân bổ: {formatNumber(quantitySummary.installed)} {r.unit || r.ipo?.Base_Unit || ''}</Typography.Text>
+            <Typography.Text style={{ color: '#009a1fff' }}>SL đã khai báo: {formatNumber(quantitySummary.installed)} {r.unit || r.ipo?.Base_Unit || ''}</Typography.Text>
             <Typography.Text style={{ color: '#0047e0ff' }}>SL còn lại: {formatNumber(quantitySummary.remaining)} {r.unit || r.ipo?.Base_Unit || ''}</Typography.Text>
           </Flex>
         )
@@ -1305,11 +1305,19 @@ const Component = () => {
         return (
           <Flex vertical gap={4}>
             <Typography.Text strong>{r?.ipo?.Material_description}</Typography.Text>
-            <Typography.Text type="secondary"><strong>Mã thành phẩm:</strong> {r?.ipo?.ID_Material}</Typography.Text>
-            <Typography.Text type="secondary"><strong>Mã BOQ:</strong> {r?.ipo?.BOQ}</Typography.Text>
+            <Typography.Text type="secondary"><strong>CODE:</strong> {r?.ipo?.ID_Material}</Typography.Text>
           </Flex>
         )
       },
+    },
+    {
+      title: 'Mã BOQ',
+      dataIndex: 'BOQ',
+      key: 'BOQ',
+      width: 150,
+      render: (v, r) => (
+        <Typography.Text strong>{r?.ipo?.BOQ}</Typography.Text>
+      ),
     },
     {
       title: 'Dự án',

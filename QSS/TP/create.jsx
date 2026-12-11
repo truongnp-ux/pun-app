@@ -1276,8 +1276,7 @@ const CreateDeclarationComponent = () => {
         }
         if (areaName) seenAreaKeys.add(duplicateKey);
         const area = areaByName.get(areaName.toLocaleLowerCase());
-        if (!areaName) errors.push(`Dòng ${lineNumber}: chưa nhập Khu vực.`);
-        else if (!area) errors.push(`Dòng ${lineNumber}: không tìm thấy khu vực "${areaName}" trong Sheet "${AREA_SHEET_NAME}" của dự án.`);
+        if (areaName && !area) errors.push(`Dòng ${lineNumber}: không tìm thấy khu vực "${areaName}" trong Sheet "${AREA_SHEET_NAME}" của dự án.`);
 
         const availableCandidates = candidates.filter((row) => !assignedRowKeys.has(row.rowKey));
         const matchedRow = availableCandidates.find((row) => area && String(row.areaId) === String(area.id)) || availableCandidates[0];
@@ -1294,6 +1293,7 @@ const CreateDeclarationComponent = () => {
             note: '',
           }
           : matchedRow;
+        const resolvedArea = area || areas.find((item) => String(item.id) === String(currentRow.areaId));
         assignedRowKeys.add(currentRow.rowKey);
         const quantity = parseExcelQuantity(excelRow[IMPORT_EXCEL_HEADERS[11]]);
         if (quantity === null || quantity <= 0) {
@@ -1302,14 +1302,14 @@ const CreateDeclarationComponent = () => {
           errors.push(`Dòng ${lineNumber}: Số lượng ${quantity} vượt giới hạn orderQuantity + ${maxPlusPercentLabel} (${formatNumber(getDeclaredQuantityLimit(currentRow))}).`);
         }
 
-        if (area && quantity !== null && quantity > 0 && quantity <= getDeclaredQuantityLimit(currentRow)) {
+        if ((!areaName || area) && quantity !== null && quantity > 0 && quantity <= getDeclaredQuantityLimit(currentRow)) {
           importedRows.push({
             rowKey: currentRow.rowKey,
-            areaId: area.id,
+            areaId: resolvedArea?.id ?? currentRow.areaId ?? null,
             declaredQuantity: quantity,
             note: String(excelRow[IMPORT_EXCEL_HEADERS[12]] ?? ''),
             areaName,
-            areaLabel: area.fullName,
+            areaLabel: resolvedArea?.fullName || '',
             isNewRow,
             excelRow: lineNumber,
             currentRow,
@@ -1365,7 +1365,7 @@ const CreateDeclarationComponent = () => {
       const next = new Map([...prev].filter(([key]) => importedRowKeys.has(String(key)) || key === '__bulk_area__'));
       importAnalysis.importedRows.forEach((row) => {
         const state = next.get(row.rowKey) || { options: [], loading: false, page: 1, hasMore: true, search: '' };
-        if (!state.options.some((option) => String(option.value) === String(row.areaId))) {
+        if (row.areaId != null && !state.options.some((option) => String(option.value) === String(row.areaId))) {
           next.set(row.rowKey, {
             ...state,
             options: [...state.options, { value: row.areaId, label: row.areaLabel }],
@@ -2305,7 +2305,7 @@ const CreateDeclarationComponent = () => {
             type="info"
             showIcon
             message="Chọn file mẫu đã điền đầy đủ"
-            description={`Chỉ điền Khu vực theo fullName trong Sheet "${AREA_SHEET_NAME}", Số lượng lắp đặt và Ghi chú. Giữ nguyên các thông tin nhận diện PO/BOQ; số lượng phải lớn hơn 0 và không vượt số lượng còn lại.`}
+            description={`Khu vực không bắt buộc; nếu cần đổi khu vực, nhập đúng fullName trong Sheet "${AREA_SHEET_NAME}". Điền Số lượng lắp đặt và Ghi chú, giữ nguyên thông tin nhận diện PO/BOQ; số lượng phải lớn hơn 0 và không vượt số lượng còn lại.`}
           />
           <Upload
             accept=".xlsx,.xls"

@@ -451,7 +451,8 @@ const App = () => {
 
                     },
 
-                    { totalQuantityV2: { $gt: 0 } }
+                    { totalQuantityV2: { $gt: 0 } },
+                    { remainingQuantityV2: { $gt: 0 } }
 
                 ],
 
@@ -2379,7 +2380,7 @@ const App = () => {
         {
 
             title:
-                'Số lượng',
+                'Số lượng gốc',
 
             dataIndex:
                 'quantity',

@@ -1636,10 +1636,10 @@ const App = () => {
         return getMasterDataRemainingQuantity(
             targetMaster
         ) + (
-            String(targetMaster.id) === String(originalMasterDataId)
-                ? originalQuantity
-                : 0
-        );
+                String(targetMaster.id) === String(originalMasterDataId)
+                    ? originalQuantity
+                    : 0
+            );
     };
 
 
@@ -2687,333 +2687,18 @@ const App = () => {
             layout="vertical"
             onFinish={handleSave}
         >
-        <div
-            style={{
-                width:
-                    '100%',
-                padding:
-                    '4px 0',
-                boxSizing:
-                    'border-box',
-            }}
-        >
-
-            <div style={{
-                display:
-                    'flex',
-                gap:
-                    16,
-                width:
-                    '100%',
-                marginBottom:
-                    20,
-            }}>
-                {/* =================================================
-              DỰ ÁN
-            ================================================= */}
-
-                <div
-                    style={{
-                        flex:
-                            1,
-                        minWidth:
-                            0,
-                    }}
-                >
-
-                    <Typography.Text
-                        strong
-                        style={{
-                            display:
-                                'block',
-                            marginBottom:
-                                8,
-                        }}
-                    >
-                        Dự án
-                    </Typography.Text>
-
-
-                    <Input
-                        value={
-                            projectDisplayValue
-                        }
-                        placeholder={
-                            loadingRecord ||
-                                loadingProject
-                                ? 'Đang tải Dự án...'
-                                : 'Không xác định được Dự án'
-                        }
-                        disabled
-                    />
-
-                </div>
-
-
-                {/* =================================================
-              HẠNG MỤC
-            ================================================= */}
-
-                <div
-                    style={{
-                        flex:
-                            1,
-                        minWidth:
-                            0,
-                    }}
-                >
-
-                    <Typography.Text
-                        strong
-                        style={{
-                            display:
-                                'block',
-                            marginBottom:
-                                8,
-                        }}
-                    >
-                        Hạng mục
-                    </Typography.Text>
-
-
-                    <Select
-                        style={{
-                            width:
-                                '100%',
-                        }}
-                        placeholder="Chọn Hạng mục"
-                        loading={
-                            loadingMasterData ||
-                            loadingRecord
-                        }
-                        disabled={true}
-                        showSearch
-                        allowClear
-                        filterOption={
-                            false
-                        }
-                        value={
-                            selectedMasterData
-                        }
-                        status={
-                            errors.masterData
-                                ? 'error'
-                                : undefined
-                        }
-                        onChange={
-                            handleMasterDataChange
-                        }
-                        onSearch={
-                            handleMasterDataSearch
-                        }
-                        options={
-                            masterData.map(
-                                item => ({
-                                    value:
-                                        item.id,
-                                    label:
-                                        `${item.itemName} ${item.itemCode ? '(' + item.itemCode + ')' : ''}`,
-                                })
-                            )
-                        }
-                    />
-
-
-                    {errors.masterData && (
-
-                        <Typography.Text
-                            type="danger"
-                            style={{
-                                display:
-                                    'block',
-                                fontSize:
-                                    12,
-                                marginTop:
-                                    4,
-                            }}
-                        >
-                            {errors.masterData}
-                        </Typography.Text>
-
-                    )}
-                </div>
-
-            </div>
-            {/* =============================================
-                    SUMMARY CARD
-                ============================================= */}
-
-            {selectedMasterDataRecord && (
-
-                <Card
-                    size="small"
-                    style={{
-                        marginTop:
-                            12,
-                        backgroundColor:
-                            '#f7f7f7',
-                        marginBottom:
-                            16,
-                    }}
-                >
-
-                    <Flex
-                        align="center"
-                        justify="space-between"
-                        gap={
-                            48
-                        }
-                        wrap="wrap"
-                    >
-
-                        {/* =================================
-                                SỐ LƯỢNG HẠNG MỤC
-                            ================================= */}
-
-                        <Flex
-                            vertical
-                            gap={2}
-                        >
-
-                            <Typography.Text
-                                type="secondary"
-                            >
-                                Số lượng (Hạng mục)
-                            </Typography.Text>
-
-                            <Typography.Text
-                                strong
-                            >
-                                {
-                                    masterQuantity !== null
-                                        ? formatNumber(
-                                            masterQuantity
-                                        )
-                                        : '-'
-                                }
-
-                                {selectedMasterDataRecord?.unit
-                                    ? ` ${selectedMasterDataRecord.unit}`
-                                    : ''}
-                            </Typography.Text>
-
-                        </Flex>
-
-
-                        {/* =================================
-                                ĐÃ PHÂN BỔ
-                            ================================= */}
-
-                        <Flex
-                            vertical
-                            gap={2}
-                        >
-
-                            <Typography.Text
-                                type="secondary"
-                            >
-                                Số lượng đã phân bổ
-                            </Typography.Text>
-
-                            <Typography.Text
-                                strong
-                            >
-                                {
-                                    formatNumber(
-                                        allocatedQuantity
-                                    )
-                                }
-
-                                {selectedMasterDataRecord?.unit
-                                    ? ` ${selectedMasterDataRecord.unit}`
-                                    : ''}
-                            </Typography.Text>
-
-                        </Flex>
-
-
-                        {/* =================================
-                                CÒN LẠI
-                            ================================= */}
-
-                        <Flex
-                            vertical
-                            gap={2}
-                        >
-
-                            <Typography.Text
-                                type="secondary"
-                            >
-                                Số lượng còn lại
-                            </Typography.Text>
-
-                            <Typography.Text
-                                strong
-                            >
-                                {
-                                    formatNumber(
-                                        remainingQuantity
-                                    )
-                                }
-
-                                {selectedMasterDataRecord?.unit
-                                    ? ` ${selectedMasterDataRecord.unit}`
-                                    : ''}
-                            </Typography.Text>
-
-                        </Flex>
-
-
-                        {/* =================================
-                                NGUỒN DỮ LIỆU
-                            ================================= */}
-
-                        <Flex
-                            vertical
-                            gap={2}
-                        >
-
-                            <Typography.Text
-                                type="secondary"
-                            >
-                                Nguồn dữ liệu
-                            </Typography.Text>
-
-                            <Tag
-                                color={
-                                    selectedMasterDataRecord.sourceType ===
-                                        'MD_IPO'
-                                        ? 'green'
-                                        : 'blue'
-                                }
-                                style={{
-                                    width:
-                                        'fit-content',
-                                }}
-                            >
-                                {
-                                    selectedMasterDataRecord.sourceType ===
-                                        'MD_IPO'
-                                        ? 'IPO'
-                                        : 'Report BOQ'
-                                }
-                            </Tag>
-
-                        </Flex>
-
-                    </Flex>
-
-                </Card>
-
-            )}
-
-
-            {/* =================================================
-              KHU VỰC + SỐ LƯỢNG
-            ================================================= */}
-
             <div
                 style={{
+                    width:
+                        '100%',
+                    padding:
+                        '4px 0',
+                    boxSizing:
+                        'border-box',
+                }}
+            >
+
+                <div style={{
                     display:
                         'flex',
                     gap:
@@ -3022,182 +2707,526 @@ const App = () => {
                         '100%',
                     marginBottom:
                         20,
-                }}
-            >
+                }}>
+                    {/* =================================================
+              DỰ ÁN
+            ================================================= */}
 
+                    <div
+                        style={{
+                            flex:
+                                1,
+                            minWidth:
+                                0,
+                        }}
+                    >
+
+                        <Typography.Text
+                            strong
+                            style={{
+                                display:
+                                    'block',
+                                marginBottom:
+                                    8,
+                            }}
+                        >
+                            Dự án
+                        </Typography.Text>
+
+
+                        <Input
+                            value={
+                                projectDisplayValue
+                            }
+                            placeholder={
+                                loadingRecord ||
+                                    loadingProject
+                                    ? 'Đang tải Dự án...'
+                                    : 'Không xác định được Dự án'
+                            }
+                            disabled
+                        />
+
+                    </div>
+
+
+                    {/* =================================================
+              HẠNG MỤC
+            ================================================= */}
+
+                    <div
+                        style={{
+                            flex:
+                                1,
+                            minWidth:
+                                0,
+                        }}
+                    >
+
+                        <Typography.Text
+                            strong
+                            style={{
+                                display:
+                                    'block',
+                                marginBottom:
+                                    8,
+                            }}
+                        >
+                            Hạng mục
+                        </Typography.Text>
+
+
+                        <Select
+                            style={{
+                                width:
+                                    '100%',
+                            }}
+                            placeholder="Chọn Hạng mục"
+                            loading={
+                                loadingMasterData ||
+                                loadingRecord
+                            }
+                            disabled={true}
+                            showSearch
+                            allowClear
+                            filterOption={
+                                false
+                            }
+                            value={
+                                selectedMasterData
+                            }
+                            status={
+                                errors.masterData
+                                    ? 'error'
+                                    : undefined
+                            }
+                            onChange={
+                                handleMasterDataChange
+                            }
+                            onSearch={
+                                handleMasterDataSearch
+                            }
+                            options={
+                                masterData.map(
+                                    item => ({
+                                        value:
+                                            item.id,
+                                        label:
+                                            `${item.itemName} ${item.itemCode ? '(' + item.itemCode + ')' : ''}`,
+                                    })
+                                )
+                            }
+                        />
+
+
+                        {errors.masterData && (
+
+                            <Typography.Text
+                                type="danger"
+                                style={{
+                                    display:
+                                        'block',
+                                    fontSize:
+                                        12,
+                                    marginTop:
+                                        4,
+                                }}
+                            >
+                                {errors.masterData}
+                            </Typography.Text>
+
+                        )}
+                    </div>
+
+                </div>
                 {/* =============================================
+                    SUMMARY CARD
+                ============================================= */}
+
+                {selectedMasterDataRecord && (
+
+                    <Card
+                        size="small"
+                        style={{
+                            marginTop:
+                                12,
+                            backgroundColor:
+                                '#f7f7f7',
+                            marginBottom:
+                                16,
+                        }}
+                    >
+
+                        <Flex
+                            align="center"
+                            justify="space-between"
+                            gap={
+                                48
+                            }
+                            wrap="wrap"
+                        >
+
+                            <Flex
+                                vertical
+                                gap={2}
+                            >
+
+                                <Typography.Text
+                                    type="secondary"
+                                >
+                                    Số lượng gốc (Hạng mục)
+                                </Typography.Text>
+
+                                <Typography.Text
+                                    strong
+                                >
+                                    {
+                                        selectedMasterDataRecord.quantity !== null
+                                            ? formatNumber(
+                                                selectedMasterDataRecord.quantity
+                                            )
+                                            : '-'
+                                    }
+
+                                    {selectedMasterDataRecord?.unit
+                                        ? ` ${selectedMasterDataRecord.unit}`
+                                        : ''}
+                                </Typography.Text>
+
+                            </Flex>
+
+                            {/* =================================
+                                SỐ LƯỢNG HẠNG MỤC
+                            ================================= */}
+
+                            <Flex
+                                vertical
+                                gap={2}
+                            >
+
+                                <Typography.Text
+                                    type="secondary"
+                                >
+                                    Số lượng (Hạng mục)
+                                </Typography.Text>
+
+                                <Typography.Text
+                                    strong
+                                >
+                                    {
+                                        masterQuantity !== null
+                                            ? formatNumber(
+                                                masterQuantity
+                                            )
+                                            : '-'
+                                    }
+
+                                    {selectedMasterDataRecord?.unit
+                                        ? ` ${selectedMasterDataRecord.unit}`
+                                        : ''}
+                                </Typography.Text>
+
+                            </Flex>
+
+
+                            {/* =================================
+                                ĐÃ PHÂN BỔ
+                            ================================= */}
+
+                            <Flex
+                                vertical
+                                gap={2}
+                            >
+
+                                <Typography.Text
+                                    type="secondary"
+                                >
+                                    Số lượng đã phân bổ
+                                </Typography.Text>
+
+                                <Typography.Text
+                                    strong
+                                >
+                                    {
+                                        formatNumber(
+                                            allocatedQuantity
+                                        )
+                                    }
+
+                                    {selectedMasterDataRecord?.unit
+                                        ? ` ${selectedMasterDataRecord.unit}`
+                                        : ''}
+                                </Typography.Text>
+
+                            </Flex>
+
+
+                            {/* =================================
+                                CÒN LẠI
+                            ================================= */}
+
+                            <Flex
+                                vertical
+                                gap={2}
+                            >
+
+                                <Typography.Text
+                                    type="secondary"
+                                >
+                                    Số lượng còn lại
+                                </Typography.Text>
+
+                                <Typography.Text
+                                    strong
+                                >
+                                    {
+                                        formatNumber(
+                                            remainingQuantity
+                                        )
+                                    }
+
+                                    {selectedMasterDataRecord?.unit
+                                        ? ` ${selectedMasterDataRecord.unit}`
+                                        : ''}
+                                </Typography.Text>
+
+                            </Flex>
+
+
+                            {/* =================================
+                                NGUỒN DỮ LIỆU
+                            ================================= */}
+
+                            {/* <Flex
+                                vertical
+                                gap={2}
+                            >
+
+                                <Typography.Text
+                                    type="secondary"
+                                >
+                                    Nguồn dữ liệu
+                                </Typography.Text>
+
+                                <Tag
+                                    color={
+                                        selectedMasterDataRecord.sourceType ===
+                                            'MD_IPO'
+                                            ? 'green'
+                                            : 'blue'
+                                    }
+                                    style={{
+                                        width:
+                                            'fit-content',
+                                    }}
+                                >
+                                    {
+                                        selectedMasterDataRecord.sourceType ===
+                                            'MD_IPO'
+                                            ? 'IPO'
+                                            : 'Report BOQ'
+                                    }
+                                </Tag>
+
+                            </Flex> */}
+
+                        </Flex>
+
+                    </Card>
+
+                )}
+
+
+                {/* =================================================
+              KHU VỰC + SỐ LƯỢNG
+            ================================================= */}
+
+                <div
+                    style={{
+                        display:
+                            'flex',
+                        gap:
+                            16,
+                        width:
+                            '100%',
+                        marginBottom:
+                            20,
+                    }}
+                >
+
+                    {/* =============================================
                     KHU VỰC
                 ============================================= */}
 
-                <div
-                    style={{
-                        flex:
-                            1,
-                        minWidth:
-                            0,
-                    }}
-                >
-
-                    <Typography.Text
-                        strong
+                    <div
                         style={{
-                            display:
-                                'block',
-                            marginBottom:
-                                8,
+                            flex:
+                                1,
+                            minWidth:
+                                0,
                         }}
                     >
-                        Khu vực
-                    </Typography.Text>
+
+                        <Typography.Text
+                            strong
+                            style={{
+                                display:
+                                    'block',
+                                marginBottom:
+                                    8,
+                            }}
+                        >
+                            Khu vực
+                        </Typography.Text>
 
 
-                    <Form.Item
-                        name="idArea"
-                        style={{ marginBottom: 0 }}
-                        validateStatus={errors.idArea ? 'error' : undefined}
-                        help={errors.idArea}
-                        rules={[{ required: true, message: 'Vui lòng chọn Khu vực.' }]}
-                    >
-                    <Select
-                        style={{
-                            width:
-                                '100%',
-                        }}
-                        placeholder="Chọn Khu vực"
-                        loading={
-                            loadingAreas ||
-                            loadingRecord
-                        }
-                        disabled={
-                            loadingRecord ||
-                            saving ||
-                            !selectedProjectId
-                        }
-                        showSearch
-                        allowClear
-                        filterOption={
-                            false
-                        }
-                        onChange={
-                            handleAreaChange
-                        }
-                        onSearch={
-                            handleAreaSearch
-                        }
-                        options={
-                            areas.map(
-                                area => ({
-                                    value:
-                                        area.id,
-                                    label:
-                                        area.fullName,
-                                })
-                            )
-                        }
-                    />
-                    </Form.Item>
+                        <Form.Item
+                            name="idArea"
+                            style={{ marginBottom: 0 }}
+                            validateStatus={errors.idArea ? 'error' : undefined}
+                            help={errors.idArea}
+                            rules={[{ required: true, message: 'Vui lòng chọn Khu vực.' }]}
+                        >
+                            <Select
+                                style={{
+                                    width:
+                                        '100%',
+                                }}
+                                placeholder="Chọn Khu vực"
+                                loading={
+                                    loadingAreas ||
+                                    loadingRecord
+                                }
+                                disabled={
+                                    loadingRecord ||
+                                    saving ||
+                                    !selectedProjectId
+                                }
+                                showSearch
+                                allowClear
+                                filterOption={
+                                    false
+                                }
+                                onChange={
+                                    handleAreaChange
+                                }
+                                onSearch={
+                                    handleAreaSearch
+                                }
+                                options={
+                                    areas.map(
+                                        area => ({
+                                            value:
+                                                area.id,
+                                            label:
+                                                area.fullName,
+                                        })
+                                    )
+                                }
+                            />
+                        </Form.Item>
 
-                </div>
+                    </div>
 
 
-                {/* =============================================
+                    {/* =============================================
                     SỐ LƯỢNG
                 ============================================= */}
 
+                    <div
+                        style={{
+                            flex:
+                                1,
+                            minWidth:
+                                0,
+                        }}
+                    >
+
+                        <Typography.Text
+                            strong
+                            style={{
+                                display:
+                                    'block',
+                                marginBottom:
+                                    8,
+                            }}
+                        >
+                            Số lượng lắp đặt
+                        </Typography.Text>
+
+
+                        <Form.Item
+                            name="quantity"
+                            style={{ marginBottom: 0 }}
+                            validateStatus={errors.quantity ? 'error' : undefined}
+                            help={errors.quantity}
+                            rules={[{ required: true, message: 'Vui lòng nhập số lượng.' }]}
+                        >
+                            <Input
+                                type="number"
+                                min={0}
+                                max={
+                                    getAvailableQuantity(selectedMasterDataRecord)
+                                }
+                                placeholder="Nhập số lượng"
+                                disabled={
+                                    loadingRecord ||
+                                    saving
+                                }
+                                onChange={
+                                    handleQuantityChange
+                                }
+                                suffix={
+                                    selectedMasterDataRecord?.unit
+                                        ? selectedMasterDataRecord.unit
+                                        : ''
+                                }
+                            />
+                        </Form.Item>
+
+                    </div>
+
+                </div>
+
+
+                {/* =================================================
+              FOOTER
+            ================================================= */}
+
                 <div
                     style={{
-                        flex:
-                            1,
-                        minWidth:
-                            0,
+                        display:
+                            'flex',
+                        justifyContent:
+                            'flex-end',
+                        alignItems:
+                            'center',
+                        paddingTop:
+                            12,
                     }}
                 >
 
-                    <Typography.Text
-                        strong
-                        style={{
-                            display:
-                                'block',
-                            marginBottom:
-                                8,
-                        }}
-                    >
-                        Số lượng lắp đặt
-                    </Typography.Text>
-
-
-                    <Form.Item
-                        name="quantity"
-                        style={{ marginBottom: 0 }}
-                        validateStatus={errors.quantity ? 'error' : undefined}
-                        help={errors.quantity}
-                        rules={[{ required: true, message: 'Vui lòng nhập số lượng.' }]}
-                    >
-                    <Input
-                        type="number"
-                        min={0}
-                        max={
-                            getAvailableQuantity(selectedMasterDataRecord)
-                        }
-                        placeholder="Nhập số lượng"
-                        disabled={
-                            loadingRecord ||
+                    <Button
+                        type="primary"
+                        loading={
                             saving
                         }
-                        onChange={
-                            handleQuantityChange
+                        disabled={
+                            loadingRecord ||
+                            !recordId ||
+                            !selectedProjectId
                         }
-                        suffix={
-                            selectedMasterDataRecord?.unit
-                                ? selectedMasterDataRecord.unit
-                                : ''
+                        icon={
+                            <SaveOutlined />
                         }
-                    />
-                    </Form.Item>
+                        htmlType="submit"
+                    >
+                        Lưu
+                    </Button>
 
                 </div>
 
             </div>
-
-
-            {/* =================================================
-              FOOTER
-            ================================================= */}
-
-            <div
-                style={{
-                    display:
-                        'flex',
-                    justifyContent:
-                        'flex-end',
-                    alignItems:
-                        'center',
-                    paddingTop:
-                        12,
-                }}
-            >
-
-                <Button
-                    type="primary"
-                    loading={
-                        saving
-                    }
-                    disabled={
-                        loadingRecord ||
-                        !recordId ||
-                        !selectedProjectId
-                    }
-                    icon={
-                        <SaveOutlined />
-                    }
-                    htmlType="submit"
-                >
-                    Lưu
-                </Button>
-
-            </div>
-
-        </div>
         </Form>
     );
 };

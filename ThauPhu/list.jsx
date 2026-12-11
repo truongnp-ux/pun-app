@@ -1354,7 +1354,7 @@ const Component = () => {
         width: 130,
         align: 'right',
         render: (v, r) => {
-          const currency = r.reportBoq.currency;
+          const currency = r.reportBoq.currency || 'VND';
           const unit = r.reportBoq.baseUnitOfMeasure;
           const quantity = r.reportBoq.quantity;
           const price = r.reportBoq.costTenderPrice;
