@@ -9,6 +9,7 @@ const {
     Typography,
     Input,
     Select,
+    Form,
     message,
     Card,
     Tag,
@@ -60,6 +61,8 @@ const SEARCH_DEBOUNCE = 300;
 
 const App = () => {
 
+    const [form] = Form.useForm();
+
     // =======================================================
     // STATE
     // =======================================================
@@ -104,6 +107,12 @@ const App = () => {
     const [quantity, setQuantity] =
         useState(null);
 
+    const [originalQuantity, setOriginalQuantity] =
+        useState(0);
+
+    const [originalMasterDataId, setOriginalMasterDataId] =
+        useState(null);
+
 
     // =======================================================
     // LOADING
@@ -140,36 +149,22 @@ const App = () => {
 
 
     // =======================================================
-    // GET RECORD ID FROM URL
+    // GET RECORD ID FROM POPUP
     // =======================================================
 
-    const getRecordIdFromUrl = () => {
+    const getRecordIdFromPopup = async () => {
 
         try {
-
-            const pathname =
-                window.location.pathname;
-
-            console.log(
-                'Current pathname:',
-                pathname
-            );
-
-            const match =
-                pathname.match(
-                    /\/filterbytk\/([^/]+)/
-                );
-
-            if (!match) {
-                return null;
+            const popupRecord = await ctx.getVar('ctx.popup.record');
+            if (popupRecord && typeof popupRecord === 'object') {
+                return popupRecord.id ?? popupRecord.recordId ?? popupRecord.filterByTk ?? null;
             }
-
-            return match[1];
+            return popupRecord ?? null;
 
         } catch (error) {
 
             console.error(
-                'Get record ID from URL error:',
+                'Get record ID from popup error:',
                 error
             );
 
@@ -243,8 +238,7 @@ const App = () => {
         }
 
         const value =
-            record.quantity ??
-            record.Quantity ??
+            record.totalQuantityV2 ??
             null;
 
         if (
@@ -283,8 +277,7 @@ const App = () => {
         }
 
         const value =
-            record.allocatedQuantity ??
-            record.AllocatedQuantity ??
+            record.installedQuantityV2 ??
             0;
 
         const numberValue =
@@ -315,8 +308,7 @@ const App = () => {
         }
 
         const value =
-            record.remainingQuantity ??
-            record.RemainingQuantity ??
+            record.remainingQuantityV2 ??
             0;
 
         const numberValue =
@@ -516,9 +508,9 @@ const App = () => {
                     'parentId',
                     'projectCode',
                     'sourceType',
-                    'quantity',
-                    'allocatedQuantity',
-                    'remainingQuantity',
+                    'totalQuantityV2',
+                    'installedQuantityV2',
+                    'remainingQuantityV2',
                     'unit',
                 ],
             };
@@ -817,9 +809,9 @@ const App = () => {
                             'parentId',
                             'projectCode',
                             'sourceType',
-                            'quantity',
-                            'allocatedQuantity',
-                            'remainingQuantity',
+                            'totalQuantityV2',
+                            'installedQuantityV2',
+                            'remainingQuantityV2',
                             'unit',
                         ],
 
@@ -1052,13 +1044,13 @@ const App = () => {
 
             setLoadingRecord(true);
 
-            const idFromUrl =
-                getRecordIdFromUrl();
+            const idFromPopup =
+                await getRecordIdFromPopup();
 
-            if (!idFromUrl) {
+            if (!idFromPopup) {
 
                 message.error(
-                    'Không tìm thấy ID record trong URL.'
+                    'Không tìm thấy ID record trong popup.'
                 );
 
                 return;
@@ -1066,7 +1058,7 @@ const App = () => {
 
             const currentRecordId =
                 Number(
-                    idFromUrl
+                    idFromPopup
                 );
 
             if (
@@ -1303,6 +1295,12 @@ const App = () => {
                 record.quantity ??
                 null
             );
+            form.setFieldsValue({
+                idArea: areaId,
+                quantity: record.quantity ?? null,
+            });
+            setOriginalQuantity(Number(record.quantity) || 0);
+            setOriginalMasterDataId(masterDataId);
 
 
             // =================================================
@@ -1599,6 +1597,7 @@ const App = () => {
         setIdArea(
             value
         );
+        form.setFieldsValue({ idArea: value });
 
         setErrors(
             prev => {
@@ -1618,9 +1617,8 @@ const App = () => {
     // =======================================================
     // GET AVAILABLE QUANTITY
     //
-    // Ưu tiên remainingQuantity của Master Data.
-    //
-    // remainingQuantity = maxValue của field Số lượng.
+    // Dùng remainingQuantityV2 làm số lượng còn khả dụng.
+    // Khi sửa đúng hạng mục hiện tại, cộng lại lượng của record đang sửa.
     // =======================================================
 
     const getAvailableQuantity = (
@@ -1637,7 +1635,28 @@ const App = () => {
 
         return getMasterDataRemainingQuantity(
             targetMaster
+        ) + (
+            String(targetMaster.id) === String(originalMasterDataId)
+                ? originalQuantity
+                : 0
         );
+    };
+
+
+    const getQuantityLimitMessage = (
+        masterRecord = null
+    ) => {
+        const targetMaster = masterRecord || selectedMasterDataRecord;
+        const remaining = getMasterDataRemainingQuantity(targetMaster);
+        const restoredQuantity = targetMaster
+            && String(targetMaster.id) === String(originalMasterDataId)
+            ? originalQuantity
+            : 0;
+        const maxQuantity = remaining + restoredQuantity;
+
+        return restoredQuantity > 0
+            ? `Số lượng không được vượt quá ${formatNumber(maxQuantity)} (số còn lại ${formatNumber(remaining)} + số lượng hiện tại ${formatNumber(restoredQuantity)}).`
+            : `Số lượng không được vượt quá số lượng còn lại ${formatNumber(remaining)}.`;
     };
 
 
@@ -1655,6 +1674,7 @@ const App = () => {
         setQuantity(
             value
         );
+        form.setFieldsValue({ quantity: value });
 
         setErrors(
             prev => {
@@ -1740,7 +1760,7 @@ const App = () => {
                 prev => ({
                     ...prev,
                     quantity:
-                        `Số lượng không được lớn hơn số lượng còn lại là ${formatNumber(maxQuantity)}.`,
+                        getQuantityLimitMessage(selectedMasterDataRecord),
                 })
             );
         }
@@ -1866,7 +1886,7 @@ const App = () => {
                 ) {
 
                     newErrors.quantity =
-                        `Số lượng không được lớn hơn số lượng còn lại là ${formatNumber(maxQuantity)}.`;
+                        getQuantityLimitMessage(selectedMasterDataRecord);
 
                     valid = false;
                 }
@@ -2018,190 +2038,37 @@ const App = () => {
 
 
     // =======================================================
-    // GET TOTAL QUANTITY
-    // =======================================================
-
-    const getOtherRecordsTotalQuantity =
-        async () => {
-
-            try {
-
-                const response =
-                    await ctx.request({
-
-                        url:
-                            `${MAPPING_COLLECTION}:list`,
-
-                        method:
-                            'get',
-
-                        params: {
-
-                            page:
-                                1,
-
-                            pageSize:
-                                SEARCH_LIMIT,
-
-                            fields: [
-                                'id',
-                                'quantity',
-                                'idMasterDataApp',
-                            ],
-
-                            filter:
-                                JSON.stringify({
-
-                                    $and: [
-
-                                        {
-                                            idMasterDataApp: {
-                                                $eq:
-                                                    selectedMasterData,
-                                            },
-                                        },
-
-                                        {
-                                            id: {
-                                                $ne:
-                                                    recordId,
-                                            },
-                                        }
-                                    ],
-
-                                }),
-
-                        },
-
-                    });
-
-
-                const data =
-                    response?.data?.data ||
-                    [];
-
-
-                if (
-                    !Array.isArray(data)
-                ) {
-                    return 0;
-                }
-
-
-                return data.reduce(
-
-                    (
-                        total,
-                        item
-                    ) => {
-
-                        const itemQuantity =
-                            Number(
-                                item.quantity
-                            );
-
-                        if (
-                            Number.isNaN(
-                                itemQuantity
-                            )
-                        ) {
-                            return total;
-                        }
-
-                        return (
-                            total +
-                            itemQuantity
-                        );
-
-                    },
-
-                    0
-                );
-
-            } catch (error) {
-
-                console.error(
-                    'Get total quantity error:',
-                    error
-                );
-
-                throw error;
-            }
-        };
-
-
-    // =======================================================
     // VALIDATE TOTAL QUANTITY
     // =======================================================
 
     const validateTotalQuantity =
-        async (
+        (
             masterRecord
         ) => {
+            const isEditingSameMaster = masterRecord
+                && String(masterRecord.id) === String(originalMasterDataId);
+            const oldQuantityForMaster = isEditingSameMaster ? originalQuantity : 0;
+            const requestedQuantity = Number(quantity) || 0;
+            const quantityDelta = requestedQuantity - oldQuantityForMaster;
+            const currentInstalledQuantity = getMasterDataAllocatedQuantity(masterRecord);
+            const currentRemainingQuantity = getMasterDataRemainingQuantity(masterRecord);
+            const totalQuantity = getMasterDataQuantity(masterRecord);
 
-            const masterQuantity =
-                getMasterDataQuantity(
-                    masterRecord
-                );
-
-
-            if (
-                masterQuantity === null
-            ) {
-
-                return {
-                    valid:
-                        true,
-                };
-            }
-
-
-            const otherTotalQuantity =
-                await getOtherRecordsTotalQuantity();
-
-
-            const currentQuantity =
-                Number(
-                    quantity
-                );
-
-
-            const totalQuantity =
-                otherTotalQuantity +
-                currentQuantity;
-
-
-            if (
-                totalQuantity >
-                masterQuantity
-            ) {
-
-                const remainingQuantity =
-                    masterQuantity -
-                    otherTotalQuantity;
-
-                return {
-
-                    valid:
-                        false,
-
-                    masterQuantity,
-
-                    otherTotalQuantity,
-
-                    currentQuantity,
-
-                    remainingQuantity,
-
-                };
-            }
-
+            // Follow the cumulative quantity rule: the edited row's old quantity
+            // is already included in installedQuantityV2, so only apply its delta.
+            const updatedInstalledQuantity = currentInstalledQuantity + quantityDelta;
+            const updatedRemainingQuantity = currentRemainingQuantity - quantityDelta;
 
             return {
-
                 valid:
-                    true,
-
+                    updatedRemainingQuantity >= 0
+                    && updatedInstalledQuantity >= 0
+                    && (totalQuantity === null || updatedInstalledQuantity <= totalQuantity),
+                remainingQuantity: currentRemainingQuantity + oldQuantityForMaster,
+                currentInstalledQuantity,
+                updatedInstalledQuantity,
+                updatedRemainingQuantity,
+                quantityDelta,
             };
         };
 
@@ -2211,7 +2078,8 @@ const App = () => {
     // =======================================================
 
     const updateMasterSummary = async (
-        masterId
+        masterId,
+        quantityDelta
     ) => {
 
         if (
@@ -2234,100 +2102,17 @@ const App = () => {
         }
 
 
-        const masterQuantity =
-            getMasterDataQuantity(
-                masterRecord
-            );
+        const totalQuantity = getMasterDataQuantity(masterRecord);
+        if (totalQuantity === null) return;
 
-
-        if (
-            masterQuantity === null
-        ) {
-            return;
-        }
-
-
-        const response =
-            await ctx.request({
-
-                url:
-                    `${MAPPING_COLLECTION}:list`,
-
-                method:
-                    'get',
-
-                params: {
-
-                    page:
-                        1,
-
-                    pageSize:
-                        SEARCH_LIMIT,
-
-                    fields: [
-                        'id',
-                        'quantity',
-                        'idMasterDataApp',
-                    ],
-
-                    filter:
-                        JSON.stringify({
-
-                            idMasterDataApp: {
-                                $eq:
-                                    masterId,
-                            },
-
-                        }),
-
-                },
-
-            });
-
-
-        const data =
-            response?.data?.data ||
-            [];
-
-
-        const allocatedQuantity =
-            Array.isArray(data)
-                ? data.reduce(
-                    (
-                        total,
-                        item
-                    ) => {
-
-                        const itemQuantity =
-                            Number(
-                                item?.quantity
-                            );
-
-                        if (
-                            Number.isNaN(
-                                itemQuantity
-                            )
-                        ) {
-                            return total;
-                        }
-
-                        return (
-                            total +
-                            itemQuantity
-                        );
-
-                    },
-                    0
-                )
-                : 0;
-
-
-        const remainingQuantity =
-            Math.max(
-                0,
-                masterQuantity -
-                allocatedQuantity
-            );
+        const installedQuantity = Math.max(
+            0,
+            getMasterDataAllocatedQuantity(masterRecord) + Number(quantityDelta || 0)
+        );
+        const remainingQuantity = Math.max(
+            0,
+            getMasterDataRemainingQuantity(masterRecord) - Number(quantityDelta || 0)
+        );
 
 
         await ctx.request({
@@ -2347,10 +2132,10 @@ const App = () => {
 
             data: {
 
-                allocatedQuantity:
-                    allocatedQuantity,
+                installedQuantityV2:
+                    installedQuantity,
 
-                remainingQuantity:
+                remainingQuantityV2:
                     remainingQuantity,
 
             },
@@ -2460,11 +2245,11 @@ const App = () => {
             // =================================================
             // VALIDATE REMAINING QUANTITY
             //
-            // remainingQuantity = maxValue
+            // Kiểm tra theo remainingQuantityV2, cộng lại lượng cũ của record này.
             // =================================================
 
             const maxQuantity =
-                getMasterDataRemainingQuantity(
+                getAvailableQuantity(
                     selectedMaster
                 );
 
@@ -2481,7 +2266,7 @@ const App = () => {
             ) {
 
                 const errorMessage =
-                    `Số lượng không được lớn hơn số lượng còn lại là ${formatNumber(maxQuantity)}.`;
+                    getQuantityLimitMessage(selectedMaster);
 
 
                 setErrors(
@@ -2657,15 +2442,8 @@ const App = () => {
                 !quantityValidation.valid
             ) {
 
-                const remaining =
-                    Math.max(
-                        0,
-                        quantityValidation.remainingQuantity
-                    );
-
-
                 const errorMessage =
-                    `Số lượng không được lớn hơn số lượng còn lại có thể phân bổ là ${formatNumber(remaining)}.`;
+                    getQuantityLimitMessage(selectedMaster);
 
 
                 setErrors(
@@ -2724,8 +2502,7 @@ const App = () => {
             // SAVE OLD MASTER ID
             // =================================================
 
-            const oldMasterId =
-                selectedMasterDataRecord?.id;
+            const oldMasterId = originalMasterDataId;
 
 
             // =================================================
@@ -2764,13 +2541,17 @@ const App = () => {
             ) {
 
                 await updateMasterSummary(
-                    oldMasterId
+                    oldMasterId,
+                    -originalQuantity
                 );
             }
 
 
             await updateMasterSummary(
-                selectedMasterData
+                selectedMasterData,
+                String(oldMasterId) === String(selectedMasterData)
+                    ? inputQuantity - originalQuantity
+                    : inputQuantity
             );
 
 
@@ -2901,6 +2682,11 @@ const App = () => {
 
     return (
 
+        <Form
+            form={form}
+            layout="vertical"
+            onFinish={handleSave}
+        >
         <div
             style={{
                 width:
@@ -3265,6 +3051,13 @@ const App = () => {
                     </Typography.Text>
 
 
+                    <Form.Item
+                        name="idArea"
+                        style={{ marginBottom: 0 }}
+                        validateStatus={errors.idArea ? 'error' : undefined}
+                        help={errors.idArea}
+                        rules={[{ required: true, message: 'Vui lòng chọn Khu vực.' }]}
+                    >
                     <Select
                         style={{
                             width:
@@ -3285,14 +3078,6 @@ const App = () => {
                         filterOption={
                             false
                         }
-                        value={
-                            idArea
-                        }
-                        status={
-                            errors.idArea
-                                ? 'error'
-                                : undefined
-                        }
                         onChange={
                             handleAreaChange
                         }
@@ -3310,25 +3095,7 @@ const App = () => {
                             )
                         }
                     />
-
-
-                    {errors.idArea && (
-
-                        <Typography.Text
-                            type="danger"
-                            style={{
-                                display:
-                                    'block',
-                                fontSize:
-                                    12,
-                                marginTop:
-                                    4,
-                            }}
-                        >
-                            {errors.idArea}
-                        </Typography.Text>
-
-                    )}
+                    </Form.Item>
 
                 </div>
 
@@ -3359,25 +3126,23 @@ const App = () => {
                     </Typography.Text>
 
 
+                    <Form.Item
+                        name="quantity"
+                        style={{ marginBottom: 0 }}
+                        validateStatus={errors.quantity ? 'error' : undefined}
+                        help={errors.quantity}
+                        rules={[{ required: true, message: 'Vui lòng nhập số lượng.' }]}
+                    >
                     <Input
                         type="number"
                         min={0}
                         max={
-                            remainingQuantity
+                            getAvailableQuantity(selectedMasterDataRecord)
                         }
                         placeholder="Nhập số lượng"
                         disabled={
                             loadingRecord ||
                             saving
-                        }
-                        value={
-                            quantity ??
-                            ''
-                        }
-                        status={
-                            errors.quantity
-                                ? 'error'
-                                : undefined
                         }
                         onChange={
                             handleQuantityChange
@@ -3388,25 +3153,7 @@ const App = () => {
                                 : ''
                         }
                     />
-
-
-                    {errors.quantity && (
-
-                        <Typography.Text
-                            type="danger"
-                            style={{
-                                display:
-                                    'block',
-                                fontSize:
-                                    12,
-                                marginTop:
-                                    4,
-                            }}
-                        >
-                            {errors.quantity}
-                        </Typography.Text>
-
-                    )}
+                    </Form.Item>
 
                 </div>
 
@@ -3443,9 +3190,7 @@ const App = () => {
                     icon={
                         <SaveOutlined />
                     }
-                    onClick={
-                        handleSave
-                    }
+                    htmlType="submit"
                 >
                     Lưu
                 </Button>
@@ -3453,6 +3198,7 @@ const App = () => {
             </div>
 
         </div>
+        </Form>
     );
 };
 
